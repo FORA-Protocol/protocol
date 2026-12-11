@@ -1,12 +1,12 @@
-// FORA v1.0 — Federated Open Resource Access.
+// FORA v1.1 — Federated Open Resource Access.
 //
 // An open transaction protocol for licensed AI resource access. Extends
 // IAB Tech Lab CoMP v1.0 and RSL 1.0 with pricing, exchange orchestration,
 // resource identity, transactions, and post-usage reporting.
 //
 // The ExchangeService is the core protocol. AI agents and Brokers call the same
-// RPCs; an Exchange tells a request a Broker relayed from an agent's own as
-// "Direct and relayed requests" below states.
+// RPCs; how an Exchange tells a request a Broker relayed from an agent's own:
+// see "Direct and relayed requests" on the authentication page.
 //
 // Wire format: the canonical wire is snake_case proto-JSON — the field names as
 // declared here (idempotency_key, unit_cost), used by the generated Pydantic/Zod
@@ -115,16 +115,16 @@ func (DiscoveryMethod) EnumDescriptor() ([]byte, []int) {
 
 // OfferAbsenceReason — Why no offers are available for a requested URI.
 // Used in OfferGroup.absence_reason when offers is empty.
-// Enables diagnostic feedback without requiring a transaction attempt.
-//
-// No value reports that the requester's scopes do not cover a resource. When
-// they leave no presentable offer, the Exchange answers with no offers and no
-// absence reason, under the existence-hiding rule stated on Requester.scopes.
+// Enables diagnostic feedback without requiring a transaction attempt. For a
+// hidden term, see the existence-hiding rule on LicenseTerm.scopes.
 type OfferAbsenceReason int32
 
 const (
 	OfferAbsenceReason_OFFER_ABSENCE_REASON_UNSPECIFIED OfferAbsenceReason = 0 // unset — output/optional; zero is a valid not-applicable/unset state
-	// Resource URI is not in this Exchange's catalog.
+	// Resource URI is not in this Exchange's catalog, or has no term visible to
+	// this requester, whatever hid its terms (new in profile 1.1; for hiding, see
+	// LicenseTerm.scopes). Any change to absence reasons keeps these two answers
+	// identical.
 	OfferAbsenceReason_OFFER_ABSENCE_REASON_NOT_IN_CATALOG OfferAbsenceReason = 1
 	// Resource exists but the provider has opted out of AI access for it (the
 	// provider's consent/opt-out signal blocks licensing).
@@ -139,21 +139,18 @@ const (
 	OfferAbsenceReason_OFFER_ABSENCE_REASON_TEMPORARILY_UNAVAILABLE OfferAbsenceReason = 4
 	// Exchange is not authorized by the provider to sell this resource.
 	OfferAbsenceReason_OFFER_ABSENCE_REASON_NOT_AUTHORIZED OfferAbsenceReason = 5
-	// DEPRECATED, never sent. An Exchange MUST NOT send this value. When the
-	// requester's scopes leave no presentable offer for a resource, the Exchange
-	// answers with no offers and no absence reason, exactly as for any resource
-	// with nothing to offer, so the requester never learns the resource exists
-	// (the existence-hiding rule, stated on Requester.scopes). An offer the
-	// Exchange did present is honoured until it expires, so no scope refusal
-	// follows at purchase either. A receiver treats this value as unknown.
+	// DEPRECATED, never sent: an Exchange MUST NOT send this value (the
+	// existence-hiding rule, see LicenseTerm.scopes). A receiver treats this
+	// value as unknown.
 	//
 	// The number is retained because removing it would break the v1 wire
 	// contract, and it MUST NOT be reused or given a new meaning.
 	//
 	// Deprecated: Marked as deprecated in fora/v1/fora.proto.
 	OfferAbsenceReason_OFFER_ABSENCE_REASON_SCOPE_INSUFFICIENT OfferAbsenceReason = 6
-	// Consumer encountered ext_critical keys it does not recognize.
-	// The unrecognized keys SHOULD be listed in the OfferGroup's ext field
+	// The request lists in ext_critical a key the receiver does not understand
+	// (see "Critical extensions" in the file header). The unrecognized keys
+	// SHOULD be listed in the OfferGroup's ext field
 	// under "unrecognized_critical_extensions" for diagnostic purposes.
 	OfferAbsenceReason_OFFER_ABSENCE_REASON_UNKNOWN_CRITICAL_EXTENSION OfferAbsenceReason = 7
 	// Offers exist, but the agent's budget (RequestConstraints) left every one
@@ -520,7 +517,7 @@ func (ObligationTrigger) EnumDescriptor() ([]byte, []int) {
 // open-ended metering basis ("per what") is NOT enumerated here — it lives in
 // Pricing.unit as a registry-governed vocabulary (the (fora.v1.vocab) field
 // options on Pricing.unit; see vocab.proto).
-// Subscription = model=FREE + scopes (see LicenseTerm); attribution/contribution
+// For subscriptions, see LicenseTerm.scopes; attribution/contribution
 // are obligations (see ObligationKind); revenue-share settlement is off-protocol.
 type PricingModel int32
 
@@ -904,10 +901,14 @@ func (ResourceMutability) EnumDescriptor() ([]byte, []int) {
 // Logged as enum values, not strings. Enables automated processing
 // of denial patterns across the ecosystem.
 //
-// No value refuses a purchase because the requester's scopes do not cover the
-// resource. An offer the Exchange presented is honoured until it expires, and
-// a requester is never presented an offer its scopes do not cover (the
-// existence-hiding rule, stated on Requester.scopes).
+// Profile 1.1: at execution, a gated item that has no covering entitlement
+// (see "Scope-Based Access" on the authentication page) is denied with
+// DENIAL_REASON_DELEGATION_INVALID or a value of the entitlement family
+// (DENIAL_REASON_ENTITLEMENT_*), as each value states; each check a value
+// names is in "What the Exchange checks" on the authentication page. Only
+// those items are denied, and the other items proceed. When several reasons
+// apply, any one of them conforms. What no value may reveal is the
+// existence-hiding rule (see LicenseTerm.scopes).
 type DenialReason int32
 
 const (
@@ -927,7 +928,7 @@ const (
 	// Deprecated: Marked as deprecated in fora/v1/fora.proto.
 	DenialReason_DENIAL_REASON_RESTRICTION_NOT_SATISFIED DenialReason = 5
 	DenialReason_DENIAL_REASON_REPORTING_OVERDUE         DenialReason = 6 // Requester has >20% overdue reports (MAY threshold)
-	DenialReason_DENIAL_REASON_OFFER_EXPIRED             DenialReason = 7 // Offer TTL exceeded
+	DenialReason_DENIAL_REASON_OFFER_EXPIRED             DenialReason = 7 // the offer's own expires_at has passed (for a gated offer's bound, see Offer.expires_at)
 	// A signature this item depends on does not verify, or does not cover what
 	// arrived: the offer's Exchange signature (Offer.signature), the item's
 	// AgentAcceptance, or the agent's AgentRequestAcceptance over the request's
@@ -935,48 +936,52 @@ const (
 	// projected onto this Exchange (an item dropped, added or reordered) has every
 	// item denied with this reason, in the body (see AgentRequestAcceptance). On a
 	// purchase a Broker relayed, an item whose AgentAcceptance does not verify
-	// under the keys the directory requester.domain names publishes is denied with
+	// (see "Projected execute requests" on the authentication page) is denied with
 	// this reason, in the body, exactly as for the AgentRequestAcceptance: the item
 	// is denied and the whole request is not refused.
-	DenialReason_DENIAL_REASON_SIGNATURE_INVALID  DenialReason = 8
-	DenialReason_DENIAL_REASON_QUOTA_EXCEEDED     DenialReason = 9  // Subscription access count exhausted for this period
-	DenialReason_DENIAL_REASON_DELEGATION_INVALID DenialReason = 10 // On a purchase item: delegation missing, malformed, unverifiable (chain linkage, issuer, signature), expired or not yet valid, addressed to another recipient, holder binding failed, a child widens its parent, or scopes/caps do not cover the request. A token over the size limit is refused at wire validation, before any item; at discovery a failed delegation hides the gated terms and reports nothing
-	// DEPRECATED, never sent. An Exchange MUST NOT send this value. An offer the
-	// Exchange presented is honoured until it expires, so a purchase is never
-	// refused for scope. A resource the requester's scopes leave with no
-	// presentable offer is answered at discovery with no offers and no absence
-	// reason, so the requester never holds an offer to buy (the existence-hiding
-	// rule, stated on Requester.scopes). A receiver treats this value as unknown.
+	DenialReason_DENIAL_REASON_SIGNATURE_INVALID DenialReason = 8
+	// A term's own quota is exhausted for this window. For an entitlement's
+	// fora_quotas allowance, see "Periods, quotas, and the end of the rights" on
+	// the authentication page.
+	DenialReason_DENIAL_REASON_QUOTA_EXCEEDED DenialReason = 9
+	// On a gated item (profile 1.1): the request carries no delegation, its
+	// delegation carries no presentation, or the Exchange ignores the delegation
+	// (see "What the Exchange checks" on the authentication page).
+	DenialReason_DENIAL_REASON_DELEGATION_INVALID DenialReason = 10
+	// DEPRECATED, never sent: an Exchange MUST NOT send this value (see the
+	// entitlement family below, and the existence-hiding rule on
+	// LicenseTerm.scopes). A receiver treats this value as unknown.
 	//
 	// The number is retained because removing it would break the v1 wire
 	// contract, and it MUST NOT be reused or given a new meaning.
 	//
 	// Deprecated: Marked as deprecated in fora/v1/fora.proto.
-	DenialReason_DENIAL_REASON_SCOPE_INSUFFICIENT DenialReason = 11
-	// Entitlement family — subscription/entitlement access failures on a
-	// subscription-gated offer. Finer-grained than DELEGATION_INVALID so callers
-	// and operator tooling can triage each mode. These single-source the
-	// Exchange's KindEntitlement* refusal taxonomy, which today is distinguishable
-	// only by a server-side tag (all collapse to UNAUTHENTICATED on the wire).
-	// Format-neutral: they classify a JWT/opaque entitlement-token failure, not a
-	// format-specific one.
-	DenialReason_DENIAL_REASON_ENTITLEMENT_MISSING     DenialReason = 12 // no entitlement token presented for a subscription-only offer
-	DenialReason_DENIAL_REASON_ENTITLEMENT_MALFORMED   DenialReason = 13 // entitlement token failed to decode (malformed)
-	DenialReason_DENIAL_REASON_ENTITLEMENT_EXPIRED     DenialReason = 14 // entitlement token's validity window has passed
-	DenialReason_DENIAL_REASON_ENTITLEMENT_WRONG_BUYER DenialReason = 15 // token's subscriber_org does not match the asserted requester
-	DenialReason_DENIAL_REASON_SUBSCRIPTION_LAPSED     DenialReason = 16 // the covering subscription contract has lapsed
-	DenialReason_DENIAL_REASON_ENTITLEMENT_NOT_GRANTED DenialReason = 17 // subscription exists but no buyer-side grant ties this caller to it
+	DenialReason_DENIAL_REASON_SCOPE_INSUFFICIENT      DenialReason = 11
+	DenialReason_DENIAL_REASON_ENTITLEMENT_MISSING     DenialReason = 12 // the presentation packs no entitlement
+	DenialReason_DENIAL_REASON_ENTITLEMENT_MALFORMED   DenialReason = 13 // the Format check on the entitlement fails
+	DenialReason_DENIAL_REASON_ENTITLEMENT_EXPIRED     DenialReason = 14 // the Format check on the entitlement fails because the entitlement has expired
+	DenialReason_DENIAL_REASON_ENTITLEMENT_WRONG_BUYER DenialReason = 15 // the Holder check fails
+	// DEPRECATED in profile 1.1, never sent, and removed in 2.0: 1.1 keeps no
+	// subscription contract at the Exchange (see DENIAL_REASON_ENTITLEMENT_INVALID).
+	//
+	// Deprecated: Marked as deprecated in fora/v1/fora.proto.
+	DenialReason_DENIAL_REASON_SUBSCRIPTION_LAPSED DenialReason = 16
+	// DEPRECATED in profile 1.1, never sent, and removed in 2.0: 1.1 keeps no
+	// buyer-side grant at the Exchange (see DENIAL_REASON_ENTITLEMENT_INVALID).
+	//
+	// Deprecated: Marked as deprecated in fora/v1/fora.proto.
+	DenialReason_DENIAL_REASON_ENTITLEMENT_NOT_GRANTED DenialReason = 17
 	// Split out of the former single billing-reference reason. An agent hits the
 	// wall at execute, not at register, and "no account here" and "account awaiting
 	// activation" are two different states of the agent's account with two
 	// different remedies — call Register, which an agent can do unattended,
 	// versus wait for a human. Neither value discloses the Exchange's internal
-	// billing state; both describe the agent's own account, also on a purchase a
-	// Broker relayed (see "Accounts" in the file header), which the agent may
-	// already query with GetAccountStatus. TransactionDenial.exchange names WHERE
+	// billing state; both describe the requester's own account (for a purchase a
+	// Broker relayed, see "Accounts" on the authentication page), which the agent
+	// may already query with GetAccountStatus. TransactionDenial.exchange names WHERE
 	// to register, so the
 	// agent converges without fetching a manifest first.
-	DenialReason_DENIAL_REASON_ACCOUNT_NOT_REGISTERED DenialReason = 18 // no account exists at this Exchange for the requester (the agent, also on a purchase a Broker relayed) — the remedy is for the agent to call Register
+	DenialReason_DENIAL_REASON_ACCOUNT_NOT_REGISTERED DenialReason = 18 // no account exists at this Exchange for the requester — the remedy is for the agent to call Register
 	// The provider that sells this item's resource at this Exchange does not
 	// accept purchases relayed by a Broker (BrokerService.ExecuteTransaction).
 	// Decided PER ITEM, by each offer's own provider, and answered in the body on
@@ -987,9 +992,19 @@ const (
 	// offer.exchange.
 	DenialReason_DENIAL_REASON_RELAY_NOT_ACCEPTED DenialReason = 19
 	// The request's ext_critical names a key the recipient does not understand
-	// (see "Critical extensions" in the file header). Every item of the request
-	// is denied with this reason, in the body.
+	// (see "Critical extensions" in the file header).
 	DenialReason_DENIAL_REASON_UNKNOWN_CRITICAL_EXTENSION DenialReason = 20
+	// Profile 1.1. The Issuer, Entitlement signature or Period check fails for a
+	// reason other than a discovery failure (for that, see
+	// DENIAL_REASON_ENTITLEMENT_UNAVAILABLE), or Match fails because no packed
+	// entitlement's scopes cover the term.
+	DenialReason_DENIAL_REASON_ENTITLEMENT_INVALID DenialReason = 21
+	// Profile 1.1. A discovery failure for the issuer: its entitlement key
+	// directory or revocation list, or the publisher's fora.json that lists it,
+	// cannot be read (see "Entitlement key directory" and "Who may issue, and
+	// which scopes unlock a term" on the authentication page), so the agent
+	// retries.
+	DenialReason_DENIAL_REASON_ENTITLEMENT_UNAVAILABLE DenialReason = 22
 )
 
 // Enum value maps for DenialReason.
@@ -1016,6 +1031,8 @@ var (
 		18: "DENIAL_REASON_ACCOUNT_NOT_REGISTERED",
 		19: "DENIAL_REASON_RELAY_NOT_ACCEPTED",
 		20: "DENIAL_REASON_UNKNOWN_CRITICAL_EXTENSION",
+		21: "DENIAL_REASON_ENTITLEMENT_INVALID",
+		22: "DENIAL_REASON_ENTITLEMENT_UNAVAILABLE",
 	}
 	DenialReason_value = map[string]int32{
 		"DENIAL_REASON_UNSPECIFIED":                0,
@@ -1039,6 +1056,8 @@ var (
 		"DENIAL_REASON_ACCOUNT_NOT_REGISTERED":     18,
 		"DENIAL_REASON_RELAY_NOT_ACCEPTED":         19,
 		"DENIAL_REASON_UNKNOWN_CRITICAL_EXTENSION": 20,
+		"DENIAL_REASON_ENTITLEMENT_INVALID":        21,
+		"DENIAL_REASON_ENTITLEMENT_UNAVAILABLE":    22,
 	}
 )
 
@@ -1190,16 +1209,15 @@ func (CitationFormat) EnumDescriptor() ([]byte, []int) {
 // them (typically EXCHANGE or PUBLISHER); they are not a distinct role.
 //
 // A role describes the document. It is the publisher's own statement, so no
-// party authorizes anything from it: an Exchange admits a Broker by its own
-// policy, never because a manifest says ROLE_BROKER (see "Direct and relayed
-// requests" in the file header).
+// party authorizes anything from it (for how an Exchange admits a Broker, see
+// "Direct and relayed requests" on the authentication page).
 type Role int32
 
 const (
 	Role_ROLE_UNSPECIFIED Role = 0 // unset — rejected at ingest
 	Role_ROLE_AGENT       Role = 1 // an agent's manifest
 	Role_ROLE_EXCHANGE    Role = 2 // an Exchange's manifest
-	Role_ROLE_BROKER      Role = 3 // a Broker's manifest; the role never admits the Broker anywhere
+	Role_ROLE_BROKER      Role = 3 // a Broker's manifest
 	Role_ROLE_PUBLISHER   Role = 4 // a publisher's manifest
 )
 
@@ -1583,6 +1601,128 @@ func (ResolutionType) EnumDescriptor() ([]byte, []int) {
 	return file_fora_v1_fora_proto_rawDescGZIP(), []int{21}
 }
 
+// IssuanceStatus — what an OK IssueEntitlementsResponse carries.
+type IssuanceStatus int32
+
+const (
+	IssuanceStatus_ISSUANCE_STATUS_UNSPECIFIED IssuanceStatus = 0 // unset — rejected at ingest
+	// The response carries the agent's entitlements.
+	IssuanceStatus_ISSUANCE_STATUS_ISSUED IssuanceStatus = 1
+	// The agent must enroll first: the response carries an Enrollment block,
+	// which a human completes.
+	IssuanceStatus_ISSUANCE_STATUS_ENROLLMENT_REQUIRED IssuanceStatus = 2
+	// Nothing to issue yet, such as an unfinished enrollment or payment. The
+	// agent asks again at renew_after.
+	IssuanceStatus_ISSUANCE_STATUS_PENDING IssuanceStatus = 3
+)
+
+// Enum value maps for IssuanceStatus.
+var (
+	IssuanceStatus_name = map[int32]string{
+		0: "ISSUANCE_STATUS_UNSPECIFIED",
+		1: "ISSUANCE_STATUS_ISSUED",
+		2: "ISSUANCE_STATUS_ENROLLMENT_REQUIRED",
+		3: "ISSUANCE_STATUS_PENDING",
+	}
+	IssuanceStatus_value = map[string]int32{
+		"ISSUANCE_STATUS_UNSPECIFIED":         0,
+		"ISSUANCE_STATUS_ISSUED":              1,
+		"ISSUANCE_STATUS_ENROLLMENT_REQUIRED": 2,
+		"ISSUANCE_STATUS_PENDING":             3,
+	}
+)
+
+func (x IssuanceStatus) Enum() *IssuanceStatus {
+	p := new(IssuanceStatus)
+	*p = x
+	return p
+}
+
+func (x IssuanceStatus) String() string {
+	return protoimpl.X.EnumStringOf(x.Descriptor(), protoreflect.EnumNumber(x))
+}
+
+func (IssuanceStatus) Descriptor() protoreflect.EnumDescriptor {
+	return file_fora_v1_fora_proto_enumTypes[22].Descriptor()
+}
+
+func (IssuanceStatus) Type() protoreflect.EnumType {
+	return &file_fora_v1_fora_proto_enumTypes[22]
+}
+
+func (x IssuanceStatus) Number() protoreflect.EnumNumber {
+	return protoreflect.EnumNumber(x)
+}
+
+// Deprecated: Use IssuanceStatus.Descriptor instead.
+func (IssuanceStatus) EnumDescriptor() ([]byte, []int) {
+	return file_fora_v1_fora_proto_rawDescGZIP(), []int{22}
+}
+
+// SubscriptionStatus — the state of one subscription at its issuer.
+type SubscriptionStatus int32
+
+const (
+	SubscriptionStatus_SUBSCRIPTION_STATUS_UNSPECIFIED SubscriptionStatus = 0 // unset — rejected at ingest
+	// Paid and current.
+	SubscriptionStatus_SUBSCRIPTION_STATUS_ACTIVE SubscriptionStatus = 1
+	// Enrollment or payment not finished yet.
+	SubscriptionStatus_SUBSCRIPTION_STATUS_PENDING SubscriptionStatus = 2
+	// A payment is overdue.
+	SubscriptionStatus_SUBSCRIPTION_STATUS_PAST_DUE SubscriptionStatus = 3
+	// Cancelled, and active until the current period ends.
+	SubscriptionStatus_SUBSCRIPTION_STATUS_ENDING SubscriptionStatus = 4
+	// Over.
+	SubscriptionStatus_SUBSCRIPTION_STATUS_ENDED SubscriptionStatus = 5
+)
+
+// Enum value maps for SubscriptionStatus.
+var (
+	SubscriptionStatus_name = map[int32]string{
+		0: "SUBSCRIPTION_STATUS_UNSPECIFIED",
+		1: "SUBSCRIPTION_STATUS_ACTIVE",
+		2: "SUBSCRIPTION_STATUS_PENDING",
+		3: "SUBSCRIPTION_STATUS_PAST_DUE",
+		4: "SUBSCRIPTION_STATUS_ENDING",
+		5: "SUBSCRIPTION_STATUS_ENDED",
+	}
+	SubscriptionStatus_value = map[string]int32{
+		"SUBSCRIPTION_STATUS_UNSPECIFIED": 0,
+		"SUBSCRIPTION_STATUS_ACTIVE":      1,
+		"SUBSCRIPTION_STATUS_PENDING":     2,
+		"SUBSCRIPTION_STATUS_PAST_DUE":    3,
+		"SUBSCRIPTION_STATUS_ENDING":      4,
+		"SUBSCRIPTION_STATUS_ENDED":       5,
+	}
+)
+
+func (x SubscriptionStatus) Enum() *SubscriptionStatus {
+	p := new(SubscriptionStatus)
+	*p = x
+	return p
+}
+
+func (x SubscriptionStatus) String() string {
+	return protoimpl.X.EnumStringOf(x.Descriptor(), protoreflect.EnumNumber(x))
+}
+
+func (SubscriptionStatus) Descriptor() protoreflect.EnumDescriptor {
+	return file_fora_v1_fora_proto_enumTypes[23].Descriptor()
+}
+
+func (SubscriptionStatus) Type() protoreflect.EnumType {
+	return &file_fora_v1_fora_proto_enumTypes[23]
+}
+
+func (x SubscriptionStatus) Number() protoreflect.EnumNumber {
+	return protoreflect.EnumNumber(x)
+}
+
+// Deprecated: Use SubscriptionStatus.Descriptor instead.
+func (SubscriptionStatus) EnumDescriptor() ([]byte, []int) {
+	return file_fora_v1_fora_proto_rawDescGZIP(), []int{23}
+}
+
 // CatalogRejectionReason — why a CatalogService call was rejected. Replaces the
 // hand-rolled catalog reason strings ("caller not in catalog contributors",
 // "tenant mismatch", "signature middleware missing").
@@ -1629,8 +1769,7 @@ const (
 	// without confirming who, if anyone, holds the URI.
 	CatalogRejectionReason_CATALOG_REJECTION_REASON_URI_UNAVAILABLE CatalogRejectionReason = 9
 	// The push's own ext_critical names a key the Exchange does not understand
-	// (see "Critical extensions" in the file header). ResourceEntry.ext_critical
-	// is for the agent and never produces this reason.
+	// (see "Critical extensions" in the file header).
 	CatalogRejectionReason_CATALOG_REJECTION_REASON_UNKNOWN_CRITICAL_EXTENSION CatalogRejectionReason = 10
 	// The publisher's manifest does not list this Exchange: an entry's domain
 	// serves a /.well-known/fora.json whose WellKnownManifest.exchanges does not
@@ -1682,11 +1821,11 @@ func (x CatalogRejectionReason) String() string {
 }
 
 func (CatalogRejectionReason) Descriptor() protoreflect.EnumDescriptor {
-	return file_fora_v1_fora_proto_enumTypes[22].Descriptor()
+	return file_fora_v1_fora_proto_enumTypes[24].Descriptor()
 }
 
 func (CatalogRejectionReason) Type() protoreflect.EnumType {
-	return &file_fora_v1_fora_proto_enumTypes[22]
+	return &file_fora_v1_fora_proto_enumTypes[24]
 }
 
 func (x CatalogRejectionReason) Number() protoreflect.EnumNumber {
@@ -1695,7 +1834,7 @@ func (x CatalogRejectionReason) Number() protoreflect.EnumNumber {
 
 // Deprecated: Use CatalogRejectionReason.Descriptor instead.
 func (CatalogRejectionReason) EnumDescriptor() ([]byte, []int) {
-	return file_fora_v1_fora_proto_rawDescGZIP(), []int{22}
+	return file_fora_v1_fora_proto_rawDescGZIP(), []int{24}
 }
 
 // RegistrationFailureReason — why agent/provider registration was refused.
@@ -1729,8 +1868,7 @@ const (
 	RegistrationFailureReason_REGISTRATION_FAILURE_REASON_INVALID_REGISTRATION_DATA RegistrationFailureReason = 6 // registration_data does not conform to the Exchange's published AccountRegistration.data_schema
 	RegistrationFailureReason_REGISTRATION_FAILURE_REASON_TERMS_DIGEST_STALE        RegistrationFailureReason = 7 // terms_digest does not match the currently published WellKnownManifest.terms_digest, or was omitted while the Exchange publishes one
 	// The request's ext_critical names a key the Exchange does not understand (see
-	// "Critical extensions" in the file header), on a first registration and on a
-	// repeat alike. Refused with the Connect code invalid_argument.
+	// "Critical extensions" in the file header).
 	RegistrationFailureReason_REGISTRATION_FAILURE_REASON_UNKNOWN_CRITICAL_EXTENSION RegistrationFailureReason = 8
 )
 
@@ -1771,11 +1909,11 @@ func (x RegistrationFailureReason) String() string {
 }
 
 func (RegistrationFailureReason) Descriptor() protoreflect.EnumDescriptor {
-	return file_fora_v1_fora_proto_enumTypes[23].Descriptor()
+	return file_fora_v1_fora_proto_enumTypes[25].Descriptor()
 }
 
 func (RegistrationFailureReason) Type() protoreflect.EnumType {
-	return &file_fora_v1_fora_proto_enumTypes[23]
+	return &file_fora_v1_fora_proto_enumTypes[25]
 }
 
 func (x RegistrationFailureReason) Number() protoreflect.EnumNumber {
@@ -1784,7 +1922,7 @@ func (x RegistrationFailureReason) Number() protoreflect.EnumNumber {
 
 // Deprecated: Use RegistrationFailureReason.Descriptor instead.
 func (RegistrationFailureReason) EnumDescriptor() ([]byte, []int) {
-	return file_fora_v1_fora_proto_rawDescGZIP(), []int{23}
+	return file_fora_v1_fora_proto_rawDescGZIP(), []int{25}
 }
 
 // DisputeFailureReason — why a DisputeTransaction filing was refused. Distinct
@@ -1820,8 +1958,7 @@ const (
 	// again does not change the answer.
 	DisputeFailureReason_DISPUTE_FAILURE_REASON_INELIGIBLE DisputeFailureReason = 5
 	// The filing's ext_critical names a key the Exchange does not understand (see
-	// "Critical extensions" in the file header). Refused with the Connect code
-	// invalid_argument.
+	// "Critical extensions" in the file header).
 	DisputeFailureReason_DISPUTE_FAILURE_REASON_UNKNOWN_CRITICAL_EXTENSION DisputeFailureReason = 6
 )
 
@@ -1858,11 +1995,11 @@ func (x DisputeFailureReason) String() string {
 }
 
 func (DisputeFailureReason) Descriptor() protoreflect.EnumDescriptor {
-	return file_fora_v1_fora_proto_enumTypes[24].Descriptor()
+	return file_fora_v1_fora_proto_enumTypes[26].Descriptor()
 }
 
 func (DisputeFailureReason) Type() protoreflect.EnumType {
-	return &file_fora_v1_fora_proto_enumTypes[24]
+	return &file_fora_v1_fora_proto_enumTypes[26]
 }
 
 func (x DisputeFailureReason) Number() protoreflect.EnumNumber {
@@ -1871,7 +2008,7 @@ func (x DisputeFailureReason) Number() protoreflect.EnumNumber {
 
 // Deprecated: Use DisputeFailureReason.Descriptor instead.
 func (DisputeFailureReason) EnumDescriptor() ([]byte, []int) {
-	return file_fora_v1_fora_proto_rawDescGZIP(), []int{24}
+	return file_fora_v1_fora_proto_rawDescGZIP(), []int{26}
 }
 
 // DomainVerificationFailureReason — why provider domain verification failed.
@@ -1886,8 +2023,7 @@ const (
 	DomainVerificationFailureReason_DOMAIN_VERIFICATION_FAILURE_REASON_EXCHANGE_NOT_AUTHORIZED DomainVerificationFailureReason = 5 // fora.json does not list this Exchange
 	DomainVerificationFailureReason_DOMAIN_VERIFICATION_FAILURE_REASON_KEY_REGISTRATION_FAILED DomainVerificationFailureReason = 6 // signing-key registration failed during confirmation
 	// The request's or confirmation's ext_critical names a key the Exchange does
-	// not understand (see "Critical extensions" in the file header). Refused with
-	// the Connect code invalid_argument.
+	// not understand (see "Critical extensions" in the file header).
 	DomainVerificationFailureReason_DOMAIN_VERIFICATION_FAILURE_REASON_UNKNOWN_CRITICAL_EXTENSION DomainVerificationFailureReason = 7
 )
 
@@ -1926,11 +2062,11 @@ func (x DomainVerificationFailureReason) String() string {
 }
 
 func (DomainVerificationFailureReason) Descriptor() protoreflect.EnumDescriptor {
-	return file_fora_v1_fora_proto_enumTypes[25].Descriptor()
+	return file_fora_v1_fora_proto_enumTypes[27].Descriptor()
 }
 
 func (DomainVerificationFailureReason) Type() protoreflect.EnumType {
-	return &file_fora_v1_fora_proto_enumTypes[25]
+	return &file_fora_v1_fora_proto_enumTypes[27]
 }
 
 func (x DomainVerificationFailureReason) Number() protoreflect.EnumNumber {
@@ -1939,7 +2075,7 @@ func (x DomainVerificationFailureReason) Number() protoreflect.EnumNumber {
 
 // Deprecated: Use DomainVerificationFailureReason.Descriptor instead.
 func (DomainVerificationFailureReason) EnumDescriptor() ([]byte, []int) {
-	return file_fora_v1_fora_proto_rawDescGZIP(), []int{25}
+	return file_fora_v1_fora_proto_rawDescGZIP(), []int{27}
 }
 
 // RetrievalAuthFailureReason — why a signed-URL retrieval or its proof-of-
@@ -2010,11 +2146,11 @@ func (x RetrievalAuthFailureReason) String() string {
 }
 
 func (RetrievalAuthFailureReason) Descriptor() protoreflect.EnumDescriptor {
-	return file_fora_v1_fora_proto_enumTypes[26].Descriptor()
+	return file_fora_v1_fora_proto_enumTypes[28].Descriptor()
 }
 
 func (RetrievalAuthFailureReason) Type() protoreflect.EnumType {
-	return &file_fora_v1_fora_proto_enumTypes[26]
+	return &file_fora_v1_fora_proto_enumTypes[28]
 }
 
 func (x RetrievalAuthFailureReason) Number() protoreflect.EnumNumber {
@@ -2023,7 +2159,7 @@ func (x RetrievalAuthFailureReason) Number() protoreflect.EnumNumber {
 
 // Deprecated: Use RetrievalAuthFailureReason.Descriptor instead.
 func (RetrievalAuthFailureReason) EnumDescriptor() ([]byte, []int) {
-	return file_fora_v1_fora_proto_rawDescGZIP(), []int{26}
+	return file_fora_v1_fora_proto_rawDescGZIP(), []int{28}
 }
 
 // UsageReportRejectionReason — why a ReportUsage filing was rejected. Replaces
@@ -2055,8 +2191,7 @@ const (
 	// malformed.
 	UsageReportRejectionReason_USAGE_REPORT_REJECTION_REASON_MALFORMED UsageReportRejectionReason = 5
 	// The report's ext_critical names a key the Exchange does not understand
-	// (see "Critical extensions" in the file header). Refused with the Connect
-	// code invalid_argument.
+	// (see "Critical extensions" in the file header).
 	UsageReportRejectionReason_USAGE_REPORT_REJECTION_REASON_UNKNOWN_CRITICAL_EXTENSION UsageReportRejectionReason = 6
 )
 
@@ -2093,11 +2228,11 @@ func (x UsageReportRejectionReason) String() string {
 }
 
 func (UsageReportRejectionReason) Descriptor() protoreflect.EnumDescriptor {
-	return file_fora_v1_fora_proto_enumTypes[27].Descriptor()
+	return file_fora_v1_fora_proto_enumTypes[29].Descriptor()
 }
 
 func (UsageReportRejectionReason) Type() protoreflect.EnumType {
-	return &file_fora_v1_fora_proto_enumTypes[27]
+	return &file_fora_v1_fora_proto_enumTypes[29]
 }
 
 func (x UsageReportRejectionReason) Number() protoreflect.EnumNumber {
@@ -2106,7 +2241,7 @@ func (x UsageReportRejectionReason) Number() protoreflect.EnumNumber {
 
 // Deprecated: Use UsageReportRejectionReason.Descriptor instead.
 func (UsageReportRejectionReason) EnumDescriptor() ([]byte, []int) {
-	return file_fora_v1_fora_proto_rawDescGZIP(), []int{27}
+	return file_fora_v1_fora_proto_rawDescGZIP(), []int{29}
 }
 
 // RequestAuthFailureReason — why the RFC 9421 HTTP message signature on an RPC
@@ -2153,11 +2288,11 @@ func (x RequestAuthFailureReason) String() string {
 }
 
 func (RequestAuthFailureReason) Descriptor() protoreflect.EnumDescriptor {
-	return file_fora_v1_fora_proto_enumTypes[28].Descriptor()
+	return file_fora_v1_fora_proto_enumTypes[30].Descriptor()
 }
 
 func (RequestAuthFailureReason) Type() protoreflect.EnumType {
-	return &file_fora_v1_fora_proto_enumTypes[28]
+	return &file_fora_v1_fora_proto_enumTypes[30]
 }
 
 func (x RequestAuthFailureReason) Number() protoreflect.EnumNumber {
@@ -2166,7 +2301,7 @@ func (x RequestAuthFailureReason) Number() protoreflect.EnumNumber {
 
 // Deprecated: Use RequestAuthFailureReason.Descriptor instead.
 func (RequestAuthFailureReason) EnumDescriptor() ([]byte, []int) {
-	return file_fora_v1_fora_proto_rawDescGZIP(), []int{28}
+	return file_fora_v1_fora_proto_rawDescGZIP(), []int{30}
 }
 
 // AcceptableRestriction — the limits a query operates within on one restriction
@@ -2237,11 +2372,12 @@ func (x *AcceptableRestriction) GetValues() []string {
 // and reporting requirements before responding.
 type ResourceQuery struct {
 	state protoimpl.MessageState `protogen:"open.v1"`
-	// FORA protocol version — "1.0". Stamped by the sender from a single
+	// FORA protocol version — "1.1". Stamped by the sender from a single
 	// constant; advisory on receive. See "Protocol version" in the file header.
 	Ver string `protobuf:"bytes,1,opt,name=ver,proto3" json:"ver,omitempty"`
-	// Requester identity — who is making this request, the scopes it states,
-	// and optional delegation chain. REQUIRED: a query names its requester, whose
+	// Requester identity — who is making this request, and its optional
+	// delegation.
+	// REQUIRED: a query names its requester, whose
 	// Requester.id and Requester.domain are required in turn.
 	Requester *Requester `protobuf:"bytes,3,opt,name=requester,proto3" json:"requester,omitempty"`
 	// Resource URIs being queried.
@@ -2276,10 +2412,8 @@ type ResourceQuery struct {
 	Exchange string `protobuf:"bytes,10,opt,name=exchange,proto3" json:"exchange,omitempty"`
 	// Extension point
 	Ext *structpb.Struct `protobuf:"bytes,15,opt,name=ext,proto3" json:"ext,omitempty"`
-	// Critical extension keys (COSE crit pattern, RFC 9052).
-	// Lists keys within ext that the consumer MUST understand.
-	// Unknown keys in this list → reject with UNKNOWN_CRITICAL_EXTENSION.
-	// Empty (default) → all ext keys are safe to ignore.
+	// Critical extension keys (COSE crit pattern, RFC 9052): see "Critical
+	// extensions" in the file header.
 	ExtCritical   []string `protobuf:"bytes,90,rep,name=ext_critical,json=extCritical,proto3" json:"ext_critical,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
@@ -2385,11 +2519,12 @@ func (x *ResourceQuery) GetExtCritical() []string {
 // either the flat `offers` field or a single OfferGroup.
 type ResourceResponse struct {
 	state protoimpl.MessageState `protogen:"open.v1"`
-	// FORA protocol version — "1.0". Stamped by the sender from a single
+	// FORA protocol version — "1.1". Stamped by the sender from a single
 	// constant; advisory on receive. See "Protocol version" in the file header.
 	Ver string `protobuf:"bytes,1,opt,name=ver,proto3" json:"ver,omitempty"`
-	// Canonical domain of the responding Exchange, in the shape "Request
-	// recipient" defines in the file header. The response counterpart of the
+	// Canonical domain of the responding Exchange, in the shape of the one host
+	// comparison rule (see "The one host comparison rule" on the authentication
+	// page). The response counterpart of the
 	// recipient field on the request: it names who answered.
 	Exchange string `protobuf:"bytes,3,opt,name=exchange,proto3" json:"exchange,omitempty"`
 	// Flat list of offers (for single-URI queries).
@@ -2406,10 +2541,8 @@ type ResourceResponse struct {
 	RateLimit *RateLimitInfo `protobuf:"bytes,6,opt,name=rate_limit,json=rateLimit,proto3,oneof" json:"rate_limit,omitempty"`
 	// Extension point
 	Ext *structpb.Struct `protobuf:"bytes,15,opt,name=ext,proto3" json:"ext,omitempty"`
-	// Critical extension keys (COSE crit pattern, RFC 9052).
-	// Lists keys within ext that the consumer MUST understand.
-	// Unknown keys in this list → reject with UNKNOWN_CRITICAL_EXTENSION.
-	// Empty (default) → all ext keys are safe to ignore.
+	// Critical extension keys (COSE crit pattern, RFC 9052): see "Critical
+	// extensions" in the file header.
 	ExtCritical   []string `protobuf:"bytes,90,rep,name=ext_critical,json=extCritical,proto3" json:"ext_critical,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
@@ -2513,13 +2646,12 @@ type OfferGroup struct {
 	//	for the agent to understand how the resource was found.
 	DiscoveryMethod *DiscoveryMethod `protobuf:"varint,3,opt,name=discovery_method,json=discoveryMethod,proto3,enum=fora.v1.DiscoveryMethod,oneof" json:"discovery_method,omitempty"`
 	// Why no offers are available for this URI.
-	// Set only when `offers` is empty, and not always then: a resource the
-	// requester's scopes leave with no presentable offer is answered with empty
-	// `offers` and this field unset (the existence-hiding rule, stated on
-	// Requester.scopes). Enables agents/Brokers to distinguish
-	// "resource not in catalog" from "resource blocked for your use case" without
-	// trial-and-error transactions. Analogous to OpenRTB nbr codes and
-	// Shutterstock per-item error metadata in batch responses.
+	// Set only when `offers` is empty. A URI with no visible term is answered
+	// under the existence-hiding rule (see LicenseTerm.scopes). Enables
+	// agents/Brokers to distinguish "resource not in catalog" from "resource
+	// blocked for your use case" without trial-and-error transactions. Analogous
+	// to OpenRTB nbr codes and Shutterstock per-item error metadata in batch
+	// responses.
 	AbsenceReason *OfferAbsenceReason `protobuf:"varint,4,opt,name=absence_reason,json=absenceReason,proto3,enum=fora.v1.OfferAbsenceReason,oneof" json:"absence_reason,omitempty"`
 	// When absence_reason = RESTRICTION_FILTERED, the restriction axes that drove
 	// the convenience pre-filter, in the same RestrictionKind vocabulary the terms
@@ -2672,19 +2804,26 @@ func (x *RateLimitInfo) GetWindow() *durationpb.Duration {
 
 // SubscriptionQuotaInfo — Proactive quota signaling for subscription access.
 //
+// DEPRECATED in profile 1.1, and removed in 2.0: it belongs to the 1.0
+// subscription model, keyed by subscription_id. A 1.1 Exchange never returns it
+// (for an entitlement's allowance, see "Periods, quotas, and the end of the
+// rights" on the authentication page).
+//
 // Analogous to RateLimitInfo (which signals API request rate limits), this
 // signals subscription consumption quotas. Enables agents to throttle
 // proactively instead of discovering exhaustion via denial.
 //
-// Returned on Offer (per-offer quota visibility) and TransactionResponse
-// (post-transaction remaining quota). A subscription may have multiple
-// independent quotas (access count + spend cap + burst limit), so this
-// message is used as a repeated field.
+// In 1.0 it was carried on Offer (per-offer quota visibility) and
+// TransactionResponse (post-transaction remaining quota). A subscription may
+// have multiple independent quotas (access count + spend cap + burst limit), so
+// this message is used as a repeated field.
 //
 // Quota decrement timing: the counter increments at ExecuteTransaction
 // (optimistic decrement, before delivery). If delivery fails, the agent
 // files a DisputeTransaction which may reverse the decrement. This is
 // consistent with the billing model (billing_id created at transaction time).
+//
+// Deprecated: Marked as deprecated in fora/v1/fora.proto.
 type SubscriptionQuotaInfo struct {
 	state protoimpl.MessageState `protogen:"open.v1"`
 	// Subscription this quota applies to.
@@ -2823,17 +2962,18 @@ type Offer struct {
 	// not, and `endpoint` is the Exchange's. Otherwise the Exchange applies its
 	// own reporting policy.
 	Reporting *ReportingObligation `protobuf:"bytes,5,opt,name=reporting,proto3,oneof" json:"reporting,omitempty"`
-	// When this offer expires (ISO 8601). An offer for a term gated behind a
-	// verified delegation MUST NOT expire later than that delegation chain's
-	// effective expiry, the earliest `exp` in the chain (see Delegation).
+	// When this offer expires (ISO 8601). For a gated term, no later than the end
+	// of its covering entitlement (for that end, see "Periods, quotas, and the
+	// end of the rights" on the authentication page).
 	ExpiresAt *timestamppb.Timestamp `protobuf:"bytes,6,opt,name=expires_at,json=expiresAt,proto3,oneof" json:"expires_at,omitempty"`
 	// Resource identity for cross-exchange deduplication.
 	// Enables Brokers to recognize the same resource offered by
 	// different Exchanges and compare pricing.
 	Identity *ResourceIdentity `protobuf:"bytes,7,opt,name=identity,proto3,oneof" json:"identity,omitempty"`
 	// REQUIRED. Bare host of the Exchange that issued this offer (e.g.
-	// "exchange.example" or "exchange.example:8081"), in the form "Request
-	// recipient" defines in the file header. This is the execute-routing target:
+	// "exchange.example" or "exchange.example:8081"), in the shape of the one
+	// host comparison rule (see "The one host comparison rule" on the
+	// authentication page). This is the execute-routing target:
 	// the agent, or a relaying Broker, sends the ExecuteTransaction call for this
 	// offer to this Exchange, and a Broker relaying a mixed batch groups the items
 	// by this value. Because it is an ordinary Offer field it falls inside the
@@ -2919,10 +3059,11 @@ type Offer struct {
 	// Ed25519. Advisory only: this field is cleared before the canonical
 	// payload is signed, so it is not covered by the signature.
 	SignatureAlgorithm string `protobuf:"bytes,10,opt,name=signature_algorithm,json=signatureAlgorithm,proto3" json:"signature_algorithm,omitempty"`
-	// If set, this offer is available under an existing subscription/deal.
-	// No per-request billing — usage tracked against subscription quota.
-	// Pricing.rate = "0" for subscription offers (zero marginal cost).
-	// The Broker SHOULD prefer subscription offers when available.
+	// DEPRECATED in profile 1.1, and removed in 2.0. The 1.0 subscription this
+	// offer was available under. In 1.1 the offer carries `entitlement_period`
+	// instead.
+	//
+	// Deprecated: Marked as deprecated in fora/v1/fora.proto.
 	SubscriptionId *string `protobuf:"bytes,11,opt,name=subscription_id,json=subscriptionId,proto3,oneof" json:"subscription_id,omitempty"`
 	// IAB Content Taxonomy category codes.
 	// Enables agents to filter offers by topic (e.g., "only finance resources").
@@ -2960,10 +3101,9 @@ type Offer struct {
 	// to filter stale offers. Example: agent requests max_data_age = 7 days,
 	// Broker drops offers where now() - data_as_of > 7 days.
 	DataAsOf *timestamppb.Timestamp `protobuf:"bytes,16,opt,name=data_as_of,json=dataAsOf,proto3,oneof" json:"data_as_of,omitempty"`
-	// Subscription quota state, when this offer is under a subscription.
-	// Enables the agent to see remaining quota before committing.
-	// Multiple entries when the subscription has independent quotas
-	// (e.g., access count + spend cap).
+	// DEPRECATED in profile 1.1 with SubscriptionQuotaInfo, and removed in 2.0.
+	//
+	// Deprecated: Marked as deprecated in fora/v1/fora.proto.
 	SubscriptionQuota []*SubscriptionQuotaInfo `protobuf:"bytes,17,rep,name=subscription_quota,json=subscriptionQuota,proto3" json:"subscription_quota,omitempty"`
 	// Lightweight previews for offer evaluation.
 	// The Exchange holds URLs (50–200 bytes each); the provider's CDN serves
@@ -3008,18 +3148,19 @@ type Offer struct {
 	// restrictions, quotas, obligations, scopes and part_label are the
 	// publisher's, unchanged.
 	//
-	// Where a term is reachable only under an existing subscription, its offer
-	// carries `subscription_id` and prices at zero marginal cost; the terms a
-	// requester may see at all are selected by `LicenseTerm.scopes`.
+	// The terms a requester may see at all are selected by `LicenseTerm.scopes`.
 	//
 	// See: Universal Licensing Core section.
 	Terms []*LicenseTerm `protobuf:"bytes,19,rep,name=terms,proto3" json:"terms,omitempty"`
+	// Profile 1.1. The covering entitlement's fora_period_start and
+	// fora_period_end, for the offer's gated term (for the covering entitlement,
+	// see "Scope-Based Access" on the authentication page). Unset when that
+	// entitlement carries no period, and for a public term.
+	EntitlementPeriod *EntitlementPeriod `protobuf:"bytes,20,opt,name=entitlement_period,json=entitlementPeriod,proto3,oneof" json:"entitlement_period,omitempty"`
 	// Extension point
 	Ext *structpb.Struct `protobuf:"bytes,15,opt,name=ext,proto3" json:"ext,omitempty"`
-	// Critical extension keys (COSE crit pattern, RFC 9052).
-	// Lists keys within ext that the consumer MUST understand.
-	// Unknown keys in this list → reject with UNKNOWN_CRITICAL_EXTENSION.
-	// Empty (default) → all ext keys are safe to ignore.
+	// Critical extension keys (COSE crit pattern, RFC 9052): see "Critical
+	// extensions" in the file header.
 	ExtCritical   []string `protobuf:"bytes,90,rep,name=ext_critical,json=extCritical,proto3" json:"ext_critical,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
@@ -3125,6 +3266,7 @@ func (x *Offer) GetSignatureAlgorithm() string {
 	return ""
 }
 
+// Deprecated: Marked as deprecated in fora/v1/fora.proto.
 func (x *Offer) GetSubscriptionId() string {
 	if x != nil && x.SubscriptionId != nil {
 		return *x.SubscriptionId
@@ -3153,6 +3295,7 @@ func (x *Offer) GetDataAsOf() *timestamppb.Timestamp {
 	return nil
 }
 
+// Deprecated: Marked as deprecated in fora/v1/fora.proto.
 func (x *Offer) GetSubscriptionQuota() []*SubscriptionQuotaInfo {
 	if x != nil {
 		return x.SubscriptionQuota
@@ -3170,6 +3313,13 @@ func (x *Offer) GetPreviews() []*Preview {
 func (x *Offer) GetTerms() []*LicenseTerm {
 	if x != nil {
 		return x.Terms
+	}
+	return nil
+}
+
+func (x *Offer) GetEntitlementPeriod() *EntitlementPeriod {
+	if x != nil {
+		return x.EntitlementPeriod
 	}
 	return nil
 }
@@ -3296,10 +3446,8 @@ type ResourceIdentity struct {
 	SoftBindingMethod *string `protobuf:"bytes,11,opt,name=soft_binding_method,json=softBindingMethod,proto3,oneof" json:"soft_binding_method,omitempty"`
 	// Extension point
 	Ext *structpb.Struct `protobuf:"bytes,15,opt,name=ext,proto3" json:"ext,omitempty"`
-	// Critical extension keys (COSE crit pattern, RFC 9052).
-	// Lists keys within ext that the consumer MUST understand.
-	// Unknown keys in this list → reject with UNKNOWN_CRITICAL_EXTENSION.
-	// Empty (default) → all ext keys are safe to ignore.
+	// Critical extension keys (COSE crit pattern, RFC 9052): see "Critical
+	// extensions" in the file header.
 	ExtCritical   []string `protobuf:"bytes,90,rep,name=ext_critical,json=extCritical,proto3" json:"ext_critical,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
@@ -3457,7 +3605,8 @@ func (x *ResourceIdentity) GetExtCritical() []string {
 //
 //	https://{verifier-domain}/.well-known/http-message-signatures-directory
 //
-// identified by RFC 7638 thumbprint. Verifiers publish the claims-schema
+// identified by keyid (see ResourceAttestation.keyid). Verifiers publish the
+// claims-schema
 // structure at WellKnownManifest.ext["fora.attestation.claims_schema"].
 type ResourceAttestation struct {
 	state protoimpl.MessageState `protogen:"open.v1"`
@@ -3468,12 +3617,13 @@ type ResourceAttestation struct {
 	//
 	//	https://{verifier}/.well-known/http-message-signatures-directory
 	Verifier string `protobuf:"bytes,1,opt,name=verifier,proto3" json:"verifier,omitempty"`
-	// RFC 7638 JWK Thumbprint (the RFC 9421 keyid) of the verifier's
-	// attestation-signing key, resolved against the verifier's WBA directory
-	// (WBAFile.keys). Identifies which Ed25519 key signed this attestation.
-	// Enables key rotation: new keys are published with overlapping validity,
-	// new attestations use the new key's thumbprint, old attestations remain
-	// verifiable while the old key is still published.
+	// The keyid of the verifier's attestation-signing key, its RFC 7638
+	// thumbprint, resolved against the verifier's WBA directory (WBAFile.keys).
+	// Identifies
+	// which Ed25519 key signed this attestation. Enables key rotation: new keys
+	// are published with overlapping validity, new attestations use the new key's
+	// thumbprint, old attestations remain verifiable while the old key is still
+	// published.
 	Keyid string `protobuf:"bytes,2,opt,name=keyid,proto3" json:"keyid,omitempty"`
 	// When this attestation was created. Agents use this to assess freshness
 	// (e.g., "I accept attestations up to N hours old for breaking news").
@@ -3707,8 +3857,7 @@ func (x *License) GetUriDigest() string {
 // matched to the request, never an enforcement verdict. When an Exchange does
 // drop offers this way it MAY signal it via OfferAbsenceReason.RESTRICTION_FILTERED
 // (with the axes in OfferGroup.restriction_filters). Term visibility is otherwise
-// gated only by resource_id/URI and by the scopes in the requester's signed
-// request — see LicenseTerm.scopes.
+// gated only by resource_id/URI and LicenseTerm.scopes.
 //
 // Reading a restriction:
 //
@@ -4094,30 +4243,32 @@ type LicenseTerm struct {
 	//     (offer.terms.pricing_unset): the offer's price is Offer.pricing, stated
 	//     once.
 	Pricing *Pricing `protobuf:"bytes,6,opt,name=pricing,proto3,oneof" json:"pricing,omitempty"`
-	// Scope-gating: the Exchange presents an offer for this term only when the
-	// scopes in the requester's signed request (Requester.scopes) cover ALL of
-	// these scopes (AND-semantics). Empty = public. A subscription term is
-	// Pricing{model:FREE} + scopes:["subscription:..."].
+	// Scope-gating. A term with no scopes is public and visible to everyone. A
+	// term with one or more scopes is GATED: it is visible when at least one
+	// verified entitlement covers ANY ONE of these scopes. The scopes are
+	// alternatives, never combined with AND, so a term that either of two tiers
+	// unlocks lists both tiers' scopes. Only entitlements satisfy the rule, and
+	// this field is the only gate. Which entitlements count for a term (the
+	// covering entitlement and the issuer rule), how a granted scope covers a
+	// required one, and the limits on an entitlement's scopes: see "Scope-Based
+	// Access" on the authentication page.
 	//
-	// Requester.scopes is the requester's own statement, which the Exchange does
-	// not verify, so a scope gate hides a term from requesters that do not state
-	// the scope; it does not stop one that states it falsely. An Exchange MAY
-	// instead gate a term behind a verified delegation (a subscription term is
-	// the usual case): then only the delegation chain's verified effective scopes
-	// are matched against these scopes, and Requester.scopes is ignored for that
-	// term. To a requester that presents no valid delegation, it answers as if
-	// the term did not exist, as existence hiding requires (see
-	// Requester.scopes). An offer the Exchange presented is honoured until it
-	// expires, and a gated offer expires no later than the chain's effective
-	// expiry (see Delegation).
+	// Changed in profile 1.1. In 1.0, Requester.scopes had to cover ALL of a
+	// term's scopes. So a scope such as "dist:US", which an agent used to state
+	// for itself, now needs an entitlement. Deprecated in 1.1, and
+	// removed in 2.0 with the other 1.1 deprecations: the 1.0 sentence "A
+	// subscription term is Pricing{model:FREE} + scopes:["subscription:..."]".
+	// A gated term carries its own Pricing like any other term.
 	//
-	// Coverage uses the SAME matching rule as Requester.scopes:
-	// segment-wise (":" separated), each granted segment must equal the
-	// corresponding required segment or be "*", a terminal "*" matches all
-	// remaining segments (at least one), and there is NO implicit prefix match
-	// (a grant narrower than the requirement does not cover it). "dist:*" covers
-	// "dist:US" and "dist:US:CA"; "dist" covers only "dist". There is exactly
-	// one scope-matching algorithm across the protocol.
+	// Limits: at most 64 scopes per term and at most 255 characters in one scope
+	// (the rule below; a push that breaks either is refused as INVALID_ARGUMENT).
+	// The 255-character limit is new in 1.1.
+	//
+	// The existence-hiding rule. Any failure (an ignored delegation, a skipped
+	// entitlement, a scope no entitlement covers) hides the affected gated terms
+	// as if they did not exist, and changes nothing else in the answer. For a URI
+	// left with no visible term, see OFFER_ABSENCE_REASON_NOT_IN_CATALOG.
+	// No reason code, absence reason or error reveals a gated offer.
 	Scopes []string `protobuf:"bytes,7,rep,name=scopes,proto3" json:"scopes,omitempty"`
 	// Informational human-readable name for this sub-part (sub-part terms).
 	PartLabel     *string `protobuf:"bytes,8,opt,name=part_label,json=partLabel,proto3,oneof" json:"part_label,omitempty"`
@@ -4490,15 +4641,12 @@ func (x *Pricing) GetMetering() PricingMetering {
 // Requester — Universal identity for any FORA client.
 //
 // Carries identity and entitlements ONLY — who is asking and what they are
-// entitled to (scopes, delegation). What they are asking for (uris) and the
+// entitled to (the delegation). What they are asking for (uris) and the
 // limits they will operate within (acceptable_restrictions) belong to the ask,
 // not the identity, and live on ResourceQuery / DiscoveryRequest. The Exchange
 // verifies identity via the RFC 9421 request signature, then presents the
-// terms the requester's stated scopes cover (see LicenseTerm.scopes). Billing
-// needs nothing from this message:
-// the Exchange resolves the agent's account (RegisterResponse.billing_ref) from
-// what authenticates the agent, never from a value the caller merely states
-// (see "Accounts" in the file header).
+// terms LicenseTerm.scopes allows. Which account a request bills: see
+// "Accounts" on the authentication page.
 type Requester struct {
 	state protoimpl.MessageState `protogen:"open.v1"`
 	// REQUIRED. A free label the agent chooses for attribution (e.g.
@@ -4512,112 +4660,59 @@ type Requester struct {
 	Id string `protobuf:"bytes,1,opt,name=id,proto3" json:"id,omitempty"`
 	// REQUIRED. Bare host of the requester's key directory: the WBA directory at
 	// {domain}/.well-known/http-message-signatures-directory that publishes the
-	// agent's Ed25519 keys. It carries the bare-host shape "Request recipient"
-	// defines in the file header (a port allowed), for the same structural
-	// reason: a scheme, path or query smuggled in here would choose what gets
-	// fetched, not merely from where. It is never a free label. Every verifier
-	// reads it as the name of that directory, and the rule that binds it depends
-	// on whether the request is direct or relayed, which the receiver decides as
-	// "Direct and relayed requests" in the file header states:
+	// agent's Ed25519 keys. It carries the bare-host shape of the one host
+	// comparison rule (see "The one host comparison rule" on the authentication
+	// page), a port allowed, because a scheme, path or query smuggled in here
+	// would choose what gets fetched, not merely from where. It is never a free
+	// label. Every verifier reads it as the name of that directory, and the rule
+	// that binds it depends on whether the request is direct or relayed, which
+	// the receiver decides as "Direct and relayed requests" on the authentication
+	// page states:
 	//
 	//   - Direct request. The agent's own RFC 9421 signature arrives because
 	//     the agent sent the request itself. The verifier resolves the agent's
-	//     keys from the COVERED `Signature-Agent` member, never from this field.
-	//     It then MUST require this field to name that same directory: the host
-	//     of the key directory URL that member names, compared by
-	//     the identity rule "Request recipient" defines (the shape check first,
-	//     then case-folded, an absent port the same as ":443", a subdomain a
-	//     different party). A mismatch is refused as UNAUTHENTICATED with
-	//     `request_auth_failure` SIGNATURE_INVALID: the signature verifies, but
-	//     not for the requester the body names. A Broker applies this rule at
-	//     BrokerService.ExecuteTransaction. At BrokerService.Resolve it refuses
-	//     nothing for this field: every query it originates names the host of
-	//     the key directory URL that member names (see DiscoveryRequest.requester). An
-	//     Exchange applies it on every request whose signer it does not admit as
-	//     a Broker; a mismatch from a signer it does admit is a relayed request,
-	//     one of the two cases below.
+	//     keys as "Signature Verification" on the authentication page states,
+	//     never from this field. It then MUST require this field to name that
+	//     same directory: the host of the key directory URL the signature's
+	//     covered `Signature-Agent` member names, compared under the one host
+	//     comparison rule. A mismatch is refused as UNAUTHENTICATED
+	//     with `request_auth_failure` SIGNATURE_INVALID: the signature verifies,
+	//     but not for the requester the body names. For what a Broker does with
+	//     this field, see BrokerService.ExecuteTransaction and
+	//     DiscoveryRequest.requester.
 	//   - Purchase relayed through a Broker. BrokerService.ExecuteTransaction
 	//     re-packages the purchase, so the request signature and the covered
 	//     `Signature-Agent` member are the Broker's. They say only that the call comes
-	//     from the Broker, and they sign no purchase. The Exchange MUST verify
-	//     each item's AgentAcceptance, and the AgentRequestAcceptance, against
-	//     the Ed25519 keys currently valid in the directory this field names
-	//     (see AgentRequestAcceptance), never against the Broker's key. Those
-	//     acceptances are the only agent signatures the Exchange sees, and the
-	//     purchase belongs to the account of the directory they verify under
-	//     (see "Accounts" in the file header).
+	//     from the Broker, and they sign no purchase. The agent's acceptances
+	//     authenticate this field instead: the Exchange MUST verify them as
+	//     "Projected execute requests" on the authentication page states. For
+	//     whose purchase it is, see "Accounts" there.
 	//   - Broker-led discovery. A ResourceQuery a Broker originated carries no agent
-	//     signature, so nothing on that leg authenticates this field: it is the
+	//     signature, so no request signature on that leg authenticates this
+	//     field; for entitlements, the Agent check ties the presentation to it
+	//     (see "What the Exchange checks" on the authentication page). It is the
 	//     Broker's statement, under the Broker's own signature, of whom it
-	//     queries for. A delegation on such a query is not honoured (see
-	//     Delegation).
+	//     queries for.
 	Domain string `protobuf:"bytes,2,opt,name=domain,proto3" json:"domain,omitempty"`
 	// What kind of entity is making this request.
 	Type RequesterType `protobuf:"varint,3,opt,name=type,proto3,enum=fora.v1.RequesterType" json:"type,omitempty"`
 	// Human-readable name (e.g., "Thistlecomb Research Assistant").
 	Name *string `protobuf:"bytes,4,opt,name=name,proto3,oneof" json:"name,omitempty"`
-	// Entitlement scopes: the requester's own statement of what it is entitled
-	// to. On a query a Broker originated, they are the Broker's statement for the
-	// agent. They are signed and attributable, and the Exchange does not verify
-	// them. Scope coverage decides which terms the Exchange presents (see
-	// LicenseTerm.scopes, which also states when an Exchange MAY require a
-	// verified delegation); it is not access control. A false statement is
-	// traceable to the signing key, its directory and its account, and the
-	// agent's acceptance signs the scoped offer it buys; it is settled through
-	// reconciliation and the account relationship.
-	//
-	// EXISTENCE HIDING. A requester never learns about a resource outside its
-	// scopes. When the scopes leave no presentable offer for a resource, the
-	// Exchange answers with no offers and no absence reason (an OfferGroup with
-	// empty `offers` and `absence_reason` unset), exactly as for any resource
-	// with nothing to offer. A Broker relaying that answer adds no reason of its
-	// own. At purchase, an offer the Exchange presented is honoured until it
-	// expires, so a scope refusal cannot arise there. No reason in the protocol
-	// reports a scope shortfall: OFFER_ABSENCE_REASON_SCOPE_INSUFFICIENT and
-	// DENIAL_REASON_SCOPE_INSUFFICIENT are deprecated and never sent.
-	//
-	// Scope format: colon-separated segments, "{domain}:{permission}" or
-	// "{profile}:{permission}", optionally multi-segment ("dist:US:CA");
-	// matching is segment-wise per the rule below (no implicit hierarchy).
-	// Examples:
-	//
-	//	"credit:read"                — can access credit reports
-	//	"subscription:marketdata-2026" — has active MarketData subscription
-	//	"academic:*"                 — full access to academic resources
-	//	"internal:reports"           — can access internal reports
-	//	"*"                         — unrestricted (public Exchange default)
-	//
-	// Matching is SEGMENT-WISE (":" separated). A granted scope G covers a
-	// required scope R iff, segment by segment, each G segment equals the
-	// corresponding R segment or is "*"; a terminal "*" matches all remaining
-	// segments, of which there must be at least one. There is NO implicit prefix
-	// match, and a grant NARROWER than the requirement does not cover it (G must
-	// be equal-to-or-broader than R), so a grant with more segments than the
-	// requirement never covers it, even when its last segment is "*". A "*" in R
-	// is a literal segment: a narrow grant never covers a wildcard requirement.
-	// Matching is case-sensitive and never trims. Examples: "dist:*" covers
-	// "dist:US", "dist:US:CA" and "dist:US:*" but not "dist"; "dist:US:*" covers
-	// "dist:US:CA" but not "dist:EU" or "dist:US"; "publisher:*:read" covers
-	// "publisher:news:read" but not "publisher:news:*"; bare "dist" covers only
-	// "dist"; granted "dist:US:CA" does NOT cover required "dist:US"; "*" covers
-	// everything. This same rule governs LicenseTerm.scopes and the attenuation
-	// of a delegation child against its parent — one algorithm protocol-wide.
-	//
-	// When empty, Exchange applies its default access policy (typically
-	// returns all publicly available resources).
+	// DEPRECATED in profile 1.1, and removed in 2.0. It grants nothing, and the
+	// Exchange ignores it (which terms entitlements unlock, and what changed from
+	// 1.0: see LicenseTerm.scopes). The field
+	// carries no `deprecated` option: with
+	// it, the Go lint gate reports the SDK helper that still sets the field.
 	Scopes []string `protobuf:"bytes,6,rep,name=scopes,proto3" json:"scopes,omitempty"`
-	// Optional delegation — present when the requester acts on behalf of
-	// another entity (user, organization, upstream agent). On a query a Broker
-	// originated it is not honoured, because the Broker signs alone and nothing
-	// on that leg can pass its holder binding; the Exchange answers as if none
-	// were present (see Delegation).
+	// Optional delegation: in profile 1.1, the agent's presentation of its
+	// entitlements and any Broker links (see Delegation). ResourceQuery and
+	// TransactionRequest carry the same delegation: one presentation for the
+	// request. Absent: as an empty Delegation.presentation.
 	Delegation *Delegation `protobuf:"bytes,7,opt,name=delegation,proto3,oneof" json:"delegation,omitempty"`
 	// Extension point
 	Ext *structpb.Struct `protobuf:"bytes,15,opt,name=ext,proto3" json:"ext,omitempty"`
-	// Critical extension keys (COSE crit pattern, RFC 9052).
-	// Lists keys within ext that the consumer MUST understand.
-	// Unknown keys in this list → reject with UNKNOWN_CRITICAL_EXTENSION.
-	// Empty (default) → all ext keys are safe to ignore.
+	// Critical extension keys (COSE crit pattern, RFC 9052): see "Critical
+	// extensions" in the file header.
 	ExtCritical   []string `protobuf:"bytes,90,rep,name=ext_critical,json=extCritical,proto3" json:"ext_critical,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
@@ -4709,80 +4804,99 @@ func (x *Requester) GetExtCritical() []string {
 	return nil
 }
 
-// Delegation — Scoped, time-limited, spend-capped credential.
+// Delegation — the agent's proof that it holds its entitlements (profile 1.1).
 //
-// The token is a signed JWT (token_format "jwt"; the field stays open for a
-// future format) carrying a holder-bound delegation chain. Its claims are the
-// AUTHORITATIVE source of the grant; the plaintext fields below (scopes,
-// expires_at, max_spend_cents, …) are a mirror the Exchange MAY use for fast
-// pre-filtering before it verifies the token. A mirror establishes nothing: it
-// cannot grant a scope, extend validity or raise a cap beyond what the signed
-// chain says.
+// Profile 1.1 carries JWTs in two fields: the agent's presentation in
+// `presentation`, and the Brokers' links in `links`. Every JWT travels as one
+// protobuf string, and the string is ASCII, so binary protobuf and proto-JSON
+// carry the same bytes. The three token types, their header rules and claims,
+// the recipient rule, the checks an Exchange runs and the outcome of each
+// failure are the "Subscription entitlements" section of the authentication
+// page.
 //
-// The profile — chain encoding and limits, protected header, claims, clock
-// leeway, issuer, audience and holder-binding rules, the verification
-// procedure and the outcome of each failure — is the "Delegation" section of
-// the authentication page and is not restated here; the Go SDK verifier
-// (sdk/go/helpers) and the shared chain cases are derived from it. What a
-// field reader must know: the grant is bound to a holder key by `cnf.jkt`, and
-// the key a request proves possession of MUST hash to the terminal token's
-// `cnf.jkt` (the RFC 9421 request signer on a direct call; on a purchase a
-// Broker relayed, the key each item's AgentAcceptance verifies under), so a
-// token possessed without its private key grants nothing. On a query a Broker
-// originated nothing can pass that binding: the Exchange does not honour the
-// delegation, answers as if none were present, and presents no term gated
-// behind one (see LicenseTerm.scopes).
+// Size. The whole serialized delegation, `ext` included, is at most 32768
+// bytes, the token limit of profile 1.0 applied to the whole message. A larger
+// delegation is refused as INVALID_ARGUMENT for the whole request.
+//
+// The fields of profile 1.0 (1 to 11: the cnf-chained delegation token and its
+// mirrors) are deprecated in 1.1. A 1.1 verifier ignores them (for a
+// delegation with no presentation, see `presentation`), and 2.0 removes them.
 type Delegation struct {
 	state protoimpl.MessageState `protogen:"open.v1"`
-	// Mirror of the ROOT token's `iss`, the configured trust anchor's identity.
-	// Informational: no key is looked up from it, and it establishes no trust.
+	// Deprecated in 1.1 (see the message comment). For its 1.0 meaning, see
+	// "The Delegation Message" on the authentication page.
+	//
+	// Deprecated: Marked as deprecated in fora/v1/fora.proto.
 	PrincipalDomain string `protobuf:"bytes,1,opt,name=principal_domain,json=principalDomain,proto3" json:"principal_domain,omitempty"`
-	// Principal's identifier (e.g., "user@thistlecomb.example", "marketdata.example.com").
-	// Informational; not read by the verifier.
+	// Deprecated in 1.1. For its 1.0 meaning, see "The Delegation Message" on
+	// the authentication page.
+	//
+	// Deprecated: Marked as deprecated in fora/v1/fora.proto.
 	PrincipalId string `protobuf:"bytes,2,opt,name=principal_id,json=principalId,proto3" json:"principal_id,omitempty"`
-	// Mirror of the terminal token's effective scopes. In the chain, each
-	// child's scopes are covered by its parent's under the scope-matching rule
-	// on Requester.scopes (attenuation — can only narrow, not widen).
+	// Deprecated in 1.1 (for its 1.0 meaning, see "The Delegation Message" on
+	// the authentication page). In 1.1 the entitlements in `presentation` carry
+	// the scopes.
+	//
+	// Deprecated: Marked as deprecated in fora/v1/fora.proto.
 	Scopes []string `protobuf:"bytes,3,rep,name=scopes,proto3" json:"scopes,omitempty"`
-	// Mirror of the chain's earliest `exp`. The Exchange MUST reject an expired
-	// token; the signed `exp` values decide, not this field.
+	// Deprecated in 1.1. For its 1.0 meaning, see "The Delegation Message" on
+	// the authentication page.
+	//
+	// Deprecated: Marked as deprecated in fora/v1/fora.proto.
 	ExpiresAt *timestamppb.Timestamp `protobuf:"bytes,4,opt,name=expires_at,json=expiresAt,proto3" json:"expires_at,omitempty"`
-	// Maximum spend in currency minor units (e.g., cents for USD).
-	// Exchange tracks cumulative spend against this cap.
+	// Deprecated in 1.1. For its 1.0 meaning, see "The Delegation Message" on
+	// the authentication page.
+	//
+	// Deprecated: Marked as deprecated in fora/v1/fora.proto.
 	MaxSpendCents *int64 `protobuf:"varint,5,opt,name=max_spend_cents,json=maxSpendCents,proto3,oneof" json:"max_spend_cents,omitempty"`
-	// Maximum number of accesses allowed under this delegation.
-	// Exchange tracks cumulative access count against this cap.
-	// Deny with DENIAL_REASON_QUOTA_EXCEEDED when count >= limit.
-	// For subscriptions with "10,000 accesses/month", this carries the ceiling.
+	// Deprecated in 1.1 (for its 1.0 meaning, see "The Delegation Message" on
+	// the authentication page). In 1.1 an entitlement states its allowance in its
+	// `fora_quotas` claim.
+	//
+	// Deprecated: Marked as deprecated in fora/v1/fora.proto.
 	MaxAccesses *int32 `protobuf:"varint,9,opt,name=max_accesses,json=maxAccesses,proto3,oneof" json:"max_accesses,omitempty"`
-	// Quota reset period. How often the access/spend counters reset.
-	// Example: 30 days for monthly subscriptions — "2592000s" on the wire
-	// (proto-JSON encodes Duration as seconds; "720h" is not accepted).
-	// When absent, the quota is lifetime (bounded only by expires_at).
+	// Deprecated in 1.1 (for its 1.0 meaning, see "The Delegation Message" on
+	// the authentication page). In 1.1 a quota entry's window and the
+	// entitlement's period decide it.
+	//
+	// Deprecated: Marked as deprecated in fora/v1/fora.proto.
 	QuotaPeriod *durationpb.Duration `protobuf:"bytes,10,opt,name=quota_period,json=quotaPeriod,proto3,oneof" json:"quota_period,omitempty"`
-	// Token bytes. A JWT (base64url-encoded JWS). At most 32768 bytes: the
-	// complete chain, every embedded parent included, must fit. The limit is a
-	// wire rule, checked before the token is parsed and independent of whether
-	// the bytes are a valid JWT; a longer token is an invalid request, not a
-	// per-item denial.
+	// Deprecated in 1.1. For its 1.0 meaning, see "The Delegation Message" on
+	// the authentication page.
+	//
+	// Deprecated: Marked as deprecated in fora/v1/fora.proto.
 	Token []byte `protobuf:"bytes,6,opt,name=token,proto3" json:"token,omitempty"`
-	// Token format: "jwt" (default). Empty is treated as "jwt". The field stays
-	// open for a future format.
+	// Deprecated in 1.1. For its 1.0 meaning, see "The Delegation Message" on
+	// the authentication page.
+	//
+	// Deprecated: Marked as deprecated in fora/v1/fora.proto.
 	TokenFormat string `protobuf:"bytes,7,opt,name=token_format,json=tokenFormat,proto3" json:"token_format,omitempty"`
-	// Informational. Revocation lookup is not part of the delegation profile:
-	// the verifier never fetches this URI. A chain is invalidated early by
-	// withdrawing the configured root key.
+	// Deprecated in 1.1. For its 1.0 meaning, see "The Delegation Message" on
+	// the authentication page.
+	//
+	// Deprecated: Marked as deprecated in fora/v1/fora.proto.
 	RevocationUri *string `protobuf:"bytes,8,opt,name=revocation_uri,json=revocationUri,proto3,oneof" json:"revocation_uri,omitempty"`
-	// Mirror of the ROOT token's `iss`, the identity configured with the trusted
-	// key (never an intermediate or terminal issuer). Informational: the
-	// Exchange never discovers a key from it, through OIDC, JWKS or otherwise.
+	// Deprecated in 1.1. For its 1.0 meaning, see "The Delegation Message" on
+	// the authentication page.
+	//
+	// Deprecated: Marked as deprecated in fora/v1/fora.proto.
 	Issuer *string `protobuf:"bytes,11,opt,name=issuer,proto3,oneof" json:"issuer,omitempty"`
+	// The agent's presentation: one fora-presentation+jwt (see "Presentation
+	// claims" on the authentication page; for what a Broker does with it, see
+	// "What a Broker does with a presentation" there). Empty: no presentation, so
+	// the request gets public terms only.
+	Presentation string `protobuf:"bytes,12,opt,name=presentation,proto3" json:"presentation,omitempty"`
+	// The Broker-to-Broker links, in order, each a fora-link+jwt (see "Link
+	// claims" on the authentication page). A Broker that hands the query to
+	// another Broker appends one link and never edits the earlier entries. Their
+	// limit: see
+	// WellKnownManifest.max_intermediary_hops. A direct call or a route through
+	// one Broker carries none.
+	Links []string `protobuf:"bytes,13,rep,name=links,proto3" json:"links,omitempty"`
 	// Extension point
 	Ext *structpb.Struct `protobuf:"bytes,15,opt,name=ext,proto3" json:"ext,omitempty"`
-	// Critical extension keys (COSE crit pattern, RFC 9052).
-	// Lists keys within ext that the consumer MUST understand.
-	// Unknown keys in this list → reject with UNKNOWN_CRITICAL_EXTENSION.
-	// Empty (default) → all ext keys are safe to ignore.
+	// Critical extension keys (COSE crit pattern, RFC 9052): see "Critical
+	// extensions" in the file header.
 	ExtCritical   []string `protobuf:"bytes,90,rep,name=ext_critical,json=extCritical,proto3" json:"ext_critical,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
@@ -4818,6 +4932,7 @@ func (*Delegation) Descriptor() ([]byte, []int) {
 	return file_fora_v1_fora_proto_rawDescGZIP(), []int{17}
 }
 
+// Deprecated: Marked as deprecated in fora/v1/fora.proto.
 func (x *Delegation) GetPrincipalDomain() string {
 	if x != nil {
 		return x.PrincipalDomain
@@ -4825,6 +4940,7 @@ func (x *Delegation) GetPrincipalDomain() string {
 	return ""
 }
 
+// Deprecated: Marked as deprecated in fora/v1/fora.proto.
 func (x *Delegation) GetPrincipalId() string {
 	if x != nil {
 		return x.PrincipalId
@@ -4832,6 +4948,7 @@ func (x *Delegation) GetPrincipalId() string {
 	return ""
 }
 
+// Deprecated: Marked as deprecated in fora/v1/fora.proto.
 func (x *Delegation) GetScopes() []string {
 	if x != nil {
 		return x.Scopes
@@ -4839,6 +4956,7 @@ func (x *Delegation) GetScopes() []string {
 	return nil
 }
 
+// Deprecated: Marked as deprecated in fora/v1/fora.proto.
 func (x *Delegation) GetExpiresAt() *timestamppb.Timestamp {
 	if x != nil {
 		return x.ExpiresAt
@@ -4846,6 +4964,7 @@ func (x *Delegation) GetExpiresAt() *timestamppb.Timestamp {
 	return nil
 }
 
+// Deprecated: Marked as deprecated in fora/v1/fora.proto.
 func (x *Delegation) GetMaxSpendCents() int64 {
 	if x != nil && x.MaxSpendCents != nil {
 		return *x.MaxSpendCents
@@ -4853,6 +4972,7 @@ func (x *Delegation) GetMaxSpendCents() int64 {
 	return 0
 }
 
+// Deprecated: Marked as deprecated in fora/v1/fora.proto.
 func (x *Delegation) GetMaxAccesses() int32 {
 	if x != nil && x.MaxAccesses != nil {
 		return *x.MaxAccesses
@@ -4860,6 +4980,7 @@ func (x *Delegation) GetMaxAccesses() int32 {
 	return 0
 }
 
+// Deprecated: Marked as deprecated in fora/v1/fora.proto.
 func (x *Delegation) GetQuotaPeriod() *durationpb.Duration {
 	if x != nil {
 		return x.QuotaPeriod
@@ -4867,6 +4988,7 @@ func (x *Delegation) GetQuotaPeriod() *durationpb.Duration {
 	return nil
 }
 
+// Deprecated: Marked as deprecated in fora/v1/fora.proto.
 func (x *Delegation) GetToken() []byte {
 	if x != nil {
 		return x.Token
@@ -4874,6 +4996,7 @@ func (x *Delegation) GetToken() []byte {
 	return nil
 }
 
+// Deprecated: Marked as deprecated in fora/v1/fora.proto.
 func (x *Delegation) GetTokenFormat() string {
 	if x != nil {
 		return x.TokenFormat
@@ -4881,6 +5004,7 @@ func (x *Delegation) GetTokenFormat() string {
 	return ""
 }
 
+// Deprecated: Marked as deprecated in fora/v1/fora.proto.
 func (x *Delegation) GetRevocationUri() string {
 	if x != nil && x.RevocationUri != nil {
 		return *x.RevocationUri
@@ -4888,11 +5012,26 @@ func (x *Delegation) GetRevocationUri() string {
 	return ""
 }
 
+// Deprecated: Marked as deprecated in fora/v1/fora.proto.
 func (x *Delegation) GetIssuer() string {
 	if x != nil && x.Issuer != nil {
 		return *x.Issuer
 	}
 	return ""
+}
+
+func (x *Delegation) GetPresentation() string {
+	if x != nil {
+		return x.Presentation
+	}
+	return ""
+}
+
+func (x *Delegation) GetLinks() []string {
+	if x != nil {
+		return x.Links
+	}
+	return nil
 }
 
 func (x *Delegation) GetExt() *structpb.Struct {
@@ -4914,9 +5053,9 @@ func (x *Delegation) GetExtCritical() []string {
 // it is topology-independent and content-bound, so it stays valid no matter how
 // many brokers relay the request, and binds the agent to THIS specific offer +
 // requester + transaction. It travels in the execute body alongside the
-// reflected Offer; the Exchange verifies it against an Ed25519 key currently
-// valid in the WBA directory `requester.domain` names, and binds the delivery
-// URL to that key (RFC 7638 thumbprint of the acceptance key).
+// reflected Offer. The key it verifies against: see "Projected execute
+// requests" on the authentication page (for the key a bound delivery URL
+// names, see TransactionResponse.agent_identity_hash).
 //
 // The acceptance MUST name a requester. Its canonical bytes carry a non-empty
 // requester_id and a non-empty requester_domain, taken from the enclosing
@@ -5011,35 +5150,14 @@ func (x *AgentAcceptance) GetSignatureAlgorithm() string {
 // set the agent signed still executes. A direct request from the agent is the
 // degenerate projection, the whole set, and is held to the same rule.
 //
-// A projected subrequest is a NEW HTTP request its sender authors. The party
-// that projects — a Broker, or the agent itself when it splits its own
-// mixed-Exchange set — computes that subrequest's Content-Digest and signs it
-// with its own RFC 9421 request signature. The agent's original RFC 9421
-// signature covered the body the agent sent and does not travel with a
-// projected body; that is expected, not a gap, and it is why this proof
-// exists: like AgentAcceptance, it is a detached body signature that stays
-// valid however the request travels. If a delegation rides a projected request,
-// the wire signer is the Broker, so the Exchange checks the delegation's holder
-// binding (cnf.jkt) against the key each item's AgentAcceptance verifies under,
-// not against the wire signer (see Delegation). A Broker is never delegated to
-// and never becomes the holder.
+// Like AgentAcceptance, it is a detached body signature that stays valid
+// however the request travels, which a projected subrequest needs: how a
+// subrequest is projected and signed, and a delegation on it, see "Projected
+// execute requests" on the authentication page.
 //
-// The payload names the requester exactly as AgentAcceptancePayload does, with
-// the same rule: a non-empty requester_id and requester_domain, which a signer
-// refuses to omit and a verifier refuses to accept empty.
-//
-// The verification key is the agent key published for the requester the signed
-// payload names. payload.requester_domain must equal the request's
-// requester.domain, and the Exchange accepts the signature only if it verifies
-// against an Ed25519 key currently valid in that domain's WBA directory
-// ({requester_domain}/.well-known/http-message-signatures-directory), fetched
-// under the same SSRF discipline as every directory fetch. The envelope
-// carries no keyid, so the verifier tries the currently-valid Ed25519 keys of
-// that directory; rotation overlap keeps that set small. When the requester
-// itself signed the arriving request, the request-signing key the Exchange
-// already resolved is that key, and no second fetch is needed. A signature
-// that verifies against a key the requester's domain publishes is what turns
-// the claimed requester identity into an authenticated one.
+// The payload names the requester exactly as AgentAcceptancePayload does,
+// under the non-empty requester rule of AgentAcceptance. The key it verifies
+// against: see "Projected execute requests" on the authentication page.
 type AgentRequestAcceptance struct {
 	state protoimpl.MessageState `protogen:"open.v1"`
 	// The signed payload is carried because a projected subrequest does not carry
@@ -5176,9 +5294,10 @@ type AgentRequestAcceptancePayload struct {
 	// off and the canonical rendering of an unbounded list is the expensive
 	// step an unauthenticated caller could otherwise buy for free.
 	Items []*AgentRequestAcceptanceItem `protobuf:"bytes,1,rep,name=items,proto3" json:"items,omitempty"`
-	// Requester.id of the request. Non-empty (see AgentRequestAcceptance).
+	// Requester.id of the request (non-empty requester rule: see AgentAcceptance).
 	RequesterId string `protobuf:"bytes,2,opt,name=requester_id,json=requesterId,proto3" json:"requester_id,omitempty"`
-	// Requester.domain of the request. Non-empty (see AgentRequestAcceptance).
+	// Requester.domain of the request (non-empty requester rule: see
+	// AgentAcceptance).
 	RequesterDomain string `protobuf:"bytes,3,opt,name=requester_domain,json=requesterDomain,proto3" json:"requester_domain,omitempty"`
 	IdempotencyKey  string `protobuf:"bytes,4,opt,name=idempotency_key,json=idempotencyKey,proto3" json:"idempotency_key,omitempty"`
 	unknownFields   protoimpl.UnknownFields
@@ -5263,19 +5382,20 @@ func (x *AgentRequestAcceptancePayload) GetIdempotencyKey() string {
 // TransactionRequest (a TransactionItem carries neither); offer_sig is the
 // per-item Offer.signature.
 //
-// requester_id and requester_domain are never empty in an acceptance: a signer
-// refuses to build these bytes from a Requester missing either, and a verifier
-// refuses bytes that name an empty requester (see AgentAcceptance). The two
-// Requester fields are REQUIRED on the wire for the same reason.
+// requester_id and requester_domain fall under the non-empty requester rule of
+// AgentAcceptance, and the two Requester fields are REQUIRED on the wire for
+// the same reason.
 type AgentAcceptancePayload struct {
 	state protoimpl.MessageState `protogen:"open.v1"`
 	// The accepted Offer's signature (Offer.signature). Anchors the whole signed
 	// offer without re-serializing its terms/pricing/expiry.
 	OfferSig string `protobuf:"bytes,1,opt,name=offer_sig,json=offerSig,proto3" json:"offer_sig,omitempty"`
-	// Requester label (Requester.id) the acceptance is bound to. Never empty.
+	// Requester label (Requester.id) the acceptance is bound to (non-empty
+	// requester rule: see AgentAcceptance).
 	RequesterId string `protobuf:"bytes,2,opt,name=requester_id,json=requesterId,proto3" json:"requester_id,omitempty"`
-	// Requester domain (Requester.domain) the acceptance is bound to: the host of
-	// the key directory the acceptance verifies against. Never empty.
+	// Requester domain (Requester.domain) the acceptance is bound to (non-empty
+	// requester rule: see AgentAcceptance; the key it verifies against: see
+	// "Projected execute requests" on the authentication page).
 	RequesterDomain string `protobuf:"bytes,3,opt,name=requester_domain,json=requesterDomain,proto3" json:"requester_domain,omitempty"`
 	// The transaction's idempotency key — binds the acceptance to a single
 	// execute so it cannot be replayed under a different transaction. The key is
@@ -5352,7 +5472,7 @@ func (x *AgentAcceptancePayload) GetIdempotencyKey() string {
 // delivery, and logs each transaction.
 type TransactionRequest struct {
 	state protoimpl.MessageState `protogen:"open.v1"`
-	// FORA protocol version — "1.0". Stamped by the sender from a single
+	// FORA protocol version — "1.1". Stamped by the sender from a single
 	// constant; advisory on receive. See "Protocol version" in the file header.
 	Ver string `protobuf:"bytes,1,opt,name=ver,proto3" json:"ver,omitempty"`
 	// Idempotency key (REQUIRED). The server MUST dedupe on this: a replay returns
@@ -5383,10 +5503,8 @@ type TransactionRequest struct {
 	AgentRequestAcceptance *AgentRequestAcceptance `protobuf:"bytes,8,opt,name=agent_request_acceptance,json=agentRequestAcceptance,proto3,oneof" json:"agent_request_acceptance,omitempty"`
 	// Extension point
 	Ext *structpb.Struct `protobuf:"bytes,15,opt,name=ext,proto3" json:"ext,omitempty"`
-	// Critical extension keys (COSE crit pattern, RFC 9052).
-	// Lists keys within ext that the consumer MUST understand.
-	// Unknown keys in this list → reject with UNKNOWN_CRITICAL_EXTENSION.
-	// Empty (default) → all ext keys are safe to ignore.
+	// Critical extension keys (COSE crit pattern, RFC 9052): see "Critical
+	// extensions" in the file header.
 	ExtCritical   []string `protobuf:"bytes,90,rep,name=ext_critical,json=extCritical,proto3" json:"ext_critical,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
@@ -5547,12 +5665,13 @@ func (x *TransactionItem) GetAgentAcceptance() *AgentAcceptance {
 // carrying ErrorDetail.transaction_denial (see TransactionDenial).
 type TransactionResponse struct {
 	state protoimpl.MessageState `protogen:"open.v1"`
-	// FORA protocol version — "1.0". Stamped by the sender from a single
+	// FORA protocol version — "1.1". Stamped by the sender from a single
 	// constant; advisory on receive. See "Protocol version" in the file header.
 	Ver string `protobuf:"bytes,1,opt,name=ver,proto3" json:"ver,omitempty"`
 	// Identity that a delivered retrieval_endpoint is bound to: the RFC 7638 JWK
-	// Thumbprint of the agent's Ed25519 request-signing key (see "Retrieval-URL
-	// identity binding" above). On a sub-request a Broker re-packaged, the request
+	// Thumbprint of the agent's Ed25519 request-signing key (for the binding, see
+	// "Retrieval-URL Identity Binding" on the authentication page). On a
+	// sub-request a Broker re-packaged, the request
 	// signer is the Broker, and this is the thumbprint of the agent key the
 	// AgentAcceptances verify under instead. Shared across the request; set once.
 	AgentIdentityHash string `protobuf:"bytes,10,opt,name=agent_identity_hash,json=agentIdentityHash,proto3" json:"agent_identity_hash,omitempty"`
@@ -5565,16 +5684,14 @@ type TransactionResponse struct {
 	// conversion is out of scope for this version. A caller that needs the totals
 	// then sums each item's cost per currency itself.
 	TotalCost *Cost `protobuf:"bytes,14,opt,name=total_cost,json=totalCost,proto3,oneof" json:"total_cost,omitempty"`
-	// Post-transaction quota state. Tells the agent how much quota remains
-	// after this transaction. Enables proactive throttling ("1 access left").
-	// Multiple entries for multi-dimensional quotas.
+	// DEPRECATED in profile 1.1 with SubscriptionQuotaInfo, and removed in 2.0.
+	//
+	// Deprecated: Marked as deprecated in fora/v1/fora.proto.
 	SubscriptionQuota []*SubscriptionQuotaInfo `protobuf:"bytes,17,rep,name=subscription_quota,json=subscriptionQuota,proto3" json:"subscription_quota,omitempty"`
 	// Extension point
 	Ext *structpb.Struct `protobuf:"bytes,15,opt,name=ext,proto3" json:"ext,omitempty"`
-	// Critical extension keys (COSE crit pattern, RFC 9052).
-	// Lists keys within ext that the consumer MUST understand.
-	// Unknown keys in this list → reject with UNKNOWN_CRITICAL_EXTENSION.
-	// Empty (default) → all ext keys are safe to ignore.
+	// Critical extension keys (COSE crit pattern, RFC 9052): see "Critical
+	// extensions" in the file header.
 	ExtCritical   []string `protobuf:"bytes,90,rep,name=ext_critical,json=extCritical,proto3" json:"ext_critical,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
@@ -5638,6 +5755,7 @@ func (x *TransactionResponse) GetTotalCost() *Cost {
 	return nil
 }
 
+// Deprecated: Marked as deprecated in fora/v1/fora.proto.
 func (x *TransactionResponse) GetSubscriptionQuota() []*SubscriptionQuotaInfo {
 	if x != nil {
 		return x.SubscriptionQuota
@@ -5675,11 +5793,15 @@ type TransactionResultItem struct {
 	// charge: the offer's estimated_quantity × rate, or one unit, 1 × rate, when
 	// the offer states no estimate (see Pricing).
 	Cost *Cost `protobuf:"bytes,5,opt,name=cost,proto3" json:"cost,omitempty"`
-	// If under subscription, no per-request charge.
+	// DEPRECATED in profile 1.1, and removed in 2.0. The 1.0 subscription the
+	// item was bought under. In 1.1 the item carries `entitlement_period`.
+	//
+	// Deprecated: Marked as deprecated in fora/v1/fora.proto.
 	SubscriptionId *string `protobuf:"bytes,6,opt,name=subscription_id,json=subscriptionId,proto3,oneof" json:"subscription_id,omitempty"`
-	// Computed per-unit cost for financial attribution on subscription transactions.
-	// Even when cost.amount="0" (subscription), this field carries the value
-	// of the access for accounting purposes (e.g., ASC 606 prepaid drawdown).
+	// DEPRECATED in profile 1.1, and removed in 2.0. A 1.0 accounting value for
+	// a zero-cost subscription item (for 1.1, see LicenseTerm.scopes).
+	//
+	// Deprecated: Marked as deprecated in fora/v1/fora.proto.
 	SubscriptionUnitValue *Cost `protobuf:"bytes,11,opt,name=subscription_unit_value,json=subscriptionUnitValue,proto3,oneof" json:"subscription_unit_value,omitempty"`
 	// Set if this specific item was denied (others may succeed). Every per-item
 	// denial is answered here, in a successful response, also when the request
@@ -5719,7 +5841,18 @@ type TransactionResultItem struct {
 	// refusal that decided no item, so the item was not purchased. An Exchange
 	// never sets this field, and a Broker never replaces it with a denial_reason:
 	// an upstream refusal is not a per-item access decision.
-	Refusal       *UpstreamRefusal `protobuf:"bytes,14,opt,name=refusal,proto3,oneof" json:"refusal,omitempty"`
+	Refusal *UpstreamRefusal `protobuf:"bytes,14,opt,name=refusal,proto3,oneof" json:"refusal,omitempty"`
+	// Profile 1.1. As in Offer.entitlement_period, from the covering entitlement
+	// at purchase.
+	EntitlementPeriod *EntitlementPeriod `protobuf:"bytes,15,opt,name=entitlement_period,json=entitlementPeriod,proto3,oneof" json:"entitlement_period,omitempty"`
+	// Profile 1.1. When the rights this purchase grants end; absent when they
+	// never end. Every term grants rights for its Pricing.license_duration_months
+	// from the purchase, or forever when it sets none. One exception: rights from
+	// a gated term whose pricing model is not PRICING_MODEL_FLAT, bought under a
+	// covering entitlement that carries a period, end at that entitlement's
+	// fora_period_end when it comes first. The result states the end, so the
+	// agent never works it out.
+	LicenseEndsAt *timestamppb.Timestamp `protobuf:"bytes,16,opt,name=license_ends_at,json=licenseEndsAt,proto3,oneof" json:"license_ends_at,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -5789,6 +5922,7 @@ func (x *TransactionResultItem) GetCost() *Cost {
 	return nil
 }
 
+// Deprecated: Marked as deprecated in fora/v1/fora.proto.
 func (x *TransactionResultItem) GetSubscriptionId() string {
 	if x != nil && x.SubscriptionId != nil {
 		return *x.SubscriptionId
@@ -5796,6 +5930,7 @@ func (x *TransactionResultItem) GetSubscriptionId() string {
 	return ""
 }
 
+// Deprecated: Marked as deprecated in fora/v1/fora.proto.
 func (x *TransactionResultItem) GetSubscriptionUnitValue() *Cost {
 	if x != nil {
 		return x.SubscriptionUnitValue
@@ -5853,6 +5988,20 @@ func (x *TransactionResultItem) GetRefusal() *UpstreamRefusal {
 	return nil
 }
 
+func (x *TransactionResultItem) GetEntitlementPeriod() *EntitlementPeriod {
+	if x != nil {
+		return x.EntitlementPeriod
+	}
+	return nil
+}
+
+func (x *TransactionResultItem) GetLicenseEndsAt() *timestamppb.Timestamp {
+	if x != nil {
+		return x.LicenseEndsAt
+	}
+	return nil
+}
+
 // UpstreamRefusal — a peer's refusal of a call made on the caller's behalf: the
 // party that refused, the Connect code it answered with, and its typed reason,
 // unchanged. It is the one shape for "a peer refused", in two places:
@@ -5872,7 +6021,8 @@ func (x *TransactionResultItem) GetRefusal() *UpstreamRefusal {
 type UpstreamRefusal struct {
 	state protoimpl.MessageState `protogen:"open.v1"`
 	// Bare host of the party that refused the call made on the caller's behalf,
-	// in the form "Request recipient" defines in the file header.
+	// in the shape of the one host comparison rule (see "The one host comparison
+	// rule" on the authentication page).
 	Party string `protobuf:"bytes,1,opt,name=party,proto3" json:"party,omitempty"`
 	// The Connect code the party answered with, in its wire form, e.g.
 	// "permission_denied" or "unauthenticated". When the party gave no answer
@@ -6005,7 +6155,7 @@ func (x *Cost) GetUnitCost() string {
 
 type PushResourcesRequest struct {
 	state protoimpl.MessageState `protogen:"open.v1"`
-	// FORA protocol version — "1.0". Stamped by the sender from a single
+	// FORA protocol version — "1.1". Stamped by the sender from a single
 	// constant; advisory on receive. See "Protocol version" in the file header.
 	Ver string `protobuf:"bytes,1,opt,name=ver,proto3" json:"ver,omitempty"`
 	// Tenant identifier
@@ -6024,8 +6174,8 @@ type PushResourcesRequest struct {
 	// catalog_rejection, because no entry was examined.
 	Entries []*ResourceEntry `protobuf:"bytes,3,rep,name=entries,proto3" json:"entries,omitempty"`
 	// DEPRECATED, never needed. Each entry's domain names whose resource it is,
-	// and the caller is the party that signs the request: the Exchange checks
-	// that the verified signer may push for each entry's domain (see
+	// and the Exchange checks that the verified signer (the caller, see
+	// "Addressing" on the authentication page) may push for each entry's domain (see
 	// CATALOG_REJECTION_REASON_NOT_CATALOG_CONTRIBUTOR), and a receiver does not
 	// rely on this field. The field is retained because removing it would break
 	// the v1 wire contract. It does not yet carry the `deprecated` field option,
@@ -6039,10 +6189,8 @@ type PushResourcesRequest struct {
 	Exchange string `protobuf:"bytes,5,opt,name=exchange,proto3" json:"exchange,omitempty"`
 	// Extension point
 	Ext *structpb.Struct `protobuf:"bytes,15,opt,name=ext,proto3" json:"ext,omitempty"`
-	// Critical extension keys (COSE crit pattern, RFC 9052).
-	// Lists keys within ext that the consumer MUST understand.
-	// Unknown keys in this list → reject with UNKNOWN_CRITICAL_EXTENSION.
-	// Empty (default) → all ext keys are safe to ignore.
+	// Critical extension keys (COSE crit pattern, RFC 9052): see "Critical
+	// extensions" in the file header.
 	ExtCritical   []string `protobuf:"bytes,90,rep,name=ext_critical,json=extCritical,proto3" json:"ext_critical,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
@@ -6146,9 +6294,9 @@ func (x *PushResourcesRequest) GetExtCritical() []string {
 // sets that cap, and the SDK's server binding sets a default.
 type ResourceEntry struct {
 	state protoimpl.MessageState `protogen:"open.v1"`
-	// Provider domain — the bare host the resource lives on, in the shape
-	// "Request recipient" defines in the file header: a port is allowed, a
-	// scheme, path, query or userinfo is not. With path it forms the catalog URI
+	// Provider domain — the bare host the resource lives on, in the shape of the
+	// one host comparison rule (see "The one host comparison rule" on the
+	// authentication page). With path it forms the catalog URI
 	// by concatenation, so a value carrying anything but a host would choose the
 	// URI rather than merely name the host.
 	Domain string `protobuf:"bytes,1,opt,name=domain,proto3" json:"domain,omitempty"`
@@ -6187,7 +6335,7 @@ type ResourceEntry struct {
 	// (via catalog_contributors in the provider's WellKnownManifest) and validates the
 	// attestation signature against the verifier's public key from its WBA
 	// directory (the JWK Set at /.well-known/http-message-signatures-directory;
-	// the keyid is the key's RFC 7638 thumbprint). The verifier's fora.json
+	// for the keyid, see ResourceAttestation.keyid). The verifier's fora.json
 	// carries only its role, determined by the verifier's operator.
 	Attestations []*ResourceAttestation `protobuf:"bytes,12,rep,name=attestations,proto3" json:"attestations,omitempty"`
 	// Publisher-declared licensing terms for this resource.
@@ -6211,11 +6359,8 @@ type ResourceEntry struct {
 	ResourceMutability *ResourceMutability `protobuf:"varint,14,opt,name=resource_mutability,json=resourceMutability,proto3,enum=fora.v1.ResourceMutability,oneof" json:"resource_mutability,omitempty"`
 	// Extension point
 	Ext *structpb.Struct `protobuf:"bytes,15,opt,name=ext,proto3" json:"ext,omitempty"`
-	// Critical extension keys (COSE crit pattern, RFC 9052): keys within ext
-	// that the AGENT must understand. The Exchange carries them onto
-	// Offer.ext_critical and does not consume them, so an unknown key here never
-	// refuses the push (see "Critical extensions" in the file header). Empty
-	// (default) → all ext keys are safe to ignore.
+	// Critical extension keys (COSE crit pattern, RFC 9052): see "Critical
+	// extensions" in the file header.
 	ExtCritical   []string `protobuf:"bytes,90,rep,name=ext_critical,json=extCritical,proto3" json:"ext_critical,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
@@ -6365,7 +6510,7 @@ func (x *ResourceEntry) GetExtCritical() []string {
 
 type PushResourcesResponse struct {
 	state protoimpl.MessageState `protogen:"open.v1"`
-	// FORA protocol version — "1.0". Stamped by the sender from a single
+	// FORA protocol version — "1.1". Stamped by the sender from a single
 	// constant; advisory on receive. See "Protocol version" in the file header.
 	Ver string `protobuf:"bytes,1,opt,name=ver,proto3" json:"ver,omitempty"`
 	// Number of entries accepted. A push is all-or-nothing, so a successful push
@@ -6394,10 +6539,8 @@ type PushResourcesResponse struct {
 	Warnings []string `protobuf:"bytes,4,rep,name=warnings,proto3" json:"warnings,omitempty"`
 	// Extension point
 	Ext *structpb.Struct `protobuf:"bytes,15,opt,name=ext,proto3" json:"ext,omitempty"`
-	// Critical extension keys (COSE crit pattern, RFC 9052).
-	// Lists keys within ext that the consumer MUST understand.
-	// Unknown keys in this list → reject with UNKNOWN_CRITICAL_EXTENSION.
-	// Empty (default) → all ext keys are safe to ignore.
+	// Critical extension keys (COSE crit pattern, RFC 9052): see "Critical
+	// extensions" in the file header.
 	ExtCritical   []string `protobuf:"bytes,90,rep,name=ext_critical,json=extCritical,proto3" json:"ext_critical,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
@@ -6477,7 +6620,7 @@ func (x *PushResourcesResponse) GetExtCritical() []string {
 
 type RemoveResourcesRequest struct {
 	state protoimpl.MessageState `protogen:"open.v1"`
-	// FORA protocol version — "1.0". Stamped by the sender from a single
+	// FORA protocol version — "1.1". Stamped by the sender from a single
 	// constant; advisory on receive. See "Protocol version" in the file header.
 	Ver string `protobuf:"bytes,1,opt,name=ver,proto3" json:"ver,omitempty"`
 	// Tenant identifier
@@ -6628,7 +6771,7 @@ func (x *ResourceRef) GetPath() string {
 
 type RemoveResourcesResponse struct {
 	state protoimpl.MessageState `protogen:"open.v1"`
-	// FORA protocol version — "1.0". Stamped by the sender from a single
+	// FORA protocol version — "1.1". Stamped by the sender from a single
 	// constant; advisory on receive. See "Protocol version" in the file header.
 	Ver string `protobuf:"bytes,1,opt,name=ver,proto3" json:"ver,omitempty"`
 	// Number of entries removed
@@ -6683,7 +6826,7 @@ func (x *RemoveResourcesResponse) GetRemoved() int32 {
 
 type RefreshCatalogRequest struct {
 	state protoimpl.MessageState `protogen:"open.v1"`
-	// FORA protocol version — "1.0". Stamped by the sender from a single
+	// FORA protocol version — "1.1". Stamped by the sender from a single
 	// constant; advisory on receive. See "Protocol version" in the file header.
 	Ver string `protobuf:"bytes,1,opt,name=ver,proto3" json:"ver,omitempty"`
 	// Tenant identifier
@@ -6750,7 +6893,7 @@ func (x *RefreshCatalogRequest) GetExchange() string {
 
 type RefreshCatalogResponse struct {
 	state protoimpl.MessageState `protogen:"open.v1"`
-	// FORA protocol version — "1.0". Stamped by the sender from a single
+	// FORA protocol version — "1.1". Stamped by the sender from a single
 	// constant; advisory on receive. See "Protocol version" in the file header.
 	Ver string `protobuf:"bytes,1,opt,name=ver,proto3" json:"ver,omitempty"`
 	// Whether the refresh was started
@@ -6823,10 +6966,8 @@ type ReportingObligation struct {
 	RequiredFields []string `protobuf:"bytes,4,rep,name=required_fields,json=requiredFields,proto3" json:"required_fields,omitempty"`
 	// Extension point
 	Ext *structpb.Struct `protobuf:"bytes,15,opt,name=ext,proto3" json:"ext,omitempty"`
-	// Critical extension keys (COSE crit pattern, RFC 9052).
-	// Lists keys within ext that the consumer MUST understand.
-	// Unknown keys in this list → reject with UNKNOWN_CRITICAL_EXTENSION.
-	// Empty (default) → all ext keys are safe to ignore.
+	// Critical extension keys (COSE crit pattern, RFC 9052): see "Critical
+	// extensions" in the file header.
 	ExtCritical   []string `protobuf:"bytes,90,rep,name=ext_critical,json=extCritical,proto3" json:"ext_critical,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
@@ -6906,11 +7047,10 @@ func (x *ReportingObligation) GetExtCritical() []string {
 
 // UsageReport — Post-usage report for a completed transaction.
 //
-// Filed by the agent itself after the resource is used, with the Exchange that
-// issued the offer (UsageReport.exchange), for a purchase a Broker relayed as for
-// a direct one: a Broker files no report for an agent (see "Accounts" in the
-// file header). Failure to report may result in the Exchange blocking
-// subsequent access.
+// Filed after the resource is used, with the Exchange that issued the offer
+// (UsageReport.exchange); who files it: see "Accounts" on the authentication
+// page. Failure to report may result in the Exchange blocking subsequent
+// access.
 //
 // The report is a record of the quantity consumed (Usage.consumed_quantity).
 // The Exchange accepts it whatever that quantity is: a consumed quantity that
@@ -6929,7 +7069,7 @@ func (x *ReportingObligation) GetExtCritical() []string {
 // UsageReportRejectionReason).
 type UsageReport struct {
 	state protoimpl.MessageState `protogen:"open.v1"`
-	// FORA protocol version — "1.0". Stamped by the sender from a single
+	// FORA protocol version — "1.1". Stamped by the sender from a single
 	// constant; advisory on receive. See "Protocol version" in the file header.
 	Ver string `protobuf:"bytes,1,opt,name=ver,proto3" json:"ver,omitempty"`
 	// Idempotency key (REQUIRED). The server MUST dedupe on this so a replayed
@@ -6957,10 +7097,8 @@ type UsageReport struct {
 	Assets []*UsageAsset `protobuf:"bytes,9,rep,name=assets,proto3" json:"assets,omitempty"`
 	// Extension point
 	Ext *structpb.Struct `protobuf:"bytes,15,opt,name=ext,proto3" json:"ext,omitempty"`
-	// Critical extension keys (COSE crit pattern, RFC 9052).
-	// Lists keys within ext that the consumer MUST understand.
-	// Unknown keys in this list → reject with UNKNOWN_CRITICAL_EXTENSION.
-	// Empty (default) → all ext keys are safe to ignore.
+	// Critical extension keys (COSE crit pattern, RFC 9052): see "Critical
+	// extensions" in the file header.
 	ExtCritical   []string `protobuf:"bytes,90,rep,name=ext_critical,json=extCritical,proto3" json:"ext_critical,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
@@ -7307,7 +7445,7 @@ func (x *UsageAsset) GetPackageId() string {
 // UsageReportResponse — Acknowledgment of a usage report.
 type UsageReportResponse struct {
 	state protoimpl.MessageState `protogen:"open.v1"`
-	// FORA protocol version — "1.0". Stamped by the sender from a single
+	// FORA protocol version — "1.1". Stamped by the sender from a single
 	// constant; advisory on receive. See "Protocol version" in the file header.
 	Ver string `protobuf:"bytes,1,opt,name=ver,proto3" json:"ver,omitempty"`
 	// Exchange-assigned report identifier. Required for the dispute chain —
@@ -7320,10 +7458,8 @@ type UsageReportResponse struct {
 	ReportId string `protobuf:"bytes,3,opt,name=report_id,json=reportId,proto3" json:"report_id,omitempty"`
 	// Extension point
 	Ext *structpb.Struct `protobuf:"bytes,15,opt,name=ext,proto3" json:"ext,omitempty"`
-	// Critical extension keys (COSE crit pattern, RFC 9052).
-	// Lists keys within ext that the consumer MUST understand.
-	// Unknown keys in this list → reject with UNKNOWN_CRITICAL_EXTENSION.
-	// Empty (default) → all ext keys are safe to ignore.
+	// Critical extension keys (COSE crit pattern, RFC 9052): see "Critical
+	// extensions" in the file header.
 	ExtCritical   []string `protobuf:"bytes,90,rep,name=ext_critical,json=extCritical,proto3" json:"ext_critical,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
@@ -7390,15 +7526,15 @@ func (x *UsageReportResponse) GetExtCritical() []string {
 // DiscoveryRequest — Agent sends to Broker (Step 1).
 type DiscoveryRequest struct {
 	state protoimpl.MessageState `protogen:"open.v1"`
-	// FORA protocol version — "1.0". Stamped by the sender from a single
+	// FORA protocol version — "1.1". Stamped by the sender from a single
 	// constant; advisory on receive. See "Protocol version" in the file header.
 	Ver string `protobuf:"bytes,1,opt,name=ver,proto3" json:"ver,omitempty"`
-	// Requester identity — who is making this request, the scopes it states.
+	// Requester identity — who is making this request, and its delegation.
 	// The Broker forwards this to Exchanges in ResourceQuery.requester, with
-	// Requester.domain the host of the key directory URL that the covered
-	// `Signature-Agent` member of the agent's verified signature names. A Requester.domain that
-	// names another host is never forwarded, and the Broker answers the request
-	// all the same (see "Direct and relayed requests" in the file header).
+	// Requester.domain the host of the agent's verified signing directory, the
+	// host the direct-request rule of Requester.domain compares it with. A
+	// Requester.domain that names another host is never forwarded, and the Broker
+	// answers the request all the same.
 	// REQUIRED: a discovery names its requester, whose Requester.id and
 	// Requester.domain are required in turn.
 	Requester *Requester `protobuf:"bytes,3,opt,name=requester,proto3" json:"requester,omitempty"`
@@ -7438,10 +7574,8 @@ type DiscoveryRequest struct {
 	SearchFilters *structpb.Struct `protobuf:"bytes,7,opt,name=search_filters,json=searchFilters,proto3,oneof" json:"search_filters,omitempty"`
 	// Extension point
 	Ext *structpb.Struct `protobuf:"bytes,15,opt,name=ext,proto3" json:"ext,omitempty"`
-	// Critical extension keys (COSE crit pattern, RFC 9052).
-	// Lists keys within ext that the consumer MUST understand.
-	// Unknown keys in this list → reject with UNKNOWN_CRITICAL_EXTENSION.
-	// Empty (default) → all ext keys are safe to ignore.
+	// Critical extension keys (COSE crit pattern, RFC 9052): see "Critical
+	// extensions" in the file header.
 	ExtCritical   []string `protobuf:"bytes,90,rep,name=ext_critical,json=extCritical,proto3" json:"ext_critical,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
@@ -7550,8 +7684,9 @@ func (x *DiscoveryRequest) GetExtCritical() []string {
 // RequestConstraints — Budget and preference constraints.
 type RequestConstraints struct {
 	state protoimpl.MessageState `protogen:"open.v1"`
-	// Authorized Exchange domains, in the shape "Request recipient" defines in the
-	// file header. Broker queries only these. This is a FILTER over third parties,
+	// Authorized Exchange domains, in the shape of the one host comparison rule
+	// (see "The one host comparison rule" on the authentication page). Broker
+	// queries only these. This is a FILTER over third parties,
 	// not an address — the recipient of the request carrying it is a separate
 	// question.
 	Exchanges []string `protobuf:"bytes,1,rep,name=exchanges,proto3" json:"exchanges,omitempty"`
@@ -7565,7 +7700,7 @@ type RequestConstraints struct {
 	ReportingCapable *bool `protobuf:"varint,5,opt,name=reporting_capable,json=reportingCapable,proto3,oneof" json:"reporting_capable,omitempty"`
 	// Exchanges the agent has existing relationships with (subscriptions,
 	// contracts). The Broker SHOULD prefer these when resource is
-	// available — subscription resource has zero marginal cost.
+	// available.
 	PreferredExchanges []string `protobuf:"bytes,6,rep,name=preferred_exchanges,json=preferredExchanges,proto3" json:"preferred_exchanges,omitempty"`
 	// Budget scope identifier: whose budget this is.
 	// E.g. "user:u-12345" for per-user budgets, "team:eng" for per-team.
@@ -7587,13 +7722,11 @@ type RequestConstraints struct {
 	//	1 hour   — "stock snapshot from the last hour"
 	//	30 days  — "drug interaction database updated this month"
 	MaxDataAge *durationpb.Duration `protobuf:"bytes,10,opt,name=max_data_age,json=maxDataAge,proto3,oneof" json:"max_data_age,omitempty"`
-	// Maximum number of hops the agent will allow its discovery to travel. It
-	// rides only on DiscoveryRequest, which terminates at the Broker, and a
-	// Broker originates its own queries rather than forwarding the agent's
-	// request, so no party receives or enforces it in this version: an Exchange
-	// never sees it, and an Exchange's own cap is
-	// WellKnownManifest.max_intermediary_hops. The field is kept for multi-hop
-	// Broker discovery, an open protocol question. Absent = no cap stated.
+	// DEPRECATED in profile 1.1, and removed in 2.0. The hops the agent would
+	// allow its discovery to travel. It rides only on DiscoveryRequest, so no
+	// Exchange sees it, and no party enforces it.
+	//
+	// Deprecated: Marked as deprecated in fora/v1/fora.proto.
 	MaxHops       *int32 `protobuf:"varint,11,opt,name=max_hops,json=maxHops,proto3,oneof" json:"max_hops,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
@@ -7699,6 +7832,7 @@ func (x *RequestConstraints) GetMaxDataAge() *durationpb.Duration {
 	return nil
 }
 
+// Deprecated: Marked as deprecated in fora/v1/fora.proto.
 func (x *RequestConstraints) GetMaxHops() int32 {
 	if x != nil && x.MaxHops != nil {
 		return *x.MaxHops
@@ -7711,12 +7845,14 @@ func (x *RequestConstraints) GetMaxHops() int32 {
 // FORA v1.0 supports Ed25519 only: kty="OKP", crv="Ed25519", alg="EdDSA".
 // Additional curves are a later concern. `alg` is the JOSE name RFC 7517 §4.4
 // defines, which is what WG-01 §5.5.1 requires of a JWK alg member. A verifier
-// selects a key by its thumbprint, kty, crv and validity window and does not
+// selects a key by its keyid, kty, crv and validity window and does not
 // read `alg`, so a directory that writes the HTTP Message Signatures name
 // (`ed25519`) or no alg at all still verifies. The RFC 9421 signature
-// parameter `alg` in Signature-Input is a different field: a FORA signer sets
-// it to "ed25519", and a verifier also accepts a signature without it, the
-// Ed25519 key deciding the algorithm.
+// parameter `alg` in Signature-Input is a different field (see "Every
+// signature: the WG-01 base" on the authentication page).
+//
+// In an entitlement key directory, a key that carries a private key member,
+// such as `d`, is never valid.
 //
 // Time bounds are RFC3339 strings (sortable, ops-debuggable, avoids the
 // JWT nbf/exp collision). At least one key in the served key set (WBAFile.keys)
@@ -7726,11 +7862,17 @@ func (x *RequestConstraints) GetMaxHops() int32 {
 // no such members, so this is a deliberate departure: a directory written to
 // WG-01 alone must add them before a FORA verifier uses its keys.
 //
-// Keys carry no `kid`: the RFC 9421 keyid is the RFC 7638 JWK Thumbprint,
-// computed locally by the verifier. Carrying a kid alongside the thumbprint
-// created a drift surface and is removed.
+// For the RFC 9421 keyid that selects a key, see "Every signature: the WG-01
+// base" on the authentication page. A `kid` that could differ from the
+// thumbprint was a drift surface and was removed in 1.0; profile 1.1 brings it
+// back under the rule on `kid`, which keeps it from drifting.
 type JsonWebKey struct {
 	state protoimpl.MessageState `protogen:"open.v1"`
+	// The key's RFC 7638 thumbprint (RFC 7517 §4.5). In an entitlement key
+	// directory it is REQUIRED, and a key whose `kid` is absent or is not its
+	// thumbprint is never valid. In a WBA directory
+	// it is absent, and a verifier that finds one ignores it.
+	Kid *string `protobuf:"bytes,1,opt,name=kid,proto3,oneof" json:"kid,omitempty"`
 	// Key type. FORA v1.0: MUST be "OKP".
 	Kty string `protobuf:"bytes,2,opt,name=kty,proto3" json:"kty,omitempty"`
 	// Curve. FORA v1.0: MUST be "Ed25519".
@@ -7741,11 +7883,10 @@ type JsonWebKey struct {
 	Alg string `protobuf:"bytes,5,opt,name=alg,proto3" json:"alg,omitempty"`
 	// base64url-encoded 32-byte Ed25519 public key.
 	X string `protobuf:"bytes,6,opt,name=x,proto3" json:"x,omitempty"`
-	// REQUIRED. RFC3339 timestamp. Key is invalid before this instant, and a key
-	// without it is never valid.
+	// REQUIRED. RFC3339 timestamp. Key is invalid before this instant.
 	NotBefore string `protobuf:"bytes,7,opt,name=not_before,json=notBefore,proto3" json:"not_before,omitempty"`
 	// REQUIRED. RFC3339 timestamp. Key is invalid at and after this instant
-	// (strict upper bound), and a key without it is never valid.
+	// (strict upper bound).
 	NotAfter      string `protobuf:"bytes,8,opt,name=not_after,json=notAfter,proto3" json:"not_after,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
@@ -7779,6 +7920,13 @@ func (x *JsonWebKey) ProtoReflect() protoreflect.Message {
 // Deprecated: Use JsonWebKey.ProtoReflect.Descriptor instead.
 func (*JsonWebKey) Descriptor() ([]byte, []int) {
 	return file_fora_v1_fora_proto_rawDescGZIP(), []int{45}
+}
+
+func (x *JsonWebKey) GetKid() string {
+	if x != nil && x.Kid != nil {
+		return *x.Kid
+	}
+	return ""
 }
 
 func (x *JsonWebKey) GetKty() string {
@@ -8064,14 +8212,13 @@ func (x *AccountRegistration) GetDataSchema() *structpb.Struct {
 // by every FORA participant (agent, exchange, broker, publisher).
 //
 // Commercial graph only: role, authorized exchanges/contributors, and exchange
-// capability fields. Identity keys are NOT here — they live in the WBA directory
-// (WBAFile) served at /.well-known/http-message-signatures-directory and are
-// referenced by RFC 7638 thumbprint, never republished here.
+// capability fields. For keys, see "Where Keys Are Published" on the
+// authentication page.
 // Per-role fields are populated only when that role applies; consumers
 // MUST ignore non-applicable fields based on `role`.
 type WellKnownManifest struct {
 	state protoimpl.MessageState `protogen:"open.v1"`
-	// Version of THIS MANIFEST DOCUMENT's layout — "1.0", stamped by the party
+	// Version of THIS MANIFEST DOCUMENT's layout — "1.1", stamped by the party
 	// that serves the document from WellKnownManifestVersion, the constant generated
 	// from this file's (fora.v1.well_known_manifest_version) option, never from
 	// ProtocolVersion. A namespace separate from the RPC envelope `ver`: a change
@@ -8142,7 +8289,7 @@ type WellKnownManifest struct {
 	// default and an omitted port are the SAME port. Absent means this Exchange
 	// does not expose CatalogService; a consumer does not fall back to endpoint.
 	CatalogEndpoint *string `protobuf:"bytes,14,opt,name=catalog_endpoint,json=catalogEndpoint,proto3,oneof" json:"catalog_endpoint,omitempty"`
-	// Exchange-only. Supported FORA protocol versions (e.g. ["1.0"]).
+	// Exchange-only. Supported FORA protocol versions (e.g. ["1.0", "1.1"]).
 	ProtocolVersionsSupported []string `protobuf:"bytes,16,rep,name=protocol_versions_supported,json=protocolVersionsSupported,proto3" json:"protocol_versions_supported,omitempty"`
 	// Exchange-only. Supported pricing models.
 	PricingModelsSupported []PricingModel `protobuf:"varint,17,rep,packed,name=pricing_models_supported,json=pricingModelsSupported,proto3,enum=fora.v1.PricingModel" json:"pricing_models_supported,omitempty"`
@@ -8179,6 +8326,11 @@ type WellKnownManifest struct {
 	// with the Connect code resource_exhausted (HTTP 429) and no typed reason.
 	// Lets Exchanges publish their tolerance so a sender stays within it.
 	// Absent = no published limit (Exchange applies its own default policy).
+	//
+	// Links (new in profile 1.1). The same number also bounds the Broker links in
+	// Delegation.links, counted separately from the signatures. Over the link
+	// limit the Exchange refuses nothing (for the outcome, see the Links check
+	// under "What the Exchange checks" on the authentication page).
 	MaxIntermediaryHops *int32 `protobuf:"varint,28,opt,name=max_intermediary_hops,json=maxIntermediaryHops,proto3,oneof" json:"max_intermediary_hops,omitempty"`
 	// Exchange-only. How to open an account here — see AccountRegistration, which
 	// owns the contract. Absent: registration_data is accepted uninspected,
@@ -8204,11 +8356,24 @@ type WellKnownManifest struct {
 	// first time refuses every client that does not yet echo it, so it is a
 	// coordinated change rather than a safe addition.
 	TermsDigest *string `protobuf:"bytes,31,opt,name=terms_digest,json=termsDigest,proto3,oneof" json:"terms_digest,omitempty"`
+	// Publisher-only, optional (profile 1.1). The one URL where agents subscribe
+	// and renew: the EntitlementService endpoint of an issuer for this site. It is
+	// https, on the origin of an authorized issuer of this site (see "Who may
+	// issue, and which scopes unlock a term" on the authentication page). A site
+	// with no entitlements names none. It is
+	// discovery only, and agents ignore an endpoint on any other host.
+	EntitlementEndpoint *string `protobuf:"bytes,32,opt,name=entitlement_endpoint,json=entitlementEndpoint,proto3,oneof" json:"entitlement_endpoint,omitempty"`
+	// Exchange-only (profile 1.1). The most entitlements this Exchange accepts in
+	// one presentation; 5 when absent. Every party configures its own cap. The
+	// Exchange publishes its cap here, agents read it, and agents and Brokers
+	// never pack above the recipient's cap. Which entitlements to pack is the
+	// agent's decision, up to that cap. For the check on a presentation that
+	// packs more, see "What the Exchange checks" on the authentication page.
+	MaxPackedEntitlements *int32 `protobuf:"varint,33,opt,name=max_packed_entitlements,json=maxPackedEntitlements,proto3,oneof" json:"max_packed_entitlements,omitempty"`
 	// Extension point
 	Ext *structpb.Struct `protobuf:"bytes,15,opt,name=ext,proto3" json:"ext,omitempty"`
-	// Critical extension keys (COSE crit pattern, RFC 9052). Lists keys
-	// within ext that the consumer MUST understand. Unknown values reject
-	// with UNKNOWN_CRITICAL_EXTENSION. Empty (default) → ignore-unknown.
+	// Critical extension keys (COSE crit pattern, RFC 9052): see "Critical
+	// extensions" in the file header.
 	ExtCritical   []string `protobuf:"bytes,90,rep,name=ext_critical,json=extCritical,proto3" json:"ext_critical,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
@@ -8433,6 +8598,20 @@ func (x *WellKnownManifest) GetTermsDigest() string {
 	return ""
 }
 
+func (x *WellKnownManifest) GetEntitlementEndpoint() string {
+	if x != nil && x.EntitlementEndpoint != nil {
+		return *x.EntitlementEndpoint
+	}
+	return ""
+}
+
+func (x *WellKnownManifest) GetMaxPackedEntitlements() int32 {
+	if x != nil && x.MaxPackedEntitlements != nil {
+		return *x.MaxPackedEntitlements
+	}
+	return 0
+}
+
 func (x *WellKnownManifest) GetExt() *structpb.Struct {
 	if x != nil {
 		return x.Ext
@@ -8447,45 +8626,18 @@ func (x *WellKnownManifest) GetExtCritical() []string {
 	return nil
 }
 
-// WBAFile — Pure Web Bot Auth directory served at the WBA-canonical well-known
-// path (/.well-known/http-message-signatures-directory), over https, with
-// status 200 and no redirect, as application/http-message-signatures-directory+json.
-// The response is signed once per listed key under
-// tag="http-message-signatures-directory", covering "@authority";req and
-// content-digest. A JOSE JWK Set per RFC 7517 §5 plus a directory-level
-// revocation pointer. JWKs carry no kid; the
-// RFC 9421 keyid is the RFC 7638 JWK Thumbprint. Off-the-shelf WBA verifiers
-// read the `keys` array and ignore FORA's extra members (per-key
-// not_before/not_after, and revocation_url) per RFC 7517 §5. A FORA verifier
-// does not: it requires each key's bounds and uses only the keys whose
-// response signature verifies (see `keys`).
+// WBAFile — Pure Web Bot Auth key directory, a JOSE JWK Set per RFC 7517 §5
+// plus a directory-level revocation pointer. Where it is served, its media type
+// and signed response, and how a verifier reads it: see "Key Directory" on the
+// authentication page.
 type WBAFile struct {
 	state protoimpl.MessageState `protogen:"open.v1"`
-	// RFC 7517 JWK Set "keys" member. FORA v1: Ed25519 (OKP) keys, each with
-	// not_before/not_after FORA extension members, which a FORA verifier
-	// requires (see JsonWebKey). A verifier uses only the keys whose response
-	// signature verifies; WG-01 Appendix B.1 only RECOMMENDS signing the
-	// response, and FORA requires it.
+	// RFC 7517 JWK Set "keys" member: the directory's keys (see JsonWebKey).
 	Keys []*JsonWebKey `protobuf:"bytes,1,rep,name=keys,proto3" json:"keys,omitempty"`
-	// Directory-level emergency revocation channel. One per directory; the list
-	// it points to enumerates revoked key thumbprints. Consumers poll on a 300s
-	// cadence (±10% jitter) and replace their local revoked set with the response.
-	// The list revokes keys of this directory only: a consumer checks a
-	// signature against the list of the directory that published its key, and
-	// never applies this list to another party's key. A fetch of the list MAY
-	// follow up to five redirects (see "Redirects" under Well-Known Discovery).
-	//
-	// The URL MUST be absolute and on the same host AND PORT that serve this
-	// directory, or on a subdomain of that host on that port. A consumer MUST NOT
-	// poll a revocation_url anywhere else: a directory is fetched from whichever
-	// host a signature names, before that signature is checked, so a list on an
-	// unrelated host would let any party aim every verifier's poller at a host of
-	// its choosing. A list named anywhere else therefore revokes nothing, and a
-	// party that serves one directory per host advertises a separate
-	// revocation_url in each. The host match is on a full dot-delimited label
-	// boundary, and a port equal to the scheme's default and an omitted port are
-	// the SAME port. The protocol names no path for the list: the publishing party
-	// chooses it, and a consumer reads it from this field and never derives it.
+	// Directory-level emergency revocation channel, one per directory: the URL
+	// of a KeyRevocationList. Where it may sit, how consumers poll and read it,
+	// and whose keys it revokes: see "Emergency Revocation" and "Whose list
+	// revokes whose key" on the authentication page.
 	RevocationUrl *string `protobuf:"bytes,2,opt,name=revocation_url,json=revocationUrl,proto3,oneof" json:"revocation_url,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
@@ -8535,17 +8687,17 @@ func (x *WBAFile) GetRevocationUrl() string {
 	return ""
 }
 
-// KeyRevocationList — Body served at WBAFile.revocation_url.
+// KeyRevocationList — Body served at a key directory's revocation_url
+// (WBAFile.revocation_url, EntitlementKeyDirectory.revocation_url).
 //
 // Snapshot semantics: `revoked` is the complete list of revoked key thumbprints
-// (RFC 7638, base64url-no-pad) at `as_of`. Consumers replace their local
-// revocation set on each successful poll (no diff protocol). A revoked
+// (RFC 7638, base64url-no-pad) at `as_of`; consumers poll it as "Emergency
+// Revocation" on the authentication page states (no diff protocol). A revoked
 // thumbprint stays revoked permanently; once dropped from the list, consumers
 // MAY drop it from their local set but the corresponding key SHOULD NOT be
-// re-introduced into WBAFile.keys.
+// re-introduced into the keys of the directory that names the list.
 //
-// Scope: a list revokes only keys of the directory whose revocation_url names
-// it. A thumbprint of another party's key in this list revokes nothing.
+// Scope: see "Whose list revokes whose key" on the authentication page.
 type KeyRevocationList struct {
 	state protoimpl.MessageState `protogen:"open.v1"`
 	// Server's response time (RFC3339, UTC). Consumers use this to detect
@@ -8602,6 +8754,67 @@ func (x *KeyRevocationList) GetRevoked() []string {
 	return nil
 }
 
+// EntitlementKeyDirectory — an issuer's entitlement keys (profile 1.1). Where
+// an issuer serves it, how it differs from a WBA directory, how a verifier
+// fetches and keeps it, and what is a discovery failure: see "Entitlement key
+// directory" on the authentication page.
+type EntitlementKeyDirectory struct {
+	state protoimpl.MessageState `protogen:"open.v1"`
+	// The issuer's entitlement-signing keys (see JsonWebKey).
+	Keys []*JsonWebKey `protobuf:"bytes,1,rep,name=keys,proto3" json:"keys,omitempty"`
+	// REQUIRED, and a directory without it is a discovery failure. The revocation
+	// list of these keys (see "Emergency Revocation" on the authentication page);
+	// one list may serve both of an issuer's directories, because thumbprints are
+	// unique.
+	RevocationUrl string `protobuf:"bytes,2,opt,name=revocation_url,json=revocationUrl,proto3" json:"revocation_url,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *EntitlementKeyDirectory) Reset() {
+	*x = EntitlementKeyDirectory{}
+	mi := &file_fora_v1_fora_proto_msgTypes[50]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *EntitlementKeyDirectory) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*EntitlementKeyDirectory) ProtoMessage() {}
+
+func (x *EntitlementKeyDirectory) ProtoReflect() protoreflect.Message {
+	mi := &file_fora_v1_fora_proto_msgTypes[50]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use EntitlementKeyDirectory.ProtoReflect.Descriptor instead.
+func (*EntitlementKeyDirectory) Descriptor() ([]byte, []int) {
+	return file_fora_v1_fora_proto_rawDescGZIP(), []int{50}
+}
+
+func (x *EntitlementKeyDirectory) GetKeys() []*JsonWebKey {
+	if x != nil {
+		return x.Keys
+	}
+	return nil
+}
+
+func (x *EntitlementKeyDirectory) GetRevocationUrl() string {
+	if x != nil {
+		return x.RevocationUrl
+	}
+	return ""
+}
+
 // CatalogContributor — A third party authorized to push catalog metadata
 // (including attestations) on behalf of a provider.
 type CatalogContributor struct {
@@ -8618,7 +8831,7 @@ type CatalogContributor struct {
 
 func (x *CatalogContributor) Reset() {
 	*x = CatalogContributor{}
-	mi := &file_fora_v1_fora_proto_msgTypes[50]
+	mi := &file_fora_v1_fora_proto_msgTypes[51]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -8630,7 +8843,7 @@ func (x *CatalogContributor) String() string {
 func (*CatalogContributor) ProtoMessage() {}
 
 func (x *CatalogContributor) ProtoReflect() protoreflect.Message {
-	mi := &file_fora_v1_fora_proto_msgTypes[50]
+	mi := &file_fora_v1_fora_proto_msgTypes[51]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -8643,7 +8856,7 @@ func (x *CatalogContributor) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use CatalogContributor.ProtoReflect.Descriptor instead.
 func (*CatalogContributor) Descriptor() ([]byte, []int) {
-	return file_fora_v1_fora_proto_rawDescGZIP(), []int{50}
+	return file_fora_v1_fora_proto_rawDescGZIP(), []int{51}
 }
 
 func (x *CatalogContributor) GetDomain() string {
@@ -8663,8 +8876,8 @@ func (x *CatalogContributor) GetRelationship() string {
 // AuthorizedExchange — A Exchange authorized to sell this provider's resources.
 type AuthorizedExchange struct {
 	state protoimpl.MessageState `protogen:"open.v1"`
-	// Canonical domain of the Exchange, in the shape "Request recipient" defines
-	// in the file header.
+	// Canonical domain of the Exchange, in the shape of the one host comparison
+	// rule (see "The one host comparison rule" on the authentication page).
 	Domain string `protobuf:"bytes,1,opt,name=domain,proto3" json:"domain,omitempty"`
 	// FORA ExchangeService endpoint URL.
 	Endpoint string `protobuf:"bytes,2,opt,name=endpoint,proto3" json:"endpoint,omitempty"`
@@ -8672,10 +8885,8 @@ type AuthorizedExchange struct {
 	Relationship ProviderRelationship `protobuf:"varint,3,opt,name=relationship,proto3,enum=fora.v1.ProviderRelationship" json:"relationship,omitempty"`
 	// Extension point
 	Ext *structpb.Struct `protobuf:"bytes,15,opt,name=ext,proto3" json:"ext,omitempty"`
-	// Critical extension keys (COSE crit pattern, RFC 9052).
-	// Lists keys within ext that the consumer MUST understand.
-	// Unknown keys in this list → reject with UNKNOWN_CRITICAL_EXTENSION.
-	// Empty (default) → all ext keys are safe to ignore.
+	// Critical extension keys (COSE crit pattern, RFC 9052): see "Critical
+	// extensions" in the file header.
 	ExtCritical   []string `protobuf:"bytes,90,rep,name=ext_critical,json=extCritical,proto3" json:"ext_critical,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
@@ -8683,7 +8894,7 @@ type AuthorizedExchange struct {
 
 func (x *AuthorizedExchange) Reset() {
 	*x = AuthorizedExchange{}
-	mi := &file_fora_v1_fora_proto_msgTypes[51]
+	mi := &file_fora_v1_fora_proto_msgTypes[52]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -8695,7 +8906,7 @@ func (x *AuthorizedExchange) String() string {
 func (*AuthorizedExchange) ProtoMessage() {}
 
 func (x *AuthorizedExchange) ProtoReflect() protoreflect.Message {
-	mi := &file_fora_v1_fora_proto_msgTypes[51]
+	mi := &file_fora_v1_fora_proto_msgTypes[52]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -8708,7 +8919,7 @@ func (x *AuthorizedExchange) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use AuthorizedExchange.ProtoReflect.Descriptor instead.
 func (*AuthorizedExchange) Descriptor() ([]byte, []int) {
-	return file_fora_v1_fora_proto_rawDescGZIP(), []int{51}
+	return file_fora_v1_fora_proto_rawDescGZIP(), []int{52}
 }
 
 func (x *AuthorizedExchange) GetDomain() string {
@@ -8756,7 +8967,7 @@ func (x *AuthorizedExchange) GetExtCritical() []string {
 // purchase goes through BrokerService.ExecuteTransaction, not here.
 type DiscoveryResponse struct {
 	state protoimpl.MessageState `protogen:"open.v1"`
-	// FORA protocol version — "1.0". Stamped by the sender from a single
+	// FORA protocol version — "1.1". Stamped by the sender from a single
 	// constant; advisory on receive. See "Protocol version" in the file header.
 	Ver string `protobuf:"bytes,1,opt,name=ver,proto3" json:"ver,omitempty"`
 	// Offers grouped by requested URI — the sole offer representation in this
@@ -8775,21 +8986,18 @@ type DiscoveryResponse struct {
 	// DiscoverResources.
 	//
 	// Existence-oracle note: an authorization-flavored reason (NOT_AUTHORIZED,
-	// NOT_IN_CATALOG, CONTENT_BLOCKED) confirms a resource exists
+	// CONTENT_BLOCKED) confirms a resource exists
 	// and why access was refused. Resolve surfaces the same oracle at the broker
 	// that OfferGroup.absence_reason does at the Exchange, so the same mitigation
 	// applies: where existence itself must stay hidden, the Broker MAY omit the
 	// reason (leave this unset) rather than reveal it.
-	// A scope shortfall never reaches this field: the Exchange answers it with
-	// no absence reason, and the Broker MUST NOT supply one (the existence-hiding
-	// rule, stated on Requester.scopes).
+	// The Broker MUST NOT supply a reason that tells a hidden term apart from an
+	// unknown URI (the existence-hiding rule, see LicenseTerm.scopes).
 	AbsenceReason *OfferAbsenceReason `protobuf:"varint,16,opt,name=absence_reason,json=absenceReason,proto3,enum=fora.v1.OfferAbsenceReason,oneof" json:"absence_reason,omitempty"`
 	// Extension point
 	Ext *structpb.Struct `protobuf:"bytes,15,opt,name=ext,proto3" json:"ext,omitempty"`
-	// Critical extension keys (COSE crit pattern, RFC 9052).
-	// Lists keys within ext that the consumer MUST understand.
-	// Unknown keys in this list → reject with UNKNOWN_CRITICAL_EXTENSION.
-	// Empty (default) → all ext keys are safe to ignore.
+	// Critical extension keys (COSE crit pattern, RFC 9052): see "Critical
+	// extensions" in the file header.
 	ExtCritical   []string `protobuf:"bytes,90,rep,name=ext_critical,json=extCritical,proto3" json:"ext_critical,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
@@ -8797,7 +9005,7 @@ type DiscoveryResponse struct {
 
 func (x *DiscoveryResponse) Reset() {
 	*x = DiscoveryResponse{}
-	mi := &file_fora_v1_fora_proto_msgTypes[52]
+	mi := &file_fora_v1_fora_proto_msgTypes[53]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -8809,7 +9017,7 @@ func (x *DiscoveryResponse) String() string {
 func (*DiscoveryResponse) ProtoMessage() {}
 
 func (x *DiscoveryResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_fora_v1_fora_proto_msgTypes[52]
+	mi := &file_fora_v1_fora_proto_msgTypes[53]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -8822,7 +9030,7 @@ func (x *DiscoveryResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use DiscoveryResponse.ProtoReflect.Descriptor instead.
 func (*DiscoveryResponse) Descriptor() ([]byte, []int) {
-	return file_fora_v1_fora_proto_rawDescGZIP(), []int{52}
+	return file_fora_v1_fora_proto_rawDescGZIP(), []int{53}
 }
 
 func (x *DiscoveryResponse) GetVer() string {
@@ -8869,17 +9077,16 @@ func (x *DiscoveryResponse) GetExtCritical() []string {
 // issuing Exchange (see BrokerService.ExecuteTransaction).
 type BrokerTransactionResponse struct {
 	state protoimpl.MessageState `protogen:"open.v1"`
-	// FORA protocol version — "1.0". Stamped by the sender from a single
+	// FORA protocol version — "1.1". Stamped by the sender from a single
 	// constant; advisory on receive. See "Protocol version" in the file header.
 	Ver string `protobuf:"bytes,1,opt,name=ver,proto3" json:"ver,omitempty"`
 	// One per request item, in request order. A purchase that succeeded, or that
 	// its Exchange denied per item (denial_reason), is that Exchange's
 	// TransactionResultItem unchanged. An item whose Exchange refused the whole
 	// sub-request, or did not answer it, carries that refusal in `refusal`, with
-	// offer_id set and no other result field. When the Broker itself does not
-	// understand a key the agent's request lists in ext_critical, every item is
-	// the Broker's denial, DENIAL_REASON_UNKNOWN_CRITICAL_EXTENSION, and no
-	// Exchange was contacted.
+	// offer_id set and no other result field. For a key the agent's request lists
+	// in ext_critical that the Broker itself does not understand, see "Critical
+	// extensions" in the file header.
 	Items []*TransactionResultItem `protobuf:"bytes,2,rep,name=items,proto3" json:"items,omitempty"`
 	// One per Exchange the Broker contacted, in the order each Exchange first
 	// appears among the request items.
@@ -8896,10 +9103,8 @@ type BrokerTransactionResponse struct {
 	Totals []*Cost `protobuf:"bytes,4,rep,name=totals,proto3" json:"totals,omitempty"`
 	// Extension point
 	Ext *structpb.Struct `protobuf:"bytes,15,opt,name=ext,proto3" json:"ext,omitempty"`
-	// Critical extension keys (COSE crit pattern, RFC 9052).
-	// Lists keys within ext that the consumer MUST understand.
-	// Unknown keys in this list → reject with UNKNOWN_CRITICAL_EXTENSION.
-	// Empty (default) → all ext keys are safe to ignore.
+	// Critical extension keys (COSE crit pattern, RFC 9052): see "Critical
+	// extensions" in the file header.
 	ExtCritical   []string `protobuf:"bytes,90,rep,name=ext_critical,json=extCritical,proto3" json:"ext_critical,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
@@ -8907,7 +9112,7 @@ type BrokerTransactionResponse struct {
 
 func (x *BrokerTransactionResponse) Reset() {
 	*x = BrokerTransactionResponse{}
-	mi := &file_fora_v1_fora_proto_msgTypes[53]
+	mi := &file_fora_v1_fora_proto_msgTypes[54]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -8919,7 +9124,7 @@ func (x *BrokerTransactionResponse) String() string {
 func (*BrokerTransactionResponse) ProtoMessage() {}
 
 func (x *BrokerTransactionResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_fora_v1_fora_proto_msgTypes[53]
+	mi := &file_fora_v1_fora_proto_msgTypes[54]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -8932,7 +9137,7 @@ func (x *BrokerTransactionResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use BrokerTransactionResponse.ProtoReflect.Descriptor instead.
 func (*BrokerTransactionResponse) Descriptor() ([]byte, []int) {
-	return file_fora_v1_fora_proto_rawDescGZIP(), []int{53}
+	return file_fora_v1_fora_proto_rawDescGZIP(), []int{54}
 }
 
 func (x *BrokerTransactionResponse) GetVer() string {
@@ -8982,8 +9187,9 @@ func (x *BrokerTransactionResponse) GetExtCritical() []string {
 // of its TransactionResponse that are not per item.
 type ExchangeOutcome struct {
 	state protoimpl.MessageState `protogen:"open.v1"`
-	// Bare host of the Exchange, in the form "Request recipient" defines in the
-	// file header: the offer.exchange its items share.
+	// Bare host of the Exchange, in the shape of the one host comparison rule
+	// (see "The one host comparison rule" on the authentication page): the
+	// offer.exchange its items share.
 	Exchange string `protobuf:"bytes,1,opt,name=exchange,proto3" json:"exchange,omitempty"`
 	// The offer_id of every item sent to this Exchange, in request order.
 	OfferIds []string `protobuf:"bytes,2,rep,name=offer_ids,json=offerIds,proto3" json:"offer_ids,omitempty"`
@@ -8991,7 +9197,10 @@ type ExchangeOutcome struct {
 	// retrieval_endpoint of each of its items is bound to. Empty when the
 	// Exchange refused the sub-request or did not answer.
 	AgentIdentityHash string `protobuf:"bytes,3,opt,name=agent_identity_hash,json=agentIdentityHash,proto3" json:"agent_identity_hash,omitempty"`
+	// DEPRECATED in profile 1.1 with SubscriptionQuotaInfo, and removed in 2.0.
 	// That Exchange's TransactionResponse.subscription_quota, unchanged.
+	//
+	// Deprecated: Marked as deprecated in fora/v1/fora.proto.
 	SubscriptionQuota []*SubscriptionQuotaInfo `protobuf:"bytes,4,rep,name=subscription_quota,json=subscriptionQuota,proto3" json:"subscription_quota,omitempty"`
 	unknownFields     protoimpl.UnknownFields
 	sizeCache         protoimpl.SizeCache
@@ -8999,7 +9208,7 @@ type ExchangeOutcome struct {
 
 func (x *ExchangeOutcome) Reset() {
 	*x = ExchangeOutcome{}
-	mi := &file_fora_v1_fora_proto_msgTypes[54]
+	mi := &file_fora_v1_fora_proto_msgTypes[55]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -9011,7 +9220,7 @@ func (x *ExchangeOutcome) String() string {
 func (*ExchangeOutcome) ProtoMessage() {}
 
 func (x *ExchangeOutcome) ProtoReflect() protoreflect.Message {
-	mi := &file_fora_v1_fora_proto_msgTypes[54]
+	mi := &file_fora_v1_fora_proto_msgTypes[55]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -9024,7 +9233,7 @@ func (x *ExchangeOutcome) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ExchangeOutcome.ProtoReflect.Descriptor instead.
 func (*ExchangeOutcome) Descriptor() ([]byte, []int) {
-	return file_fora_v1_fora_proto_rawDescGZIP(), []int{54}
+	return file_fora_v1_fora_proto_rawDescGZIP(), []int{55}
 }
 
 func (x *ExchangeOutcome) GetExchange() string {
@@ -9048,6 +9257,7 @@ func (x *ExchangeOutcome) GetAgentIdentityHash() string {
 	return ""
 }
 
+// Deprecated: Marked as deprecated in fora/v1/fora.proto.
 func (x *ExchangeOutcome) GetSubscriptionQuota() []*SubscriptionQuotaInfo {
 	if x != nil {
 		return x.SubscriptionQuota
@@ -9055,14 +9265,12 @@ func (x *ExchangeOutcome) GetSubscriptionQuota() []*SubscriptionQuotaInfo {
 	return nil
 }
 
-// DisputeRequest — Agent signals a problem with delivered resource. Filed by
-// the agent itself, with the Exchange that executed the transaction, for a
-// purchase a Broker relayed as for a direct one: a Broker files no dispute for
-// an agent. The Exchange accepts it only for a transaction recorded under the
-// agent's account (see "Accounts" in the file header).
+// DisputeRequest — Agent signals a problem with delivered resource. Filed with
+// the Exchange that executed the transaction; who files it, and under whose
+// account the Exchange accepts it: see "Accounts" on the authentication page.
 type DisputeRequest struct {
 	state protoimpl.MessageState `protogen:"open.v1"`
-	// FORA protocol version — "1.0". Stamped by the sender from a single
+	// FORA protocol version — "1.1". Stamped by the sender from a single
 	// constant; advisory on receive. See "Protocol version" in the file header.
 	Ver string `protobuf:"bytes,1,opt,name=ver,proto3" json:"ver,omitempty"`
 	// Idempotency key (REQUIRED). The server MUST dedupe on this so a replayed
@@ -9101,10 +9309,8 @@ type DisputeRequest struct {
 	Exchange string `protobuf:"bytes,10,opt,name=exchange,proto3" json:"exchange,omitempty"`
 	// Extension point
 	Ext *structpb.Struct `protobuf:"bytes,15,opt,name=ext,proto3" json:"ext,omitempty"`
-	// Critical extension keys (COSE crit pattern, RFC 9052).
-	// Lists keys within ext that the consumer MUST understand.
-	// Unknown keys in this list → reject with UNKNOWN_CRITICAL_EXTENSION.
-	// Empty (default) → all ext keys are safe to ignore.
+	// Critical extension keys (COSE crit pattern, RFC 9052): see "Critical
+	// extensions" in the file header.
 	ExtCritical   []string `protobuf:"bytes,90,rep,name=ext_critical,json=extCritical,proto3" json:"ext_critical,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
@@ -9112,7 +9318,7 @@ type DisputeRequest struct {
 
 func (x *DisputeRequest) Reset() {
 	*x = DisputeRequest{}
-	mi := &file_fora_v1_fora_proto_msgTypes[55]
+	mi := &file_fora_v1_fora_proto_msgTypes[56]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -9124,7 +9330,7 @@ func (x *DisputeRequest) String() string {
 func (*DisputeRequest) ProtoMessage() {}
 
 func (x *DisputeRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_fora_v1_fora_proto_msgTypes[55]
+	mi := &file_fora_v1_fora_proto_msgTypes[56]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -9137,7 +9343,7 @@ func (x *DisputeRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use DisputeRequest.ProtoReflect.Descriptor instead.
 func (*DisputeRequest) Descriptor() ([]byte, []int) {
-	return file_fora_v1_fora_proto_rawDescGZIP(), []int{55}
+	return file_fora_v1_fora_proto_rawDescGZIP(), []int{56}
 }
 
 func (x *DisputeRequest) GetVer() string {
@@ -9227,7 +9433,7 @@ func (x *DisputeRequest) GetExtCritical() []string {
 // DisputeResponse — Exchange acknowledges the dispute.
 type DisputeResponse struct {
 	state protoimpl.MessageState `protogen:"open.v1"`
-	// FORA protocol version — "1.0". Stamped by the sender from a single
+	// FORA protocol version — "1.1". Stamped by the sender from a single
 	// constant; advisory on receive. See "Protocol version" in the file header.
 	Ver string `protobuf:"bytes,1,opt,name=ver,proto3" json:"ver,omitempty"`
 	// Exchange-assigned dispute case identifier.
@@ -9249,10 +9455,8 @@ type DisputeResponse struct {
 	Resolution *ResolutionType `protobuf:"varint,6,opt,name=resolution,proto3,enum=fora.v1.ResolutionType,oneof" json:"resolution,omitempty"`
 	// Extension point
 	Ext *structpb.Struct `protobuf:"bytes,15,opt,name=ext,proto3" json:"ext,omitempty"`
-	// Critical extension keys (COSE crit pattern, RFC 9052).
-	// Lists keys within ext that the consumer MUST understand.
-	// Unknown keys in this list → reject with UNKNOWN_CRITICAL_EXTENSION.
-	// Empty (default) → all ext keys are safe to ignore.
+	// Critical extension keys (COSE crit pattern, RFC 9052): see "Critical
+	// extensions" in the file header.
 	ExtCritical   []string `protobuf:"bytes,90,rep,name=ext_critical,json=extCritical,proto3" json:"ext_critical,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
@@ -9260,7 +9464,7 @@ type DisputeResponse struct {
 
 func (x *DisputeResponse) Reset() {
 	*x = DisputeResponse{}
-	mi := &file_fora_v1_fora_proto_msgTypes[56]
+	mi := &file_fora_v1_fora_proto_msgTypes[57]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -9272,7 +9476,7 @@ func (x *DisputeResponse) String() string {
 func (*DisputeResponse) ProtoMessage() {}
 
 func (x *DisputeResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_fora_v1_fora_proto_msgTypes[56]
+	mi := &file_fora_v1_fora_proto_msgTypes[57]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -9285,7 +9489,7 @@ func (x *DisputeResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use DisputeResponse.ProtoReflect.Descriptor instead.
 func (*DisputeResponse) Descriptor() ([]byte, []int) {
-	return file_fora_v1_fora_proto_rawDescGZIP(), []int{56}
+	return file_fora_v1_fora_proto_rawDescGZIP(), []int{57}
 }
 
 func (x *DisputeResponse) GetVer() string {
@@ -9340,7 +9544,7 @@ func (x *DisputeResponse) GetExtCritical() []string {
 // DomainVerificationRequest — Provider requests a verification challenge.
 type DomainVerificationRequest struct {
 	state protoimpl.MessageState `protogen:"open.v1"`
-	// FORA protocol version — "1.0". Stamped by the sender from a single
+	// FORA protocol version — "1.1". Stamped by the sender from a single
 	// constant; advisory on receive. See "Protocol version" in the file header.
 	Ver string `protobuf:"bytes,1,opt,name=ver,proto3" json:"ver,omitempty"`
 	// The provider domain to verify (e.g., "news.example").
@@ -9354,10 +9558,8 @@ type DomainVerificationRequest struct {
 	Exchange string `protobuf:"bytes,4,opt,name=exchange,proto3" json:"exchange,omitempty"`
 	// Extension point
 	Ext *structpb.Struct `protobuf:"bytes,15,opt,name=ext,proto3" json:"ext,omitempty"`
-	// Critical extension keys (COSE crit pattern, RFC 9052).
-	// Lists keys within ext that the consumer MUST understand.
-	// Unknown keys in this list → reject with UNKNOWN_CRITICAL_EXTENSION.
-	// Empty (default) → all ext keys are safe to ignore.
+	// Critical extension keys (COSE crit pattern, RFC 9052): see "Critical
+	// extensions" in the file header.
 	ExtCritical   []string `protobuf:"bytes,90,rep,name=ext_critical,json=extCritical,proto3" json:"ext_critical,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
@@ -9365,7 +9567,7 @@ type DomainVerificationRequest struct {
 
 func (x *DomainVerificationRequest) Reset() {
 	*x = DomainVerificationRequest{}
-	mi := &file_fora_v1_fora_proto_msgTypes[57]
+	mi := &file_fora_v1_fora_proto_msgTypes[58]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -9377,7 +9579,7 @@ func (x *DomainVerificationRequest) String() string {
 func (*DomainVerificationRequest) ProtoMessage() {}
 
 func (x *DomainVerificationRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_fora_v1_fora_proto_msgTypes[57]
+	mi := &file_fora_v1_fora_proto_msgTypes[58]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -9390,7 +9592,7 @@ func (x *DomainVerificationRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use DomainVerificationRequest.ProtoReflect.Descriptor instead.
 func (*DomainVerificationRequest) Descriptor() ([]byte, []int) {
-	return file_fora_v1_fora_proto_rawDescGZIP(), []int{57}
+	return file_fora_v1_fora_proto_rawDescGZIP(), []int{58}
 }
 
 func (x *DomainVerificationRequest) GetVer() string {
@@ -9438,7 +9640,7 @@ func (x *DomainVerificationRequest) GetExtCritical() []string {
 // DomainVerificationChallenge — Exchange returns a challenge.
 type DomainVerificationChallenge struct {
 	state protoimpl.MessageState `protogen:"open.v1"`
-	// FORA protocol version — "1.0". Stamped by the sender from a single
+	// FORA protocol version — "1.1". Stamped by the sender from a single
 	// constant; advisory on receive. See "Protocol version" in the file header.
 	Ver string `protobuf:"bytes,1,opt,name=ver,proto3" json:"ver,omitempty"`
 	// Opaque challenge token. Provider must serve this at:
@@ -9450,10 +9652,8 @@ type DomainVerificationChallenge struct {
 	VerificationUrl string `protobuf:"bytes,4,opt,name=verification_url,json=verificationUrl,proto3" json:"verification_url,omitempty"`
 	// Extension point
 	Ext *structpb.Struct `protobuf:"bytes,15,opt,name=ext,proto3" json:"ext,omitempty"`
-	// Critical extension keys (COSE crit pattern, RFC 9052).
-	// Lists keys within ext that the consumer MUST understand.
-	// Unknown keys in this list → reject with UNKNOWN_CRITICAL_EXTENSION.
-	// Empty (default) → all ext keys are safe to ignore.
+	// Critical extension keys (COSE crit pattern, RFC 9052): see "Critical
+	// extensions" in the file header.
 	ExtCritical   []string `protobuf:"bytes,90,rep,name=ext_critical,json=extCritical,proto3" json:"ext_critical,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
@@ -9461,7 +9661,7 @@ type DomainVerificationChallenge struct {
 
 func (x *DomainVerificationChallenge) Reset() {
 	*x = DomainVerificationChallenge{}
-	mi := &file_fora_v1_fora_proto_msgTypes[58]
+	mi := &file_fora_v1_fora_proto_msgTypes[59]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -9473,7 +9673,7 @@ func (x *DomainVerificationChallenge) String() string {
 func (*DomainVerificationChallenge) ProtoMessage() {}
 
 func (x *DomainVerificationChallenge) ProtoReflect() protoreflect.Message {
-	mi := &file_fora_v1_fora_proto_msgTypes[58]
+	mi := &file_fora_v1_fora_proto_msgTypes[59]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -9486,7 +9686,7 @@ func (x *DomainVerificationChallenge) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use DomainVerificationChallenge.ProtoReflect.Descriptor instead.
 func (*DomainVerificationChallenge) Descriptor() ([]byte, []int) {
-	return file_fora_v1_fora_proto_rawDescGZIP(), []int{58}
+	return file_fora_v1_fora_proto_rawDescGZIP(), []int{59}
 }
 
 func (x *DomainVerificationChallenge) GetVer() string {
@@ -9534,7 +9734,7 @@ func (x *DomainVerificationChallenge) GetExtCritical() []string {
 // DomainVerificationConfirmation — Provider confirms the challenge is placed.
 type DomainVerificationConfirmation struct {
 	state protoimpl.MessageState `protogen:"open.v1"`
-	// FORA protocol version — "1.0". Stamped by the sender from a single
+	// FORA protocol version — "1.1". Stamped by the sender from a single
 	// constant; advisory on receive. See "Protocol version" in the file header.
 	Ver string `protobuf:"bytes,1,opt,name=ver,proto3" json:"ver,omitempty"`
 	// The domain being verified.
@@ -9567,10 +9767,8 @@ type DomainVerificationConfirmation struct {
 	Exchange string `protobuf:"bytes,6,opt,name=exchange,proto3" json:"exchange,omitempty"`
 	// Extension point
 	Ext *structpb.Struct `protobuf:"bytes,15,opt,name=ext,proto3" json:"ext,omitempty"`
-	// Critical extension keys (COSE crit pattern, RFC 9052).
-	// Lists keys within ext that the consumer MUST understand.
-	// Unknown keys in this list → reject with UNKNOWN_CRITICAL_EXTENSION.
-	// Empty (default) → all ext keys are safe to ignore.
+	// Critical extension keys (COSE crit pattern, RFC 9052): see "Critical
+	// extensions" in the file header.
 	ExtCritical   []string `protobuf:"bytes,90,rep,name=ext_critical,json=extCritical,proto3" json:"ext_critical,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
@@ -9578,7 +9776,7 @@ type DomainVerificationConfirmation struct {
 
 func (x *DomainVerificationConfirmation) Reset() {
 	*x = DomainVerificationConfirmation{}
-	mi := &file_fora_v1_fora_proto_msgTypes[59]
+	mi := &file_fora_v1_fora_proto_msgTypes[60]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -9590,7 +9788,7 @@ func (x *DomainVerificationConfirmation) String() string {
 func (*DomainVerificationConfirmation) ProtoMessage() {}
 
 func (x *DomainVerificationConfirmation) ProtoReflect() protoreflect.Message {
-	mi := &file_fora_v1_fora_proto_msgTypes[59]
+	mi := &file_fora_v1_fora_proto_msgTypes[60]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -9603,7 +9801,7 @@ func (x *DomainVerificationConfirmation) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use DomainVerificationConfirmation.ProtoReflect.Descriptor instead.
 func (*DomainVerificationConfirmation) Descriptor() ([]byte, []int) {
-	return file_fora_v1_fora_proto_rawDescGZIP(), []int{59}
+	return file_fora_v1_fora_proto_rawDescGZIP(), []int{60}
 }
 
 func (x *DomainVerificationConfirmation) GetVer() string {
@@ -9665,7 +9863,7 @@ func (x *DomainVerificationConfirmation) GetExtCritical() []string {
 // DomainVerificationResult — Exchange confirms verification.
 type DomainVerificationResult struct {
 	state protoimpl.MessageState `protogen:"open.v1"`
-	// FORA protocol version — "1.0". Stamped by the sender from a single
+	// FORA protocol version — "1.1". Stamped by the sender from a single
 	// constant; advisory on receive. See "Protocol version" in the file header.
 	Ver string `protobuf:"bytes,1,opt,name=ver,proto3" json:"ver,omitempty"`
 	// If signing_key was provided: confirmation of key registration.
@@ -9674,10 +9872,8 @@ type DomainVerificationResult struct {
 	ValidUntil *timestamppb.Timestamp `protobuf:"bytes,4,opt,name=valid_until,json=validUntil,proto3,oneof" json:"valid_until,omitempty"`
 	// Extension point
 	Ext *structpb.Struct `protobuf:"bytes,15,opt,name=ext,proto3" json:"ext,omitempty"`
-	// Critical extension keys (COSE crit pattern, RFC 9052).
-	// Lists keys within ext that the consumer MUST understand.
-	// Unknown keys in this list → reject with UNKNOWN_CRITICAL_EXTENSION.
-	// Empty (default) → all ext keys are safe to ignore.
+	// Critical extension keys (COSE crit pattern, RFC 9052): see "Critical
+	// extensions" in the file header.
 	ExtCritical   []string `protobuf:"bytes,90,rep,name=ext_critical,json=extCritical,proto3" json:"ext_critical,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
@@ -9685,7 +9881,7 @@ type DomainVerificationResult struct {
 
 func (x *DomainVerificationResult) Reset() {
 	*x = DomainVerificationResult{}
-	mi := &file_fora_v1_fora_proto_msgTypes[60]
+	mi := &file_fora_v1_fora_proto_msgTypes[61]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -9697,7 +9893,7 @@ func (x *DomainVerificationResult) String() string {
 func (*DomainVerificationResult) ProtoMessage() {}
 
 func (x *DomainVerificationResult) ProtoReflect() protoreflect.Message {
-	mi := &file_fora_v1_fora_proto_msgTypes[60]
+	mi := &file_fora_v1_fora_proto_msgTypes[61]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -9710,7 +9906,7 @@ func (x *DomainVerificationResult) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use DomainVerificationResult.ProtoReflect.Descriptor instead.
 func (*DomainVerificationResult) Descriptor() ([]byte, []int) {
-	return file_fora_v1_fora_proto_rawDescGZIP(), []int{60}
+	return file_fora_v1_fora_proto_rawDescGZIP(), []int{61}
 }
 
 func (x *DomainVerificationResult) GetVer() string {
@@ -9751,7 +9947,7 @@ func (x *DomainVerificationResult) GetExtCritical() []string {
 // RegisterRequest — Agent asks the Exchange to create its account.
 type RegisterRequest struct {
 	state protoimpl.MessageState `protogen:"open.v1"`
-	// FORA protocol version — "1.0". Stamped by the sender from a single
+	// FORA protocol version — "1.1". Stamped by the sender from a single
 	// constant; advisory on receive. See "Protocol version" in the file header.
 	Ver string `protobuf:"bytes,1,opt,name=ver,proto3" json:"ver,omitempty"`
 	// Business-registration data about the operator behind this agent — the
@@ -9867,10 +10063,8 @@ type RegisterRequest struct {
 	TermsDigest *string `protobuf:"bytes,4,opt,name=terms_digest,json=termsDigest,proto3,oneof" json:"terms_digest,omitempty"`
 	// Extension point
 	Ext *structpb.Struct `protobuf:"bytes,15,opt,name=ext,proto3" json:"ext,omitempty"`
-	// Critical extension keys (COSE crit pattern, RFC 9052).
-	// Lists keys within ext that the consumer MUST understand.
-	// Unknown keys in this list → reject with UNKNOWN_CRITICAL_EXTENSION.
-	// Empty (default) → all ext keys are safe to ignore.
+	// Critical extension keys (COSE crit pattern, RFC 9052): see "Critical
+	// extensions" in the file header.
 	ExtCritical   []string `protobuf:"bytes,90,rep,name=ext_critical,json=extCritical,proto3" json:"ext_critical,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
@@ -9878,7 +10072,7 @@ type RegisterRequest struct {
 
 func (x *RegisterRequest) Reset() {
 	*x = RegisterRequest{}
-	mi := &file_fora_v1_fora_proto_msgTypes[61]
+	mi := &file_fora_v1_fora_proto_msgTypes[62]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -9890,7 +10084,7 @@ func (x *RegisterRequest) String() string {
 func (*RegisterRequest) ProtoMessage() {}
 
 func (x *RegisterRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_fora_v1_fora_proto_msgTypes[61]
+	mi := &file_fora_v1_fora_proto_msgTypes[62]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -9903,7 +10097,7 @@ func (x *RegisterRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use RegisterRequest.ProtoReflect.Descriptor instead.
 func (*RegisterRequest) Descriptor() ([]byte, []int) {
-	return file_fora_v1_fora_proto_rawDescGZIP(), []int{61}
+	return file_fora_v1_fora_proto_rawDescGZIP(), []int{62}
 }
 
 func (x *RegisterRequest) GetVer() string {
@@ -9951,7 +10145,7 @@ func (x *RegisterRequest) GetExtCritical() []string {
 // RegisterResponse — Exchange returns the minted account handle.
 type RegisterResponse struct {
 	state protoimpl.MessageState `protogen:"open.v1"`
-	// FORA protocol version — "1.0". Stamped by the sender from a single
+	// FORA protocol version — "1.1". Stamped by the sender from a single
 	// constant; advisory on receive. See "Protocol version" in the file header.
 	Ver string `protobuf:"bytes,1,opt,name=ver,proto3" json:"ver,omitempty"`
 	// Opaque, long-lived, per-Exchange account handle minted by the Exchange.
@@ -9963,10 +10157,8 @@ type RegisterResponse struct {
 	Active bool `protobuf:"varint,3,opt,name=active,proto3" json:"active,omitempty"`
 	// Extension point
 	Ext *structpb.Struct `protobuf:"bytes,15,opt,name=ext,proto3" json:"ext,omitempty"`
-	// Critical extension keys (COSE crit pattern, RFC 9052).
-	// Lists keys within ext that the consumer MUST understand.
-	// Unknown keys in this list → reject with UNKNOWN_CRITICAL_EXTENSION.
-	// Empty (default) → all ext keys are safe to ignore.
+	// Critical extension keys (COSE crit pattern, RFC 9052): see "Critical
+	// extensions" in the file header.
 	ExtCritical   []string `protobuf:"bytes,90,rep,name=ext_critical,json=extCritical,proto3" json:"ext_critical,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
@@ -9974,7 +10166,7 @@ type RegisterResponse struct {
 
 func (x *RegisterResponse) Reset() {
 	*x = RegisterResponse{}
-	mi := &file_fora_v1_fora_proto_msgTypes[62]
+	mi := &file_fora_v1_fora_proto_msgTypes[63]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -9986,7 +10178,7 @@ func (x *RegisterResponse) String() string {
 func (*RegisterResponse) ProtoMessage() {}
 
 func (x *RegisterResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_fora_v1_fora_proto_msgTypes[62]
+	mi := &file_fora_v1_fora_proto_msgTypes[63]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -9999,7 +10191,7 @@ func (x *RegisterResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use RegisterResponse.ProtoReflect.Descriptor instead.
 func (*RegisterResponse) Descriptor() ([]byte, []int) {
-	return file_fora_v1_fora_proto_rawDescGZIP(), []int{62}
+	return file_fora_v1_fora_proto_rawDescGZIP(), []int{63}
 }
 
 func (x *RegisterResponse) GetVer() string {
@@ -10040,7 +10232,7 @@ func (x *RegisterResponse) GetExtCritical() []string {
 // GetAccountStatusRequest — Agent asks whether its account is active.
 type GetAccountStatusRequest struct {
 	state protoimpl.MessageState `protogen:"open.v1"`
-	// FORA protocol version — "1.0". Stamped by the sender from a single
+	// FORA protocol version — "1.1". Stamped by the sender from a single
 	// constant; advisory on receive. See "Protocol version" in the file header.
 	Ver string `protobuf:"bytes,1,opt,name=ver,proto3" json:"ver,omitempty"`
 	// REQUIRED. Bare host of the recipient this request is addressed to (e.g.
@@ -10050,10 +10242,8 @@ type GetAccountStatusRequest struct {
 	Exchange string `protobuf:"bytes,2,opt,name=exchange,proto3" json:"exchange,omitempty"`
 	// Extension point
 	Ext *structpb.Struct `protobuf:"bytes,15,opt,name=ext,proto3" json:"ext,omitempty"`
-	// Critical extension keys (COSE crit pattern, RFC 9052).
-	// Lists keys within ext that the consumer MUST understand.
-	// Unknown keys in this list → reject with UNKNOWN_CRITICAL_EXTENSION.
-	// Empty (default) → all ext keys are safe to ignore.
+	// Critical extension keys (COSE crit pattern, RFC 9052): see "Critical
+	// extensions" in the file header.
 	ExtCritical   []string `protobuf:"bytes,90,rep,name=ext_critical,json=extCritical,proto3" json:"ext_critical,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
@@ -10061,7 +10251,7 @@ type GetAccountStatusRequest struct {
 
 func (x *GetAccountStatusRequest) Reset() {
 	*x = GetAccountStatusRequest{}
-	mi := &file_fora_v1_fora_proto_msgTypes[63]
+	mi := &file_fora_v1_fora_proto_msgTypes[64]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -10073,7 +10263,7 @@ func (x *GetAccountStatusRequest) String() string {
 func (*GetAccountStatusRequest) ProtoMessage() {}
 
 func (x *GetAccountStatusRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_fora_v1_fora_proto_msgTypes[63]
+	mi := &file_fora_v1_fora_proto_msgTypes[64]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -10086,7 +10276,7 @@ func (x *GetAccountStatusRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use GetAccountStatusRequest.ProtoReflect.Descriptor instead.
 func (*GetAccountStatusRequest) Descriptor() ([]byte, []int) {
-	return file_fora_v1_fora_proto_rawDescGZIP(), []int{63}
+	return file_fora_v1_fora_proto_rawDescGZIP(), []int{64}
 }
 
 func (x *GetAccountStatusRequest) GetVer() string {
@@ -10120,7 +10310,7 @@ func (x *GetAccountStatusRequest) GetExtCritical() []string {
 // GetAccountStatusResponse — Exchange reports the account's current state.
 type GetAccountStatusResponse struct {
 	state protoimpl.MessageState `protogen:"open.v1"`
-	// FORA protocol version — "1.0". Stamped by the sender from a single
+	// FORA protocol version — "1.1". Stamped by the sender from a single
 	// constant; advisory on receive. See "Protocol version" in the file header.
 	Ver string `protobuf:"bytes,1,opt,name=ver,proto3" json:"ver,omitempty"`
 	// The account handle minted at registration (see RegisterResponse.billing_ref).
@@ -10171,10 +10361,8 @@ type GetAccountStatusResponse struct {
 	Balances []*Cost `protobuf:"bytes,5,rep,name=balances,proto3" json:"balances,omitempty"`
 	// Extension point
 	Ext *structpb.Struct `protobuf:"bytes,15,opt,name=ext,proto3" json:"ext,omitempty"`
-	// Critical extension keys (COSE crit pattern, RFC 9052).
-	// Lists keys within ext that the consumer MUST understand.
-	// Unknown keys in this list → reject with UNKNOWN_CRITICAL_EXTENSION.
-	// Empty (default) → all ext keys are safe to ignore.
+	// Critical extension keys (COSE crit pattern, RFC 9052): see "Critical
+	// extensions" in the file header.
 	ExtCritical   []string `protobuf:"bytes,90,rep,name=ext_critical,json=extCritical,proto3" json:"ext_critical,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
@@ -10182,7 +10370,7 @@ type GetAccountStatusResponse struct {
 
 func (x *GetAccountStatusResponse) Reset() {
 	*x = GetAccountStatusResponse{}
-	mi := &file_fora_v1_fora_proto_msgTypes[64]
+	mi := &file_fora_v1_fora_proto_msgTypes[65]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -10194,7 +10382,7 @@ func (x *GetAccountStatusResponse) String() string {
 func (*GetAccountStatusResponse) ProtoMessage() {}
 
 func (x *GetAccountStatusResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_fora_v1_fora_proto_msgTypes[64]
+	mi := &file_fora_v1_fora_proto_msgTypes[65]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -10207,7 +10395,7 @@ func (x *GetAccountStatusResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use GetAccountStatusResponse.ProtoReflect.Descriptor instead.
 func (*GetAccountStatusResponse) Descriptor() ([]byte, []int) {
-	return file_fora_v1_fora_proto_rawDescGZIP(), []int{64}
+	return file_fora_v1_fora_proto_rawDescGZIP(), []int{65}
 }
 
 func (x *GetAccountStatusResponse) GetVer() string {
@@ -10259,6 +10447,624 @@ func (x *GetAccountStatusResponse) GetExtCritical() []string {
 	return nil
 }
 
+// IssueEntitlementsRequest — the agent asks for its entitlements (see
+// EntitlementService).
+type IssueEntitlementsRequest struct {
+	state protoimpl.MessageState `protogen:"open.v1"`
+	// FORA protocol version — "1.1". Stamped by the sender from a single
+	// constant; advisory on receive. See "Protocol version" in the file header.
+	Ver string `protobuf:"bytes,1,opt,name=ver,proto3" json:"ver,omitempty"`
+	// REQUIRED. Bare host of the issuer this request is addressed to: the
+	// request's recipient field, under the rule "Request recipient" in the file
+	// header.
+	Issuer string `protobuf:"bytes,2,opt,name=issuer,proto3" json:"issuer,omitempty"`
+	// Extension point
+	Ext *structpb.Struct `protobuf:"bytes,15,opt,name=ext,proto3" json:"ext,omitempty"`
+	// Critical extension keys (COSE crit pattern, RFC 9052): see "Critical
+	// extensions" in the file header.
+	ExtCritical   []string `protobuf:"bytes,90,rep,name=ext_critical,json=extCritical,proto3" json:"ext_critical,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *IssueEntitlementsRequest) Reset() {
+	*x = IssueEntitlementsRequest{}
+	mi := &file_fora_v1_fora_proto_msgTypes[66]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *IssueEntitlementsRequest) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*IssueEntitlementsRequest) ProtoMessage() {}
+
+func (x *IssueEntitlementsRequest) ProtoReflect() protoreflect.Message {
+	mi := &file_fora_v1_fora_proto_msgTypes[66]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use IssueEntitlementsRequest.ProtoReflect.Descriptor instead.
+func (*IssueEntitlementsRequest) Descriptor() ([]byte, []int) {
+	return file_fora_v1_fora_proto_rawDescGZIP(), []int{66}
+}
+
+func (x *IssueEntitlementsRequest) GetVer() string {
+	if x != nil {
+		return x.Ver
+	}
+	return ""
+}
+
+func (x *IssueEntitlementsRequest) GetIssuer() string {
+	if x != nil {
+		return x.Issuer
+	}
+	return ""
+}
+
+func (x *IssueEntitlementsRequest) GetExt() *structpb.Struct {
+	if x != nil {
+		return x.Ext
+	}
+	return nil
+}
+
+func (x *IssueEntitlementsRequest) GetExtCritical() []string {
+	if x != nil {
+		return x.ExtCritical
+	}
+	return nil
+}
+
+// IssueEntitlementsResponse — the issuer's answer.
+type IssueEntitlementsResponse struct {
+	state protoimpl.MessageState `protogen:"open.v1"`
+	// FORA protocol version — "1.1". Stamped by the sender from a single
+	// constant; advisory on receive. See "Protocol version" in the file header.
+	Ver string `protobuf:"bytes,1,opt,name=ver,proto3" json:"ver,omitempty"`
+	// What this answer carries.
+	Status IssuanceStatus `protobuf:"varint,2,opt,name=status,proto3,enum=fora.v1.IssuanceStatus" json:"status,omitempty"`
+	// ISSUED only: each a fora-entitlement+jwt for the calling agent (see
+	// "Entitlement claims" on the authentication page). The agent verifies each
+	// one on receipt, including the issuer rule (see "Who may issue, and which
+	// scopes unlock a term" on the authentication page).
+	Entitlements []string `protobuf:"bytes,3,rep,name=entitlements,proto3" json:"entitlements,omitempty"`
+	// When the agent asks again: to renew before the entitlements expire, or to
+	// retry a PENDING answer.
+	RenewAfter *timestamppb.Timestamp `protobuf:"bytes,4,opt,name=renew_after,json=renewAfter,proto3" json:"renew_after,omitempty"`
+	// Optional human-readable labels for the scopes granted, for display only.
+	ScopeLabels []*ScopeLabel `protobuf:"bytes,5,rep,name=scope_labels,json=scopeLabels,proto3" json:"scope_labels,omitempty"`
+	// ENROLLMENT_REQUIRED only.
+	Enrollment *Enrollment `protobuf:"bytes,6,opt,name=enrollment,proto3,oneof" json:"enrollment,omitempty"`
+	// Extension point
+	Ext *structpb.Struct `protobuf:"bytes,15,opt,name=ext,proto3" json:"ext,omitempty"`
+	// Critical extension keys (COSE crit pattern, RFC 9052): see "Critical
+	// extensions" in the file header.
+	ExtCritical   []string `protobuf:"bytes,90,rep,name=ext_critical,json=extCritical,proto3" json:"ext_critical,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *IssueEntitlementsResponse) Reset() {
+	*x = IssueEntitlementsResponse{}
+	mi := &file_fora_v1_fora_proto_msgTypes[67]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *IssueEntitlementsResponse) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*IssueEntitlementsResponse) ProtoMessage() {}
+
+func (x *IssueEntitlementsResponse) ProtoReflect() protoreflect.Message {
+	mi := &file_fora_v1_fora_proto_msgTypes[67]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use IssueEntitlementsResponse.ProtoReflect.Descriptor instead.
+func (*IssueEntitlementsResponse) Descriptor() ([]byte, []int) {
+	return file_fora_v1_fora_proto_rawDescGZIP(), []int{67}
+}
+
+func (x *IssueEntitlementsResponse) GetVer() string {
+	if x != nil {
+		return x.Ver
+	}
+	return ""
+}
+
+func (x *IssueEntitlementsResponse) GetStatus() IssuanceStatus {
+	if x != nil {
+		return x.Status
+	}
+	return IssuanceStatus_ISSUANCE_STATUS_UNSPECIFIED
+}
+
+func (x *IssueEntitlementsResponse) GetEntitlements() []string {
+	if x != nil {
+		return x.Entitlements
+	}
+	return nil
+}
+
+func (x *IssueEntitlementsResponse) GetRenewAfter() *timestamppb.Timestamp {
+	if x != nil {
+		return x.RenewAfter
+	}
+	return nil
+}
+
+func (x *IssueEntitlementsResponse) GetScopeLabels() []*ScopeLabel {
+	if x != nil {
+		return x.ScopeLabels
+	}
+	return nil
+}
+
+func (x *IssueEntitlementsResponse) GetEnrollment() *Enrollment {
+	if x != nil {
+		return x.Enrollment
+	}
+	return nil
+}
+
+func (x *IssueEntitlementsResponse) GetExt() *structpb.Struct {
+	if x != nil {
+		return x.Ext
+	}
+	return nil
+}
+
+func (x *IssueEntitlementsResponse) GetExtCritical() []string {
+	if x != nil {
+		return x.ExtCritical
+	}
+	return nil
+}
+
+// ScopeLabel — a human-readable name for one scope, such as "Premium" for
+// "news:premium". Display only: it grants nothing.
+type ScopeLabel struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	Scope         string                 `protobuf:"bytes,1,opt,name=scope,proto3" json:"scope,omitempty"`
+	Label         string                 `protobuf:"bytes,2,opt,name=label,proto3" json:"label,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *ScopeLabel) Reset() {
+	*x = ScopeLabel{}
+	mi := &file_fora_v1_fora_proto_msgTypes[68]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *ScopeLabel) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*ScopeLabel) ProtoMessage() {}
+
+func (x *ScopeLabel) ProtoReflect() protoreflect.Message {
+	mi := &file_fora_v1_fora_proto_msgTypes[68]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use ScopeLabel.ProtoReflect.Descriptor instead.
+func (*ScopeLabel) Descriptor() ([]byte, []int) {
+	return file_fora_v1_fora_proto_rawDescGZIP(), []int{68}
+}
+
+func (x *ScopeLabel) GetScope() string {
+	if x != nil {
+		return x.Scope
+	}
+	return ""
+}
+
+func (x *ScopeLabel) GetLabel() string {
+	if x != nil {
+		return x.Label
+	}
+	return ""
+}
+
+// Enrollment — what a human completes before the issuer issues anything.
+type Enrollment struct {
+	state protoimpl.MessageState `protogen:"open.v1"`
+	// Where the human enrolls. An agent refuses an enroll_uri that is not on the
+	// origin of the entitlement_endpoint it called.
+	EnrollUri string `protobuf:"bytes,1,opt,name=enroll_uri,json=enrollUri,proto3" json:"enroll_uri,omitempty"`
+	// The code the human enters at enroll_uri, which ties the enrollment to this
+	// agent.
+	UserCode      string `protobuf:"bytes,2,opt,name=user_code,json=userCode,proto3" json:"user_code,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *Enrollment) Reset() {
+	*x = Enrollment{}
+	mi := &file_fora_v1_fora_proto_msgTypes[69]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *Enrollment) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*Enrollment) ProtoMessage() {}
+
+func (x *Enrollment) ProtoReflect() protoreflect.Message {
+	mi := &file_fora_v1_fora_proto_msgTypes[69]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use Enrollment.ProtoReflect.Descriptor instead.
+func (*Enrollment) Descriptor() ([]byte, []int) {
+	return file_fora_v1_fora_proto_rawDescGZIP(), []int{69}
+}
+
+func (x *Enrollment) GetEnrollUri() string {
+	if x != nil {
+		return x.EnrollUri
+	}
+	return ""
+}
+
+func (x *Enrollment) GetUserCode() string {
+	if x != nil {
+		return x.UserCode
+	}
+	return ""
+}
+
+// GetSubscriptionStatusRequest — the agent asks for its subscriptions (see
+// EntitlementService).
+type GetSubscriptionStatusRequest struct {
+	state protoimpl.MessageState `protogen:"open.v1"`
+	// FORA protocol version — "1.1". Stamped by the sender from a single
+	// constant; advisory on receive. See "Protocol version" in the file header.
+	Ver string `protobuf:"bytes,1,opt,name=ver,proto3" json:"ver,omitempty"`
+	// REQUIRED. Bare host of the issuer this request is addressed to: the
+	// request's recipient field, as in IssueEntitlementsRequest.issuer.
+	Issuer string `protobuf:"bytes,2,opt,name=issuer,proto3" json:"issuer,omitempty"`
+	// Extension point
+	Ext *structpb.Struct `protobuf:"bytes,15,opt,name=ext,proto3" json:"ext,omitempty"`
+	// Critical extension keys (COSE crit pattern, RFC 9052): see "Critical
+	// extensions" in the file header.
+	ExtCritical   []string `protobuf:"bytes,90,rep,name=ext_critical,json=extCritical,proto3" json:"ext_critical,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *GetSubscriptionStatusRequest) Reset() {
+	*x = GetSubscriptionStatusRequest{}
+	mi := &file_fora_v1_fora_proto_msgTypes[70]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *GetSubscriptionStatusRequest) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*GetSubscriptionStatusRequest) ProtoMessage() {}
+
+func (x *GetSubscriptionStatusRequest) ProtoReflect() protoreflect.Message {
+	mi := &file_fora_v1_fora_proto_msgTypes[70]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use GetSubscriptionStatusRequest.ProtoReflect.Descriptor instead.
+func (*GetSubscriptionStatusRequest) Descriptor() ([]byte, []int) {
+	return file_fora_v1_fora_proto_rawDescGZIP(), []int{70}
+}
+
+func (x *GetSubscriptionStatusRequest) GetVer() string {
+	if x != nil {
+		return x.Ver
+	}
+	return ""
+}
+
+func (x *GetSubscriptionStatusRequest) GetIssuer() string {
+	if x != nil {
+		return x.Issuer
+	}
+	return ""
+}
+
+func (x *GetSubscriptionStatusRequest) GetExt() *structpb.Struct {
+	if x != nil {
+		return x.Ext
+	}
+	return nil
+}
+
+func (x *GetSubscriptionStatusRequest) GetExtCritical() []string {
+	if x != nil {
+		return x.ExtCritical
+	}
+	return nil
+}
+
+// GetSubscriptionStatusResponse — the agent's subscriptions at this issuer
+// (see EntitlementService).
+type GetSubscriptionStatusResponse struct {
+	state protoimpl.MessageState `protogen:"open.v1"`
+	// FORA protocol version — "1.1". Stamped by the sender from a single
+	// constant; advisory on receive. See "Protocol version" in the file header.
+	Ver           string          `protobuf:"bytes,1,opt,name=ver,proto3" json:"ver,omitempty"`
+	Subscriptions []*Subscription `protobuf:"bytes,2,rep,name=subscriptions,proto3" json:"subscriptions,omitempty"`
+	// Extension point
+	Ext *structpb.Struct `protobuf:"bytes,15,opt,name=ext,proto3" json:"ext,omitempty"`
+	// Critical extension keys (COSE crit pattern, RFC 9052): see "Critical
+	// extensions" in the file header.
+	ExtCritical   []string `protobuf:"bytes,90,rep,name=ext_critical,json=extCritical,proto3" json:"ext_critical,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *GetSubscriptionStatusResponse) Reset() {
+	*x = GetSubscriptionStatusResponse{}
+	mi := &file_fora_v1_fora_proto_msgTypes[71]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *GetSubscriptionStatusResponse) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*GetSubscriptionStatusResponse) ProtoMessage() {}
+
+func (x *GetSubscriptionStatusResponse) ProtoReflect() protoreflect.Message {
+	mi := &file_fora_v1_fora_proto_msgTypes[71]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use GetSubscriptionStatusResponse.ProtoReflect.Descriptor instead.
+func (*GetSubscriptionStatusResponse) Descriptor() ([]byte, []int) {
+	return file_fora_v1_fora_proto_rawDescGZIP(), []int{71}
+}
+
+func (x *GetSubscriptionStatusResponse) GetVer() string {
+	if x != nil {
+		return x.Ver
+	}
+	return ""
+}
+
+func (x *GetSubscriptionStatusResponse) GetSubscriptions() []*Subscription {
+	if x != nil {
+		return x.Subscriptions
+	}
+	return nil
+}
+
+func (x *GetSubscriptionStatusResponse) GetExt() *structpb.Struct {
+	if x != nil {
+		return x.Ext
+	}
+	return nil
+}
+
+func (x *GetSubscriptionStatusResponse) GetExtCritical() []string {
+	if x != nil {
+		return x.ExtCritical
+	}
+	return nil
+}
+
+// Subscription — one of the agent's subscriptions at an issuer.
+type Subscription struct {
+	state protoimpl.MessageState `protogen:"open.v1"`
+	// The issuer's own opaque reference for the subscription.
+	Reference string `protobuf:"bytes,1,opt,name=reference,proto3" json:"reference,omitempty"`
+	// The scopes the subscription grants.
+	Scopes []string `protobuf:"bytes,2,rep,name=scopes,proto3" json:"scopes,omitempty"`
+	// Optional human-readable labels for those scopes.
+	ScopeLabels []*ScopeLabel `protobuf:"bytes,3,rep,name=scope_labels,json=scopeLabels,proto3" json:"scope_labels,omitempty"`
+	// The current paid period, as the issuer reports it.
+	Period *EntitlementPeriod `protobuf:"bytes,4,opt,name=period,proto3" json:"period,omitempty"`
+	Status SubscriptionStatus `protobuf:"varint,5,opt,name=status,proto3,enum=fora.v1.SubscriptionStatus" json:"status,omitempty"`
+	// When the subscription renews, if it does.
+	RenewsAt *timestamppb.Timestamp `protobuf:"bytes,6,opt,name=renews_at,json=renewsAt,proto3,oneof" json:"renews_at,omitempty"`
+	// When the subscription ends, if it is set to end.
+	EndsAt *timestamppb.Timestamp `protobuf:"bytes,7,opt,name=ends_at,json=endsAt,proto3,oneof" json:"ends_at,omitempty"`
+	// Where a human manages the subscription, on the origin of the
+	// entitlement_endpoint the agent called.
+	ManageUri     *string `protobuf:"bytes,8,opt,name=manage_uri,json=manageUri,proto3,oneof" json:"manage_uri,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *Subscription) Reset() {
+	*x = Subscription{}
+	mi := &file_fora_v1_fora_proto_msgTypes[72]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *Subscription) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*Subscription) ProtoMessage() {}
+
+func (x *Subscription) ProtoReflect() protoreflect.Message {
+	mi := &file_fora_v1_fora_proto_msgTypes[72]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use Subscription.ProtoReflect.Descriptor instead.
+func (*Subscription) Descriptor() ([]byte, []int) {
+	return file_fora_v1_fora_proto_rawDescGZIP(), []int{72}
+}
+
+func (x *Subscription) GetReference() string {
+	if x != nil {
+		return x.Reference
+	}
+	return ""
+}
+
+func (x *Subscription) GetScopes() []string {
+	if x != nil {
+		return x.Scopes
+	}
+	return nil
+}
+
+func (x *Subscription) GetScopeLabels() []*ScopeLabel {
+	if x != nil {
+		return x.ScopeLabels
+	}
+	return nil
+}
+
+func (x *Subscription) GetPeriod() *EntitlementPeriod {
+	if x != nil {
+		return x.Period
+	}
+	return nil
+}
+
+func (x *Subscription) GetStatus() SubscriptionStatus {
+	if x != nil {
+		return x.Status
+	}
+	return SubscriptionStatus_SUBSCRIPTION_STATUS_UNSPECIFIED
+}
+
+func (x *Subscription) GetRenewsAt() *timestamppb.Timestamp {
+	if x != nil {
+		return x.RenewsAt
+	}
+	return nil
+}
+
+func (x *Subscription) GetEndsAt() *timestamppb.Timestamp {
+	if x != nil {
+		return x.EndsAt
+	}
+	return nil
+}
+
+func (x *Subscription) GetManageUri() string {
+	if x != nil && x.ManageUri != nil {
+		return *x.ManageUri
+	}
+	return ""
+}
+
+// EntitlementPeriod — a paid period, `start` inclusive and `end` exclusive.
+type EntitlementPeriod struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	Start         *timestamppb.Timestamp `protobuf:"bytes,1,opt,name=start,proto3" json:"start,omitempty"`
+	End           *timestamppb.Timestamp `protobuf:"bytes,2,opt,name=end,proto3" json:"end,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *EntitlementPeriod) Reset() {
+	*x = EntitlementPeriod{}
+	mi := &file_fora_v1_fora_proto_msgTypes[73]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *EntitlementPeriod) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*EntitlementPeriod) ProtoMessage() {}
+
+func (x *EntitlementPeriod) ProtoReflect() protoreflect.Message {
+	mi := &file_fora_v1_fora_proto_msgTypes[73]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use EntitlementPeriod.ProtoReflect.Descriptor instead.
+func (*EntitlementPeriod) Descriptor() ([]byte, []int) {
+	return file_fora_v1_fora_proto_rawDescGZIP(), []int{73}
+}
+
+func (x *EntitlementPeriod) GetStart() *timestamppb.Timestamp {
+	if x != nil {
+		return x.Start
+	}
+	return nil
+}
+
+func (x *EntitlementPeriod) GetEnd() *timestamppb.Timestamp {
+	if x != nil {
+		return x.End
+	}
+	return nil
+}
+
 // ErrorDetail — the structured detail attached to every non-OK transport error.
 type ErrorDetail struct {
 	state protoimpl.MessageState `protogen:"open.v1"`
@@ -10298,7 +11104,7 @@ type ErrorDetail struct {
 
 func (x *ErrorDetail) Reset() {
 	*x = ErrorDetail{}
-	mi := &file_fora_v1_fora_proto_msgTypes[65]
+	mi := &file_fora_v1_fora_proto_msgTypes[74]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -10310,7 +11116,7 @@ func (x *ErrorDetail) String() string {
 func (*ErrorDetail) ProtoMessage() {}
 
 func (x *ErrorDetail) ProtoReflect() protoreflect.Message {
-	mi := &file_fora_v1_fora_proto_msgTypes[65]
+	mi := &file_fora_v1_fora_proto_msgTypes[74]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -10323,7 +11129,7 @@ func (x *ErrorDetail) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ErrorDetail.ProtoReflect.Descriptor instead.
 func (*ErrorDetail) Descriptor() ([]byte, []int) {
-	return file_fora_v1_fora_proto_rawDescGZIP(), []int{65}
+	return file_fora_v1_fora_proto_rawDescGZIP(), []int{74}
 }
 
 func (x *ErrorDetail) GetMessage() string {
@@ -10495,10 +11301,8 @@ func (*ErrorDetail_RequestAuthFailure) isErrorDetail_Reason() {}
 // item alike — for example the requester holds no account
 // (ACCOUNT_NOT_REGISTERED), its account is not active (ACCOUNT_INACTIVE), it has
 // overdue reports (REPORTING_OVERDUE), or the call is rate limited
-// (RATE_LIMITED). On a purchase a Broker relayed, the requester is the agent and
-// the account is the agent's, never the Broker's (see "Accounts" in the file
-// header). Nothing is
-// purchased. Every decision about an item is answered in the body instead, on
+// (RATE_LIMITED). For a purchase a Broker relayed, see "Accounts" on the
+// authentication page. Nothing is purchased. Every decision about an item is answered in the body instead, on
 // TransactionResultItem.denial_reason, whatever the item count: a denied
 // one-item purchase is a successful response whose one item is denied, never
 // this error. RELAY_NOT_ACCEPTED is a per-item decision and is never carried
@@ -10521,8 +11325,9 @@ type TransactionDenial struct {
 	//
 	// Deprecated: Marked as deprecated in fora/v1/fora.proto.
 	OfferId *string `protobuf:"bytes,3,opt,name=offer_id,json=offerId,proto3,oneof" json:"offer_id,omitempty"`
-	// Bare host of the Exchange that PRODUCED this denial, in the form "Request
-	// recipient" defines in the file header. Not an echo of what the caller sent:
+	// Bare host of the Exchange that PRODUCED this denial, in the shape of the one
+	// host comparison rule (see "The one host comparison rule" on the
+	// authentication page). Not an echo of what the caller sent:
 	// on a relayed or fanned-out execute the request went to a Broker, so the
 	// Exchange that refused may not be one the agent named (through
 	// BrokerService.ExecuteTransaction this detail reaches the agent inside
@@ -10547,7 +11352,7 @@ type TransactionDenial struct {
 
 func (x *TransactionDenial) Reset() {
 	*x = TransactionDenial{}
-	mi := &file_fora_v1_fora_proto_msgTypes[66]
+	mi := &file_fora_v1_fora_proto_msgTypes[75]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -10559,7 +11364,7 @@ func (x *TransactionDenial) String() string {
 func (*TransactionDenial) ProtoMessage() {}
 
 func (x *TransactionDenial) ProtoReflect() protoreflect.Message {
-	mi := &file_fora_v1_fora_proto_msgTypes[66]
+	mi := &file_fora_v1_fora_proto_msgTypes[75]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -10572,7 +11377,7 @@ func (x *TransactionDenial) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use TransactionDenial.ProtoReflect.Descriptor instead.
 func (*TransactionDenial) Descriptor() ([]byte, []int) {
-	return file_fora_v1_fora_proto_rawDescGZIP(), []int{66}
+	return file_fora_v1_fora_proto_rawDescGZIP(), []int{75}
 }
 
 func (x *TransactionDenial) GetReason() DenialReason {
@@ -10620,7 +11425,7 @@ type CatalogRejection struct {
 
 func (x *CatalogRejection) Reset() {
 	*x = CatalogRejection{}
-	mi := &file_fora_v1_fora_proto_msgTypes[67]
+	mi := &file_fora_v1_fora_proto_msgTypes[76]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -10632,7 +11437,7 @@ func (x *CatalogRejection) String() string {
 func (*CatalogRejection) ProtoMessage() {}
 
 func (x *CatalogRejection) ProtoReflect() protoreflect.Message {
-	mi := &file_fora_v1_fora_proto_msgTypes[67]
+	mi := &file_fora_v1_fora_proto_msgTypes[76]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -10645,7 +11450,7 @@ func (x *CatalogRejection) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use CatalogRejection.ProtoReflect.Descriptor instead.
 func (*CatalogRejection) Descriptor() ([]byte, []int) {
-	return file_fora_v1_fora_proto_rawDescGZIP(), []int{67}
+	return file_fora_v1_fora_proto_rawDescGZIP(), []int{76}
 }
 
 func (x *CatalogRejection) GetReason() CatalogRejectionReason {
@@ -10677,7 +11482,7 @@ type RegistrationFailure struct {
 
 func (x *RegistrationFailure) Reset() {
 	*x = RegistrationFailure{}
-	mi := &file_fora_v1_fora_proto_msgTypes[68]
+	mi := &file_fora_v1_fora_proto_msgTypes[77]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -10689,7 +11494,7 @@ func (x *RegistrationFailure) String() string {
 func (*RegistrationFailure) ProtoMessage() {}
 
 func (x *RegistrationFailure) ProtoReflect() protoreflect.Message {
-	mi := &file_fora_v1_fora_proto_msgTypes[68]
+	mi := &file_fora_v1_fora_proto_msgTypes[77]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -10702,7 +11507,7 @@ func (x *RegistrationFailure) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use RegistrationFailure.ProtoReflect.Descriptor instead.
 func (*RegistrationFailure) Descriptor() ([]byte, []int) {
-	return file_fora_v1_fora_proto_rawDescGZIP(), []int{68}
+	return file_fora_v1_fora_proto_rawDescGZIP(), []int{77}
 }
 
 func (x *RegistrationFailure) GetReason() RegistrationFailureReason {
@@ -10740,7 +11545,7 @@ type RegistrationFieldError struct {
 
 func (x *RegistrationFieldError) Reset() {
 	*x = RegistrationFieldError{}
-	mi := &file_fora_v1_fora_proto_msgTypes[69]
+	mi := &file_fora_v1_fora_proto_msgTypes[78]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -10752,7 +11557,7 @@ func (x *RegistrationFieldError) String() string {
 func (*RegistrationFieldError) ProtoMessage() {}
 
 func (x *RegistrationFieldError) ProtoReflect() protoreflect.Message {
-	mi := &file_fora_v1_fora_proto_msgTypes[69]
+	mi := &file_fora_v1_fora_proto_msgTypes[78]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -10765,7 +11570,7 @@ func (x *RegistrationFieldError) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use RegistrationFieldError.ProtoReflect.Descriptor instead.
 func (*RegistrationFieldError) Descriptor() ([]byte, []int) {
-	return file_fora_v1_fora_proto_rawDescGZIP(), []int{69}
+	return file_fora_v1_fora_proto_rawDescGZIP(), []int{78}
 }
 
 func (x *RegistrationFieldError) GetPath() string {
@@ -10793,7 +11598,7 @@ type DisputeFailure struct {
 
 func (x *DisputeFailure) Reset() {
 	*x = DisputeFailure{}
-	mi := &file_fora_v1_fora_proto_msgTypes[70]
+	mi := &file_fora_v1_fora_proto_msgTypes[79]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -10805,7 +11610,7 @@ func (x *DisputeFailure) String() string {
 func (*DisputeFailure) ProtoMessage() {}
 
 func (x *DisputeFailure) ProtoReflect() protoreflect.Message {
-	mi := &file_fora_v1_fora_proto_msgTypes[70]
+	mi := &file_fora_v1_fora_proto_msgTypes[79]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -10818,7 +11623,7 @@ func (x *DisputeFailure) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use DisputeFailure.ProtoReflect.Descriptor instead.
 func (*DisputeFailure) Descriptor() ([]byte, []int) {
-	return file_fora_v1_fora_proto_rawDescGZIP(), []int{70}
+	return file_fora_v1_fora_proto_rawDescGZIP(), []int{79}
 }
 
 func (x *DisputeFailure) GetReason() DisputeFailureReason {
@@ -10839,7 +11644,7 @@ type DomainVerificationFailure struct {
 
 func (x *DomainVerificationFailure) Reset() {
 	*x = DomainVerificationFailure{}
-	mi := &file_fora_v1_fora_proto_msgTypes[71]
+	mi := &file_fora_v1_fora_proto_msgTypes[80]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -10851,7 +11656,7 @@ func (x *DomainVerificationFailure) String() string {
 func (*DomainVerificationFailure) ProtoMessage() {}
 
 func (x *DomainVerificationFailure) ProtoReflect() protoreflect.Message {
-	mi := &file_fora_v1_fora_proto_msgTypes[71]
+	mi := &file_fora_v1_fora_proto_msgTypes[80]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -10864,7 +11669,7 @@ func (x *DomainVerificationFailure) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use DomainVerificationFailure.ProtoReflect.Descriptor instead.
 func (*DomainVerificationFailure) Descriptor() ([]byte, []int) {
-	return file_fora_v1_fora_proto_rawDescGZIP(), []int{71}
+	return file_fora_v1_fora_proto_rawDescGZIP(), []int{80}
 }
 
 func (x *DomainVerificationFailure) GetReason() DomainVerificationFailureReason {
@@ -10885,7 +11690,7 @@ type RetrievalAuthFailure struct {
 
 func (x *RetrievalAuthFailure) Reset() {
 	*x = RetrievalAuthFailure{}
-	mi := &file_fora_v1_fora_proto_msgTypes[72]
+	mi := &file_fora_v1_fora_proto_msgTypes[81]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -10897,7 +11702,7 @@ func (x *RetrievalAuthFailure) String() string {
 func (*RetrievalAuthFailure) ProtoMessage() {}
 
 func (x *RetrievalAuthFailure) ProtoReflect() protoreflect.Message {
-	mi := &file_fora_v1_fora_proto_msgTypes[72]
+	mi := &file_fora_v1_fora_proto_msgTypes[81]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -10910,7 +11715,7 @@ func (x *RetrievalAuthFailure) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use RetrievalAuthFailure.ProtoReflect.Descriptor instead.
 func (*RetrievalAuthFailure) Descriptor() ([]byte, []int) {
-	return file_fora_v1_fora_proto_rawDescGZIP(), []int{72}
+	return file_fora_v1_fora_proto_rawDescGZIP(), []int{81}
 }
 
 func (x *RetrievalAuthFailure) GetReason() RetrievalAuthFailureReason {
@@ -10931,7 +11736,7 @@ type UsageReportRejection struct {
 
 func (x *UsageReportRejection) Reset() {
 	*x = UsageReportRejection{}
-	mi := &file_fora_v1_fora_proto_msgTypes[73]
+	mi := &file_fora_v1_fora_proto_msgTypes[82]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -10943,7 +11748,7 @@ func (x *UsageReportRejection) String() string {
 func (*UsageReportRejection) ProtoMessage() {}
 
 func (x *UsageReportRejection) ProtoReflect() protoreflect.Message {
-	mi := &file_fora_v1_fora_proto_msgTypes[73]
+	mi := &file_fora_v1_fora_proto_msgTypes[82]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -10956,7 +11761,7 @@ func (x *UsageReportRejection) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use UsageReportRejection.ProtoReflect.Descriptor instead.
 func (*UsageReportRejection) Descriptor() ([]byte, []int) {
-	return file_fora_v1_fora_proto_rawDescGZIP(), []int{73}
+	return file_fora_v1_fora_proto_rawDescGZIP(), []int{82}
 }
 
 func (x *UsageReportRejection) GetReason() UsageReportRejectionReason {
@@ -10977,7 +11782,7 @@ type RequestAuthFailure struct {
 
 func (x *RequestAuthFailure) Reset() {
 	*x = RequestAuthFailure{}
-	mi := &file_fora_v1_fora_proto_msgTypes[74]
+	mi := &file_fora_v1_fora_proto_msgTypes[83]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -10989,7 +11794,7 @@ func (x *RequestAuthFailure) String() string {
 func (*RequestAuthFailure) ProtoMessage() {}
 
 func (x *RequestAuthFailure) ProtoReflect() protoreflect.Message {
-	mi := &file_fora_v1_fora_proto_msgTypes[74]
+	mi := &file_fora_v1_fora_proto_msgTypes[83]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -11002,7 +11807,7 @@ func (x *RequestAuthFailure) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use RequestAuthFailure.ProtoReflect.Descriptor instead.
 func (*RequestAuthFailure) Descriptor() ([]byte, []int) {
-	return file_fora_v1_fora_proto_rawDescGZIP(), []int{74}
+	return file_fora_v1_fora_proto_rawDescGZIP(), []int{83}
 }
 
 func (x *RequestAuthFailure) GetReason() RequestAuthFailureReason {
@@ -11056,7 +11861,7 @@ const file_fora_v1_fora_proto_rawDesc = "" +
 	"\tremaining\x18\x02 \x01(\x05R\tremaining\x125\n" +
 	"\breset_at\x18\x03 \x01(\v2\x1a.google.protobuf.TimestampR\aresetAt\x126\n" +
 	"\x06window\x18\x04 \x01(\v2\x19.google.protobuf.DurationH\x00R\x06window\x88\x01\x01B\t\n" +
-	"\a_window\"\x97\x02\n" +
+	"\a_window\"\x9b\x02\n" +
 	"\x15SubscriptionQuotaInfo\x12'\n" +
 	"\x0fsubscription_id\x18\x01 \x01(\tR\x0esubscriptionId\x12\x1f\n" +
 	"\vquota_limit\x18\x02 \x01(\x05R\n" +
@@ -11065,10 +11870,10 @@ const file_fora_v1_fora_proto_rawDesc = "" +
 	"quota_used\x18\x03 \x01(\x05R\tquotaUsed\x12'\n" +
 	"\x0fquota_remaining\x18\x04 \x01(\x05R\x0equotaRemaining\x12<\n" +
 	"\tresets_at\x18\x05 \x01(\v2\x1a.google.protobuf.TimestampH\x00R\bresetsAt\x88\x01\x01\x12\x17\n" +
-	"\x04unit\x18\x06 \x01(\tH\x01R\x04unit\x88\x01\x01B\f\n" +
+	"\x04unit\x18\x06 \x01(\tH\x01R\x04unit\x88\x01\x01:\x02\x18\x01B\f\n" +
 	"\n" +
 	"_resets_atB\a\n" +
-	"\x05_unit\"\xfb\x0e\n" +
+	"\x05_unit\"\xea\x0f\n" +
 	"\x05Offer\x12\x19\n" +
 	"\boffer_id\x18\x01 \x01(\tR\aofferId\x12\x19\n" +
 	"\x05title\x18\x02 \x01(\tH\x00R\x05title\x88\x01\x01\x12*\n" +
@@ -11081,16 +11886,17 @@ const file_fora_v1_fora_proto_rawDesc = "" +
 	"\bexchange\x18\b \x01(\tB\xba\x01\xbaH\xb6\x01r\xb3\x01\x18\x84\x022\xad\x01^[A-Za-z0-9]([A-Za-z0-9-]*[A-Za-z0-9])?(\\.[A-Za-z0-9]([A-Za-z0-9-]*[A-Za-z0-9])?)*(:(6553[0-5]|655[0-2][0-9]|65[0-4][0-9]{2}|6[0-4][0-9]{3}|[1-5][0-9]{4}|[1-9][0-9]{0,3}))?$R\bexchange\x12\x1c\n" +
 	"\tsignature\x18\t \x01(\tR\tsignature\x12/\n" +
 	"\x13signature_algorithm\x18\n" +
-	" \x01(\tR\x12signatureAlgorithm\x12,\n" +
-	"\x0fsubscription_id\x18\v \x01(\tH\x04R\x0esubscriptionId\x88\x01\x01\x12%\n" +
+	" \x01(\tR\x12signatureAlgorithm\x120\n" +
+	"\x0fsubscription_id\x18\v \x01(\tB\x02\x18\x01H\x04R\x0esubscriptionId\x88\x01\x01\x12%\n" +
 	"\x0eiab_categories\x18\r \x03(\tR\riabCategories\x12@\n" +
 	"\fattestations\x18\x0e \x03(\v2\x1c.fora.v1.ResourceAttestationR\fattestations\x12=\n" +
 	"\n" +
-	"data_as_of\x18\x10 \x01(\v2\x1a.google.protobuf.TimestampH\x05R\bdataAsOf\x88\x01\x01\x12M\n" +
-	"\x12subscription_quota\x18\x11 \x03(\v2\x1e.fora.v1.SubscriptionQuotaInfoR\x11subscriptionQuota\x12,\n" +
+	"data_as_of\x18\x10 \x01(\v2\x1a.google.protobuf.TimestampH\x05R\bdataAsOf\x88\x01\x01\x12Q\n" +
+	"\x12subscription_quota\x18\x11 \x03(\v2\x1e.fora.v1.SubscriptionQuotaInfoB\x02\x18\x01R\x11subscriptionQuota\x12,\n" +
 	"\bpreviews\x18\x12 \x03(\v2\x10.fora.v1.PreviewR\bpreviews\x126\n" +
 	"\x05terms\x18\x13 \x03(\v2\x14.fora.v1.LicenseTermB\n" +
-	"\xbaH\a\x92\x01\x04\b\x01\x10\x01R\x05terms\x12)\n" +
+	"\xbaH\a\x92\x01\x04\b\x01\x10\x01R\x05terms\x12N\n" +
+	"\x12entitlement_period\x18\x14 \x01(\v2\x1a.fora.v1.EntitlementPeriodH\x06R\x11entitlementPeriod\x88\x01\x01\x12)\n" +
 	"\x03ext\x18\x0f \x01(\v2\x17.google.protobuf.StructR\x03ext\x12!\n" +
 	"\fext_critical\x18Z \x03(\tR\vextCritical:\xb7\x05\xbaH\xb3\x05\x1a\x8a\x01\n" +
 	"\x19offer.terms.pricing_unset\x12Ian offer's term must carry no pricing; the offer's price is Offer.pricing\x1a\"this.terms.all(t, !has(t.pricing))\x1a\x8d\x02\n" +
@@ -11102,7 +11908,8 @@ const file_fora_v1_fora_proto_rawDesc = "" +
 	"\v_expires_atB\v\n" +
 	"\t_identityB\x12\n" +
 	"\x10_subscription_idB\r\n" +
-	"\v_data_as_of\"\xe1\x05\n" +
+	"\v_data_as_ofB\x15\n" +
+	"\x13_entitlement_period\"\xe1\x05\n" +
 	"\x10ResourceIdentity\x12(\n" +
 	"\rcanonical_url\x18\x01 \x01(\tH\x00R\fcanonicalUrl\x88\x01\x01\x12\x15\n" +
 	"\x03doi\x18\x02 \x01(\tH\x01R\x03doi\x88\x01\x01\x12 \n" +
@@ -11179,15 +11986,15 @@ const file_fora_v1_fora_proto_rawDesc = "" +
 	"\x0e_scope_licenseB\t\n" +
 	"\a_detailB\f\n" +
 	"\n" +
-	"_reporting\"\xd9\t\n" +
+	"_reporting\"\xe0\t\n" +
 	"\vLicenseTerm\x12/\n" +
 	"\alicense\x18\x01 \x01(\v2\x10.fora.v1.LicenseH\x00R\alicense\x88\x01\x01\x12>\n" +
 	"\tsemantics\x18\x02 \x01(\x0e2\x16.fora.v1.TermSemanticsB\b\xbaH\x05\x82\x01\x02 \x00R\tsemantics\x12B\n" +
 	"\frestrictions\x18\x03 \x03(\v2\x14.fora.v1.RestrictionB\b\xbaH\x05\x92\x01\x02\x10\bR\frestrictions\x120\n" +
 	"\x06quotas\x18\x04 \x03(\v2\x0e.fora.v1.QuotaB\b\xbaH\x05\x92\x01\x02\x10@R\x06quotas\x12?\n" +
 	"\vobligations\x18\x05 \x03(\v2\x13.fora.v1.ObligationB\b\xbaH\x05\x92\x01\x02\x10@R\vobligations\x12/\n" +
-	"\apricing\x18\x06 \x01(\v2\x10.fora.v1.PricingH\x01R\apricing\x88\x01\x01\x12 \n" +
-	"\x06scopes\x18\a \x03(\tB\b\xbaH\x05\x92\x01\x02\x10@R\x06scopes\x12\"\n" +
+	"\apricing\x18\x06 \x01(\v2\x10.fora.v1.PricingH\x01R\apricing\x88\x01\x01\x12'\n" +
+	"\x06scopes\x18\a \x03(\tB\x0f\xbaH\f\x92\x01\t\x10@\"\x05r\x03\x18\xff\x01R\x06scopes\x12\"\n" +
 	"\n" +
 	"part_label\x18\b \x01(\tH\x02R\tpartLabel\x88\x01\x01:\x83\x06\xbaH\xff\x05\x1a\xe2\x01\n" +
 	"(license_term.reference_only.requires_uri\x12>REFERENCE_ONLY terms must carry a license with a non-empty uri\x1avthis.semantics != fora.v1.TermSemantics.TERM_SEMANTICS_REFERENCE_ONLY || (has(this.license) && this.license.uri != '')\x1a\xc9\x01\n" +
@@ -11241,22 +12048,24 @@ const file_fora_v1_fora_proto_rawDesc = "" +
 	"\x03ext\x18\x0f \x01(\v2\x17.google.protobuf.StructR\x03ext\x12!\n" +
 	"\fext_critical\x18Z \x03(\tR\vextCriticalB\a\n" +
 	"\x05_nameB\r\n" +
-	"\v_delegation\"\xf4\x04\n" +
+	"\v_delegation\"\xd8\x05\n" +
 	"\n" +
-	"Delegation\x12)\n" +
-	"\x10principal_domain\x18\x01 \x01(\tR\x0fprincipalDomain\x12!\n" +
-	"\fprincipal_id\x18\x02 \x01(\tR\vprincipalId\x12\x16\n" +
-	"\x06scopes\x18\x03 \x03(\tR\x06scopes\x129\n" +
+	"Delegation\x12-\n" +
+	"\x10principal_domain\x18\x01 \x01(\tB\x02\x18\x01R\x0fprincipalDomain\x12%\n" +
+	"\fprincipal_id\x18\x02 \x01(\tB\x02\x18\x01R\vprincipalId\x12\x1a\n" +
+	"\x06scopes\x18\x03 \x03(\tB\x02\x18\x01R\x06scopes\x12=\n" +
 	"\n" +
-	"expires_at\x18\x04 \x01(\v2\x1a.google.protobuf.TimestampR\texpiresAt\x12+\n" +
-	"\x0fmax_spend_cents\x18\x05 \x01(\x03H\x00R\rmaxSpendCents\x88\x01\x01\x12&\n" +
-	"\fmax_accesses\x18\t \x01(\x05H\x01R\vmaxAccesses\x88\x01\x01\x12A\n" +
+	"expires_at\x18\x04 \x01(\v2\x1a.google.protobuf.TimestampB\x02\x18\x01R\texpiresAt\x12/\n" +
+	"\x0fmax_spend_cents\x18\x05 \x01(\x03B\x02\x18\x01H\x00R\rmaxSpendCents\x88\x01\x01\x12*\n" +
+	"\fmax_accesses\x18\t \x01(\x05B\x02\x18\x01H\x01R\vmaxAccesses\x88\x01\x01\x12E\n" +
 	"\fquota_period\x18\n" +
-	" \x01(\v2\x19.google.protobuf.DurationH\x02R\vquotaPeriod\x88\x01\x01\x12\x1f\n" +
-	"\x05token\x18\x06 \x01(\fB\t\xbaH\x06z\x04\x18\x80\x80\x02R\x05token\x12!\n" +
-	"\ftoken_format\x18\a \x01(\tR\vtokenFormat\x12*\n" +
-	"\x0erevocation_uri\x18\b \x01(\tH\x03R\rrevocationUri\x88\x01\x01\x12\x1b\n" +
-	"\x06issuer\x18\v \x01(\tH\x04R\x06issuer\x88\x01\x01\x12)\n" +
+	" \x01(\v2\x19.google.protobuf.DurationB\x02\x18\x01H\x02R\vquotaPeriod\x88\x01\x01\x12!\n" +
+	"\x05token\x18\x06 \x01(\fB\v\xbaH\x06z\x04\x18\x80\x80\x02\x18\x01R\x05token\x12%\n" +
+	"\ftoken_format\x18\a \x01(\tB\x02\x18\x01R\vtokenFormat\x12.\n" +
+	"\x0erevocation_uri\x18\b \x01(\tB\x02\x18\x01H\x03R\rrevocationUri\x88\x01\x01\x12\x1f\n" +
+	"\x06issuer\x18\v \x01(\tB\x02\x18\x01H\x04R\x06issuer\x88\x01\x01\x12\"\n" +
+	"\fpresentation\x18\f \x01(\tR\fpresentation\x12\x14\n" +
+	"\x05links\x18\r \x03(\tR\x05links\x12)\n" +
 	"\x03ext\x18\x0f \x01(\v2\x17.google.protobuf.StructR\x03ext\x12!\n" +
 	"\fext_critical\x18Z \x03(\tR\vextCriticalB\x12\n" +
 	"\x10_max_spend_centsB\x0f\n" +
@@ -11297,27 +12106,27 @@ const file_fora_v1_fora_proto_rawDesc = "" +
 	"\x0fTransactionItem\x12,\n" +
 	"\x05offer\x18\x03 \x01(\v2\x0e.fora.v1.OfferB\x06\xbaH\x03\xc8\x01\x01R\x05offer\x12H\n" +
 	"\x10agent_acceptance\x18\x04 \x01(\v2\x18.fora.v1.AgentAcceptanceH\x00R\x0fagentAcceptance\x88\x01\x01B\x13\n" +
-	"\x11_agent_acceptance\"\xec\x02\n" +
+	"\x11_agent_acceptance\"\xf0\x02\n" +
 	"\x13TransactionResponse\x12\x10\n" +
 	"\x03ver\x18\x01 \x01(\tR\x03ver\x12.\n" +
 	"\x13agent_identity_hash\x18\n" +
 	" \x01(\tR\x11agentIdentityHash\x124\n" +
 	"\x05items\x18\r \x03(\v2\x1e.fora.v1.TransactionResultItemR\x05items\x121\n" +
 	"\n" +
-	"total_cost\x18\x0e \x01(\v2\r.fora.v1.CostH\x00R\ttotalCost\x88\x01\x01\x12M\n" +
-	"\x12subscription_quota\x18\x11 \x03(\v2\x1e.fora.v1.SubscriptionQuotaInfoR\x11subscriptionQuota\x12)\n" +
+	"total_cost\x18\x0e \x01(\v2\r.fora.v1.CostH\x00R\ttotalCost\x88\x01\x01\x12Q\n" +
+	"\x12subscription_quota\x18\x11 \x03(\v2\x1e.fora.v1.SubscriptionQuotaInfoB\x02\x18\x01R\x11subscriptionQuota\x12)\n" +
 	"\x03ext\x18\x0f \x01(\v2\x17.google.protobuf.StructR\x03ext\x12!\n" +
 	"\fext_critical\x18Z \x03(\tR\vextCriticalB\r\n" +
-	"\v_total_cost\"\xbc\a\n" +
+	"\v_total_cost\"\x88\t\n" +
 	"\x15TransactionResultItem\x12\x19\n" +
 	"\boffer_id\x18\x01 \x01(\tR\aofferId\x12%\n" +
 	"\x0etransaction_id\x18\x02 \x01(\tR\rtransactionId\x12\x1d\n" +
 	"\n" +
 	"billing_id\x18\x03 \x01(\tR\tbillingId\x12*\n" +
 	"\x0eresource_title\x18\x04 \x01(\tH\x00R\rresourceTitle\x88\x01\x01\x12!\n" +
-	"\x04cost\x18\x05 \x01(\v2\r.fora.v1.CostR\x04cost\x12,\n" +
-	"\x0fsubscription_id\x18\x06 \x01(\tH\x01R\x0esubscriptionId\x88\x01\x01\x12J\n" +
-	"\x17subscription_unit_value\x18\v \x01(\v2\r.fora.v1.CostH\x02R\x15subscriptionUnitValue\x88\x01\x01\x12?\n" +
+	"\x04cost\x18\x05 \x01(\v2\r.fora.v1.CostR\x04cost\x120\n" +
+	"\x0fsubscription_id\x18\x06 \x01(\tB\x02\x18\x01H\x01R\x0esubscriptionId\x88\x01\x01\x12N\n" +
+	"\x17subscription_unit_value\x18\v \x01(\v2\r.fora.v1.CostB\x02\x18\x01H\x02R\x15subscriptionUnitValue\x88\x01\x01\x12?\n" +
 	"\rdenial_reason\x18\a \x01(\x0e2\x15.fora.v1.DenialReasonH\x03R\fdenialReason\x88\x01\x01\x12S\n" +
 	"\x16restriction_mismatches\x18\r \x03(\x0e2\x18.fora.v1.RestrictionKindB\x02\x18\x01R\x15restrictionMismatches\x12>\n" +
 	"\n" +
@@ -11326,7 +12135,9 @@ const file_fora_v1_fora_proto_rawDesc = "" +
 	"\x0fdelivery_method\x18\t \x01(\x0e2\x17.fora.v1.DeliveryMethodR\x0edeliveryMethod\x12T\n" +
 	"\x14reporting_obligation\x18\n" +
 	" \x01(\v2\x1c.fora.v1.ReportingObligationH\x06R\x13reportingObligation\x88\x01\x01\x127\n" +
-	"\arefusal\x18\x0e \x01(\v2\x18.fora.v1.UpstreamRefusalH\aR\arefusal\x88\x01\x01B\x11\n" +
+	"\arefusal\x18\x0e \x01(\v2\x18.fora.v1.UpstreamRefusalH\aR\arefusal\x88\x01\x01\x12N\n" +
+	"\x12entitlement_period\x18\x0f \x01(\v2\x1a.fora.v1.EntitlementPeriodH\bR\x11entitlementPeriod\x88\x01\x01\x12G\n" +
+	"\x0flicense_ends_at\x18\x10 \x01(\v2\x1a.google.protobuf.TimestampH\tR\rlicenseEndsAt\x88\x01\x01B\x11\n" +
 	"\x0f_resource_titleB\x12\n" +
 	"\x10_subscription_idB\x1a\n" +
 	"\x18_subscription_unit_valueB\x10\n" +
@@ -11335,7 +12146,9 @@ const file_fora_v1_fora_proto_rawDesc = "" +
 	"\x13_retrieval_endpointB\x17\n" +
 	"\x15_reporting_obligationB\n" +
 	"\n" +
-	"\b_refusal\"\xc2\x02\n" +
+	"\b_refusalB\x15\n" +
+	"\x13_entitlement_periodB\x12\n" +
+	"\x10_license_ends_at\"\xc2\x02\n" +
 	"\x0fUpstreamRefusal\x12\xd1\x01\n" +
 	"\x05party\x18\x01 \x01(\tB\xba\x01\xbaH\xb6\x01r\xb3\x01\x18\x84\x022\xad\x01^[A-Za-z0-9]([A-Za-z0-9-]*[A-Za-z0-9])?(\\.[A-Za-z0-9]([A-Za-z0-9-]*[A-Za-z0-9])?)*(:(6553[0-5]|655[0-2][0-9]|65[0-4][0-9]{2}|6[0-4][0-9]{3}|[1-5][0-9]{4}|[1-9][0-9]{0,3}))?$R\x05party\x12\x1d\n" +
 	"\x04code\x18\x02 \x01(\tB\t\xbaH\x06r\x04\x10\x01\x18@R\x04code\x121\n" +
@@ -11480,7 +12293,7 @@ const file_fora_v1_fora_proto_rawDesc = "" +
 	"\fext_critical\x18Z \x03(\tR\vextCriticalB\x0e\n" +
 	"\f_constraintsB\b\n" +
 	"\x06_queryB\x11\n" +
-	"\x0f_search_filters\"\xf6\b\n" +
+	"\x0f_search_filters\"\xfa\b\n" +
 	"\x12RequestConstraints\x12\xe0\x01\n" +
 	"\texchanges\x18\x01 \x03(\tB\xc1\x01\xbaH\xbd\x01\x92\x01\xb9\x01\"\xb6\x01r\xb3\x01\x18\x84\x022\xad\x01^[A-Za-z0-9]([A-Za-z0-9-]*[A-Za-z0-9])?(\\.[A-Za-z0-9]([A-Za-z0-9-]*[A-Za-z0-9])?)*(:(6553[0-5]|655[0-2][0-9]|65[0-4][0-9]{2}|6[0-4][0-9]{3}|[1-5][0-9]{4}|[1-9][0-9]{0,3}))?$R\texchanges\x12/\n" +
 	"\tmax_price\x18\x02 \x01(\v2\r.fora.v1.CostH\x00R\bmaxPrice\x88\x01\x01\x12I\n" +
@@ -11493,8 +12306,8 @@ const file_fora_v1_fora_proto_rawDesc = "" +
 	"\rbudget_period\x18\t \x01(\v2\x19.google.protobuf.DurationH\x05R\fbudgetPeriod\x88\x01\x01\x12@\n" +
 	"\fmax_data_age\x18\n" +
 	" \x01(\v2\x19.google.protobuf.DurationH\x06R\n" +
-	"maxDataAge\x88\x01\x01\x12\x1e\n" +
-	"\bmax_hops\x18\v \x01(\x05H\aR\amaxHops\x88\x01\x01B\f\n" +
+	"maxDataAge\x88\x01\x01\x12\"\n" +
+	"\bmax_hops\x18\v \x01(\x05B\x02\x18\x01H\aR\amaxHops\x88\x01\x01B\f\n" +
 	"\n" +
 	"_max_priceB\x10\n" +
 	"\x0e_max_unit_costB\x14\n" +
@@ -11503,9 +12316,10 @@ const file_fora_v1_fora_proto_rawDesc = "" +
 	"\x0e_period_budgetB\x10\n" +
 	"\x0e_budget_periodB\x0f\n" +
 	"\r_max_data_ageB\v\n" +
-	"\t_max_hops\"\x9e\x01\n" +
+	"\t_max_hops\"\xbd\x01\n" +
 	"\n" +
-	"JsonWebKey\x12\x10\n" +
+	"JsonWebKey\x12\x15\n" +
+	"\x03kid\x18\x01 \x01(\tH\x00R\x03kid\x88\x01\x01\x12\x10\n" +
 	"\x03kty\x18\x02 \x01(\tR\x03kty\x12\x10\n" +
 	"\x03crv\x18\x03 \x01(\tR\x03crv\x12\x10\n" +
 	"\x03use\x18\x04 \x01(\tR\x03use\x12\x10\n" +
@@ -11513,10 +12327,11 @@ const file_fora_v1_fora_proto_rawDesc = "" +
 	"\x01x\x18\x06 \x01(\tR\x01x\x12\x1d\n" +
 	"\n" +
 	"not_before\x18\a \x01(\tR\tnotBefore\x12\x1b\n" +
-	"\tnot_after\x18\b \x01(\tR\bnotAfter\"O\n" +
+	"\tnot_after\x18\b \x01(\tR\bnotAfterB\x06\n" +
+	"\x04_kid\"O\n" +
 	"\x13AccountRegistration\x128\n" +
 	"\vdata_schema\x18\x01 \x01(\v2\x17.google.protobuf.StructR\n" +
-	"dataSchema\"\x8a\x0f\n" +
+	"dataSchema\"\xbd\x10\n" +
 	"\x11WellKnownManifest\x12\x10\n" +
 	"\x03ver\x18\x01 \x01(\tR\x03ver\x12+\n" +
 	"\x04role\x18\x02 \x01(\x0e2\r.fora.v1.RoleB\b\xbaH\x05\x82\x01\x02 \x00R\x04role\x12\x16\n" +
@@ -11548,7 +12363,9 @@ const file_fora_v1_fora_proto_rawDesc = "" +
 	"\rbase_currency\x18\x1b \x01(\tH\vR\fbaseCurrency\x88\x01\x01\x127\n" +
 	"\x15max_intermediary_hops\x18\x1c \x01(\x05H\fR\x13maxIntermediaryHops\x88\x01\x01\x12T\n" +
 	"\x14account_registration\x18\x1e \x01(\v2\x1c.fora.v1.AccountRegistrationH\rR\x13accountRegistration\x88\x01\x01\x12p\n" +
-	"\fterms_digest\x18\x1f \x01(\tBH\xbaHErC2A^(sha256:[0-9a-f]{64}|sha384:[0-9a-f]{96}|sha512:[0-9a-f]{128})?$H\x0eR\vtermsDigest\x88\x01\x01\x12)\n" +
+	"\fterms_digest\x18\x1f \x01(\tBH\xbaHErC2A^(sha256:[0-9a-f]{64}|sha384:[0-9a-f]{96}|sha512:[0-9a-f]{128})?$H\x0eR\vtermsDigest\x88\x01\x01\x126\n" +
+	"\x14entitlement_endpoint\x18  \x01(\tH\x0fR\x13entitlementEndpoint\x88\x01\x01\x12D\n" +
+	"\x17max_packed_entitlements\x18! \x01(\x05B\a\xbaH\x04\x1a\x02(\x01H\x10R\x15maxPackedEntitlements\x88\x01\x01\x12)\n" +
 	"\x03ext\x18\x0f \x01(\v2\x17.google.protobuf.StructR\x03ext\x12!\n" +
 	"\fext_critical\x18Z \x03(\tR\vextCritical:\xa1\x01\xbaH\x9d\x01\x1a\x9a\x01\n" +
 	"3well_known_manifest.terms_digest_requires_terms_uri\x122terms_digest is only allowed when terms_uri is set\x1a/this.terms_digest == '' || this.terms_uri != ''B\n" +
@@ -11568,14 +12385,19 @@ const file_fora_v1_fora_proto_rawDesc = "" +
 	"\x0e_base_currencyB\x18\n" +
 	"\x16_max_intermediary_hopsB\x17\n" +
 	"\x15_account_registrationB\x0f\n" +
-	"\r_terms_digest\"q\n" +
+	"\r_terms_digestB\x17\n" +
+	"\x15_entitlement_endpointB\x1a\n" +
+	"\x18_max_packed_entitlements\"q\n" +
 	"\aWBAFile\x12'\n" +
 	"\x04keys\x18\x01 \x03(\v2\x13.fora.v1.JsonWebKeyR\x04keys\x12*\n" +
 	"\x0erevocation_url\x18\x02 \x01(\tH\x00R\rrevocationUrl\x88\x01\x01B\x11\n" +
 	"\x0f_revocation_url\"^\n" +
 	"\x11KeyRevocationList\x12/\n" +
 	"\x05as_of\x18\x01 \x01(\v2\x1a.google.protobuf.TimestampR\x04asOf\x12\x18\n" +
-	"\arevoked\x18\x02 \x03(\tR\arevoked\"P\n" +
+	"\arevoked\x18\x02 \x03(\tR\arevoked\"i\n" +
+	"\x17EntitlementKeyDirectory\x12'\n" +
+	"\x04keys\x18\x01 \x03(\v2\x13.fora.v1.JsonWebKeyR\x04keys\x12%\n" +
+	"\x0erevocation_url\x18\x02 \x01(\tR\rrevocationUrl\"P\n" +
 	"\x12CatalogContributor\x12\x16\n" +
 	"\x06domain\x18\x01 \x01(\tR\x06domain\x12\"\n" +
 	"\frelationship\x18\x02 \x01(\tR\frelationship\"\xa1\x03\n" +
@@ -11598,12 +12420,12 @@ const file_fora_v1_fora_proto_rawDesc = "" +
 	"\texchanges\x18\x03 \x03(\v2\x18.fora.v1.ExchangeOutcomeR\texchanges\x12%\n" +
 	"\x06totals\x18\x04 \x03(\v2\r.fora.v1.CostR\x06totals\x12)\n" +
 	"\x03ext\x18\x0f \x01(\v2\x17.google.protobuf.StructR\x03ext\x12!\n" +
-	"\fext_critical\x18Z \x03(\tR\vextCritical\"\x92\x03\n" +
+	"\fext_critical\x18Z \x03(\tR\vextCritical\"\x96\x03\n" +
 	"\x0fExchangeOutcome\x12\xd7\x01\n" +
 	"\bexchange\x18\x01 \x01(\tB\xba\x01\xbaH\xb6\x01r\xb3\x01\x18\x84\x022\xad\x01^[A-Za-z0-9]([A-Za-z0-9-]*[A-Za-z0-9])?(\\.[A-Za-z0-9]([A-Za-z0-9-]*[A-Za-z0-9])?)*(:(6553[0-5]|655[0-2][0-9]|65[0-4][0-9]{2}|6[0-4][0-9]{3}|[1-5][0-9]{4}|[1-9][0-9]{0,3}))?$R\bexchange\x12&\n" +
 	"\toffer_ids\x18\x02 \x03(\tB\t\xbaH\x06\x92\x01\x03\x10\x80\x02R\bofferIds\x12.\n" +
-	"\x13agent_identity_hash\x18\x03 \x01(\tR\x11agentIdentityHash\x12M\n" +
-	"\x12subscription_quota\x18\x04 \x03(\v2\x1e.fora.v1.SubscriptionQuotaInfoR\x11subscriptionQuota\"\xf6\x05\n" +
+	"\x13agent_identity_hash\x18\x03 \x01(\tR\x11agentIdentityHash\x12Q\n" +
+	"\x12subscription_quota\x18\x04 \x03(\v2\x1e.fora.v1.SubscriptionQuotaInfoB\x02\x18\x01R\x11subscriptionQuota\"\xf6\x05\n" +
 	"\x0eDisputeRequest\x12\x10\n" +
 	"\x03ver\x18\x01 \x01(\tR\x03ver\x123\n" +
 	"\x0fidempotency_key\x18\x02 \x01(\tB\n" +
@@ -11709,7 +12531,64 @@ const file_fora_v1_fora_proto_rawDesc = "" +
 	"3get_account_status_response.balances_entry_complete\x12\\each balances entry needs a non-empty amount and a three-letter upper-case ISO 4217 currency\x1aHthis.balances.all(b, b.amount != '' && b.currency.matches('^[A-Z]{3}$'))\x1a\x85\x01\n" +
 	"1get_account_status_response.balances_no_unit_cost\x12'balances entries must not set unit_cost\x1a'this.balances.all(b, !has(b.unit_cost))\x1a\x94\x01\n" +
 	"4get_account_status_response.balances_currency_unique\x121balances must hold at most one entry per currency\x1a)this.balances.map(b, b.currency).unique()B\x0f\n" +
-	"\r_terms_digest\"\xd9\x06\n" +
+	"\r_terms_digest\"\xd0\x02\n" +
+	"\x18IssueEntitlementsRequest\x12\x10\n" +
+	"\x03ver\x18\x01 \x01(\tR\x03ver\x12\xd3\x01\n" +
+	"\x06issuer\x18\x02 \x01(\tB\xba\x01\xbaH\xb6\x01r\xb3\x01\x18\x84\x022\xad\x01^[A-Za-z0-9]([A-Za-z0-9-]*[A-Za-z0-9])?(\\.[A-Za-z0-9]([A-Za-z0-9-]*[A-Za-z0-9])?)*(:(6553[0-5]|655[0-2][0-9]|65[0-4][0-9]{2}|6[0-4][0-9]{3}|[1-5][0-9]{4}|[1-9][0-9]{0,3}))?$R\x06issuer\x12)\n" +
+	"\x03ext\x18\x0f \x01(\v2\x17.google.protobuf.StructR\x03ext\x12!\n" +
+	"\fext_critical\x18Z \x03(\tR\vextCritical\"\x9a\x03\n" +
+	"\x19IssueEntitlementsResponse\x12\x10\n" +
+	"\x03ver\x18\x01 \x01(\tR\x03ver\x12;\n" +
+	"\x06status\x18\x02 \x01(\x0e2\x17.fora.v1.IssuanceStatusB\n" +
+	"\xbaH\a\x82\x01\x04\x10\x01 \x00R\x06status\x12\"\n" +
+	"\fentitlements\x18\x03 \x03(\tR\fentitlements\x12;\n" +
+	"\vrenew_after\x18\x04 \x01(\v2\x1a.google.protobuf.TimestampR\n" +
+	"renewAfter\x126\n" +
+	"\fscope_labels\x18\x05 \x03(\v2\x13.fora.v1.ScopeLabelR\vscopeLabels\x128\n" +
+	"\n" +
+	"enrollment\x18\x06 \x01(\v2\x13.fora.v1.EnrollmentH\x00R\n" +
+	"enrollment\x88\x01\x01\x12)\n" +
+	"\x03ext\x18\x0f \x01(\v2\x17.google.protobuf.StructR\x03ext\x12!\n" +
+	"\fext_critical\x18Z \x03(\tR\vextCriticalB\r\n" +
+	"\v_enrollment\"8\n" +
+	"\n" +
+	"ScopeLabel\x12\x14\n" +
+	"\x05scope\x18\x01 \x01(\tR\x05scope\x12\x14\n" +
+	"\x05label\x18\x02 \x01(\tR\x05label\"H\n" +
+	"\n" +
+	"Enrollment\x12\x1d\n" +
+	"\n" +
+	"enroll_uri\x18\x01 \x01(\tR\tenrollUri\x12\x1b\n" +
+	"\tuser_code\x18\x02 \x01(\tR\buserCode\"\xd4\x02\n" +
+	"\x1cGetSubscriptionStatusRequest\x12\x10\n" +
+	"\x03ver\x18\x01 \x01(\tR\x03ver\x12\xd3\x01\n" +
+	"\x06issuer\x18\x02 \x01(\tB\xba\x01\xbaH\xb6\x01r\xb3\x01\x18\x84\x022\xad\x01^[A-Za-z0-9]([A-Za-z0-9-]*[A-Za-z0-9])?(\\.[A-Za-z0-9]([A-Za-z0-9-]*[A-Za-z0-9])?)*(:(6553[0-5]|655[0-2][0-9]|65[0-4][0-9]{2}|6[0-4][0-9]{3}|[1-5][0-9]{4}|[1-9][0-9]{0,3}))?$R\x06issuer\x12)\n" +
+	"\x03ext\x18\x0f \x01(\v2\x17.google.protobuf.StructR\x03ext\x12!\n" +
+	"\fext_critical\x18Z \x03(\tR\vextCritical\"\xbc\x01\n" +
+	"\x1dGetSubscriptionStatusResponse\x12\x10\n" +
+	"\x03ver\x18\x01 \x01(\tR\x03ver\x12;\n" +
+	"\rsubscriptions\x18\x02 \x03(\v2\x15.fora.v1.SubscriptionR\rsubscriptions\x12)\n" +
+	"\x03ext\x18\x0f \x01(\v2\x17.google.protobuf.StructR\x03ext\x12!\n" +
+	"\fext_critical\x18Z \x03(\tR\vextCritical\"\xb6\x03\n" +
+	"\fSubscription\x12\x1c\n" +
+	"\treference\x18\x01 \x01(\tR\treference\x12\x16\n" +
+	"\x06scopes\x18\x02 \x03(\tR\x06scopes\x126\n" +
+	"\fscope_labels\x18\x03 \x03(\v2\x13.fora.v1.ScopeLabelR\vscopeLabels\x122\n" +
+	"\x06period\x18\x04 \x01(\v2\x1a.fora.v1.EntitlementPeriodR\x06period\x12?\n" +
+	"\x06status\x18\x05 \x01(\x0e2\x1b.fora.v1.SubscriptionStatusB\n" +
+	"\xbaH\a\x82\x01\x04\x10\x01 \x00R\x06status\x12<\n" +
+	"\trenews_at\x18\x06 \x01(\v2\x1a.google.protobuf.TimestampH\x00R\brenewsAt\x88\x01\x01\x128\n" +
+	"\aends_at\x18\a \x01(\v2\x1a.google.protobuf.TimestampH\x01R\x06endsAt\x88\x01\x01\x12\"\n" +
+	"\n" +
+	"manage_uri\x18\b \x01(\tH\x02R\tmanageUri\x88\x01\x01B\f\n" +
+	"\n" +
+	"_renews_atB\n" +
+	"\n" +
+	"\b_ends_atB\r\n" +
+	"\v_manage_uri\"s\n" +
+	"\x11EntitlementPeriod\x120\n" +
+	"\x05start\x18\x01 \x01(\v2\x1a.google.protobuf.TimestampR\x05start\x12,\n" +
+	"\x03end\x18\x02 \x01(\v2\x1a.google.protobuf.TimestampR\x03end\"\xd9\x06\n" +
 	"\vErrorDetail\x12\x18\n" +
 	"\amessage\x18\x01 \x01(\tR\amessage\x12\x16\n" +
 	"\x06domain\x18\x02 \x01(\tR\x06domain\x12>\n" +
@@ -11846,7 +12725,7 @@ const file_fora_v1_fora_proto_rawDesc = "" +
 	"\x1fRESOURCE_MUTABILITY_UNSPECIFIED\x10\x00\x12\x1e\n" +
 	"\x1aRESOURCE_MUTABILITY_STATIC\x10\x01\x12\x1f\n" +
 	"\x1bRESOURCE_MUTABILITY_DYNAMIC\x10\x02\x12\x1c\n" +
-	"\x18RESOURCE_MUTABILITY_LIVE\x10\x03*\xc0\x06\n" +
+	"\x18RESOURCE_MUTABILITY_LIVE\x10\x03*\x9a\a\n" +
 	"\fDenialReason\x12\x1d\n" +
 	"\x19DENIAL_REASON_UNSPECIFIED\x10\x00\x12\"\n" +
 	"\x1eDENIAL_REASON_ACCOUNT_INACTIVE\x10\x01\x12&\n" +
@@ -11864,12 +12743,14 @@ const file_fora_v1_fora_proto_rawDesc = "" +
 	"!DENIAL_REASON_ENTITLEMENT_MISSING\x10\f\x12'\n" +
 	"#DENIAL_REASON_ENTITLEMENT_MALFORMED\x10\r\x12%\n" +
 	"!DENIAL_REASON_ENTITLEMENT_EXPIRED\x10\x0e\x12)\n" +
-	"%DENIAL_REASON_ENTITLEMENT_WRONG_BUYER\x10\x0f\x12%\n" +
-	"!DENIAL_REASON_SUBSCRIPTION_LAPSED\x10\x10\x12)\n" +
-	"%DENIAL_REASON_ENTITLEMENT_NOT_GRANTED\x10\x11\x12(\n" +
+	"%DENIAL_REASON_ENTITLEMENT_WRONG_BUYER\x10\x0f\x12)\n" +
+	"!DENIAL_REASON_SUBSCRIPTION_LAPSED\x10\x10\x1a\x02\b\x01\x12-\n" +
+	"%DENIAL_REASON_ENTITLEMENT_NOT_GRANTED\x10\x11\x1a\x02\b\x01\x12(\n" +
 	"$DENIAL_REASON_ACCOUNT_NOT_REGISTERED\x10\x12\x12$\n" +
 	" DENIAL_REASON_RELAY_NOT_ACCEPTED\x10\x13\x12,\n" +
-	"(DENIAL_REASON_UNKNOWN_CRITICAL_EXTENSION\x10\x14*\x8c\x02\n" +
+	"(DENIAL_REASON_UNKNOWN_CRITICAL_EXTENSION\x10\x14\x12%\n" +
+	"!DENIAL_REASON_ENTITLEMENT_INVALID\x10\x15\x12)\n" +
+	"%DENIAL_REASON_ENTITLEMENT_UNAVAILABLE\x10\x16*\x8c\x02\n" +
 	"\x0fIngestionSource\x12 \n" +
 	"\x1cINGESTION_SOURCE_UNSPECIFIED\x10\x00\x12!\n" +
 	"\x1dINGESTION_SOURCE_FORA_SITEMAP\x10\x01\x12\x18\n" +
@@ -11924,7 +12805,19 @@ const file_fora_v1_fora_proto_rawDesc = "" +
 	"\x16RESOLUTION_TYPE_CREDIT\x10\x01\x12\x1e\n" +
 	"\x1aRESOLUTION_TYPE_REDELIVERY\x10\x02\x12\x1c\n" +
 	"\x18RESOLUTION_TYPE_REJECTED\x10\x03\x12!\n" +
-	"\x1dRESOLUTION_TYPE_INVESTIGATION\x10\x04*\xe5\x04\n" +
+	"\x1dRESOLUTION_TYPE_INVESTIGATION\x10\x04*\x93\x01\n" +
+	"\x0eIssuanceStatus\x12\x1f\n" +
+	"\x1bISSUANCE_STATUS_UNSPECIFIED\x10\x00\x12\x1a\n" +
+	"\x16ISSUANCE_STATUS_ISSUED\x10\x01\x12'\n" +
+	"#ISSUANCE_STATUS_ENROLLMENT_REQUIRED\x10\x02\x12\x1b\n" +
+	"\x17ISSUANCE_STATUS_PENDING\x10\x03*\xdb\x01\n" +
+	"\x12SubscriptionStatus\x12#\n" +
+	"\x1fSUBSCRIPTION_STATUS_UNSPECIFIED\x10\x00\x12\x1e\n" +
+	"\x1aSUBSCRIPTION_STATUS_ACTIVE\x10\x01\x12\x1f\n" +
+	"\x1bSUBSCRIPTION_STATUS_PENDING\x10\x02\x12 \n" +
+	"\x1cSUBSCRIPTION_STATUS_PAST_DUE\x10\x03\x12\x1e\n" +
+	"\x1aSUBSCRIPTION_STATUS_ENDING\x10\x04\x12\x1d\n" +
+	"\x19SUBSCRIPTION_STATUS_ENDED\x10\x05*\xe5\x04\n" +
 	"\x16CatalogRejectionReason\x12(\n" +
 	"$CATALOG_REJECTION_REASON_UNSPECIFIED\x10\x00\x124\n" +
 	"0CATALOG_REJECTION_REASON_NOT_CATALOG_CONTRIBUTOR\x10\x01\x12,\n" +
@@ -12009,7 +12902,10 @@ const file_fora_v1_fora_proto_rawDesc = "" +
 	"\x0eRefreshCatalog\x12\x1e.fora.v1.RefreshCatalogRequest\x1a\x1f.fora.v1.RefreshCatalogResponse2\xa8\x01\n" +
 	"\rBrokerService\x12@\n" +
 	"\aResolve\x12\x19.fora.v1.DiscoveryRequest\x1a\x1a.fora.v1.DiscoveryResponse\x12U\n" +
-	"\x12ExecuteTransaction\x12\x1b.fora.v1.TransactionRequest\x1a\".fora.v1.BrokerTransactionResponseB\x9c\x01\xba\xb5\x18\x031.0µ\x18\x031.0\n" +
+	"\x12ExecuteTransaction\x12\x1b.fora.v1.TransactionRequest\x1a\".fora.v1.BrokerTransactionResponse2\xd8\x01\n" +
+	"\x12EntitlementService\x12Z\n" +
+	"\x11IssueEntitlements\x12!.fora.v1.IssueEntitlementsRequest\x1a\".fora.v1.IssueEntitlementsResponse\x12f\n" +
+	"\x15GetSubscriptionStatus\x12%.fora.v1.GetSubscriptionStatusRequest\x1a&.fora.v1.GetSubscriptionStatusResponseB\x9c\x01\xba\xb5\x18\x031.1µ\x18\x031.1\n" +
 	"\vcom.fora.v1B\tForaProtoP\x01Z7github.com/FORA-Protocol/protocol/gen/go/fora/v1;forav1\xa2\x02\x03FXX\xaa\x02\aFora.V1\xca\x02\aFora\\V1\xe2\x02\x13Fora\\V1\\GPBMetadata\xea\x02\bFora::V1b\x06proto3"
 
 var (
@@ -12024,8 +12920,8 @@ func file_fora_v1_fora_proto_rawDescGZIP() []byte {
 	return file_fora_v1_fora_proto_rawDescData
 }
 
-var file_fora_v1_fora_proto_enumTypes = make([]protoimpl.EnumInfo, 29)
-var file_fora_v1_fora_proto_msgTypes = make([]protoimpl.MessageInfo, 76)
+var file_fora_v1_fora_proto_enumTypes = make([]protoimpl.EnumInfo, 31)
+var file_fora_v1_fora_proto_msgTypes = make([]protoimpl.MessageInfo, 85)
 var file_fora_v1_fora_proto_goTypes = []any{
 	(DiscoveryMethod)(0),                   // 0: fora.v1.DiscoveryMethod
 	(OfferAbsenceReason)(0),                // 1: fora.v1.OfferAbsenceReason
@@ -12049,285 +12945,320 @@ var file_fora_v1_fora_proto_goTypes = []any{
 	(DisputeReason)(0),                     // 19: fora.v1.DisputeReason
 	(DisputeStatus)(0),                     // 20: fora.v1.DisputeStatus
 	(ResolutionType)(0),                    // 21: fora.v1.ResolutionType
-	(CatalogRejectionReason)(0),            // 22: fora.v1.CatalogRejectionReason
-	(RegistrationFailureReason)(0),         // 23: fora.v1.RegistrationFailureReason
-	(DisputeFailureReason)(0),              // 24: fora.v1.DisputeFailureReason
-	(DomainVerificationFailureReason)(0),   // 25: fora.v1.DomainVerificationFailureReason
-	(RetrievalAuthFailureReason)(0),        // 26: fora.v1.RetrievalAuthFailureReason
-	(UsageReportRejectionReason)(0),        // 27: fora.v1.UsageReportRejectionReason
-	(RequestAuthFailureReason)(0),          // 28: fora.v1.RequestAuthFailureReason
-	(*AcceptableRestriction)(nil),          // 29: fora.v1.AcceptableRestriction
-	(*ResourceQuery)(nil),                  // 30: fora.v1.ResourceQuery
-	(*ResourceResponse)(nil),               // 31: fora.v1.ResourceResponse
-	(*OfferGroup)(nil),                     // 32: fora.v1.OfferGroup
-	(*RateLimitInfo)(nil),                  // 33: fora.v1.RateLimitInfo
-	(*SubscriptionQuotaInfo)(nil),          // 34: fora.v1.SubscriptionQuotaInfo
-	(*Offer)(nil),                          // 35: fora.v1.Offer
-	(*ResourceIdentity)(nil),               // 36: fora.v1.ResourceIdentity
-	(*ResourceAttestation)(nil),            // 37: fora.v1.ResourceAttestation
-	(*License)(nil),                        // 38: fora.v1.License
-	(*Restriction)(nil),                    // 39: fora.v1.Restriction
-	(*Quota)(nil),                          // 40: fora.v1.Quota
-	(*Obligation)(nil),                     // 41: fora.v1.Obligation
-	(*LicenseTerm)(nil),                    // 42: fora.v1.LicenseTerm
-	(*Preview)(nil),                        // 43: fora.v1.Preview
-	(*Pricing)(nil),                        // 44: fora.v1.Pricing
-	(*Requester)(nil),                      // 45: fora.v1.Requester
-	(*Delegation)(nil),                     // 46: fora.v1.Delegation
-	(*AgentAcceptance)(nil),                // 47: fora.v1.AgentAcceptance
-	(*AgentRequestAcceptance)(nil),         // 48: fora.v1.AgentRequestAcceptance
-	(*AgentRequestAcceptanceItem)(nil),     // 49: fora.v1.AgentRequestAcceptanceItem
-	(*AgentRequestAcceptancePayload)(nil),  // 50: fora.v1.AgentRequestAcceptancePayload
-	(*AgentAcceptancePayload)(nil),         // 51: fora.v1.AgentAcceptancePayload
-	(*TransactionRequest)(nil),             // 52: fora.v1.TransactionRequest
-	(*TransactionItem)(nil),                // 53: fora.v1.TransactionItem
-	(*TransactionResponse)(nil),            // 54: fora.v1.TransactionResponse
-	(*TransactionResultItem)(nil),          // 55: fora.v1.TransactionResultItem
-	(*UpstreamRefusal)(nil),                // 56: fora.v1.UpstreamRefusal
-	(*Cost)(nil),                           // 57: fora.v1.Cost
-	(*PushResourcesRequest)(nil),           // 58: fora.v1.PushResourcesRequest
-	(*ResourceEntry)(nil),                  // 59: fora.v1.ResourceEntry
-	(*PushResourcesResponse)(nil),          // 60: fora.v1.PushResourcesResponse
-	(*RemoveResourcesRequest)(nil),         // 61: fora.v1.RemoveResourcesRequest
-	(*ResourceRef)(nil),                    // 62: fora.v1.ResourceRef
-	(*RemoveResourcesResponse)(nil),        // 63: fora.v1.RemoveResourcesResponse
-	(*RefreshCatalogRequest)(nil),          // 64: fora.v1.RefreshCatalogRequest
-	(*RefreshCatalogResponse)(nil),         // 65: fora.v1.RefreshCatalogResponse
-	(*ReportingObligation)(nil),            // 66: fora.v1.ReportingObligation
-	(*UsageReport)(nil),                    // 67: fora.v1.UsageReport
-	(*AttributionDetail)(nil),              // 68: fora.v1.AttributionDetail
-	(*Usage)(nil),                          // 69: fora.v1.Usage
-	(*UsageAsset)(nil),                     // 70: fora.v1.UsageAsset
-	(*UsageReportResponse)(nil),            // 71: fora.v1.UsageReportResponse
-	(*DiscoveryRequest)(nil),               // 72: fora.v1.DiscoveryRequest
-	(*RequestConstraints)(nil),             // 73: fora.v1.RequestConstraints
-	(*JsonWebKey)(nil),                     // 74: fora.v1.JsonWebKey
-	(*AccountRegistration)(nil),            // 75: fora.v1.AccountRegistration
-	(*WellKnownManifest)(nil),              // 76: fora.v1.WellKnownManifest
-	(*WBAFile)(nil),                        // 77: fora.v1.WBAFile
-	(*KeyRevocationList)(nil),              // 78: fora.v1.KeyRevocationList
-	(*CatalogContributor)(nil),             // 79: fora.v1.CatalogContributor
-	(*AuthorizedExchange)(nil),             // 80: fora.v1.AuthorizedExchange
-	(*DiscoveryResponse)(nil),              // 81: fora.v1.DiscoveryResponse
-	(*BrokerTransactionResponse)(nil),      // 82: fora.v1.BrokerTransactionResponse
-	(*ExchangeOutcome)(nil),                // 83: fora.v1.ExchangeOutcome
-	(*DisputeRequest)(nil),                 // 84: fora.v1.DisputeRequest
-	(*DisputeResponse)(nil),                // 85: fora.v1.DisputeResponse
-	(*DomainVerificationRequest)(nil),      // 86: fora.v1.DomainVerificationRequest
-	(*DomainVerificationChallenge)(nil),    // 87: fora.v1.DomainVerificationChallenge
-	(*DomainVerificationConfirmation)(nil), // 88: fora.v1.DomainVerificationConfirmation
-	(*DomainVerificationResult)(nil),       // 89: fora.v1.DomainVerificationResult
-	(*RegisterRequest)(nil),                // 90: fora.v1.RegisterRequest
-	(*RegisterResponse)(nil),               // 91: fora.v1.RegisterResponse
-	(*GetAccountStatusRequest)(nil),        // 92: fora.v1.GetAccountStatusRequest
-	(*GetAccountStatusResponse)(nil),       // 93: fora.v1.GetAccountStatusResponse
-	(*ErrorDetail)(nil),                    // 94: fora.v1.ErrorDetail
-	(*TransactionDenial)(nil),              // 95: fora.v1.TransactionDenial
-	(*CatalogRejection)(nil),               // 96: fora.v1.CatalogRejection
-	(*RegistrationFailure)(nil),            // 97: fora.v1.RegistrationFailure
-	(*RegistrationFieldError)(nil),         // 98: fora.v1.RegistrationFieldError
-	(*DisputeFailure)(nil),                 // 99: fora.v1.DisputeFailure
-	(*DomainVerificationFailure)(nil),      // 100: fora.v1.DomainVerificationFailure
-	(*RetrievalAuthFailure)(nil),           // 101: fora.v1.RetrievalAuthFailure
-	(*UsageReportRejection)(nil),           // 102: fora.v1.UsageReportRejection
-	(*RequestAuthFailure)(nil),             // 103: fora.v1.RequestAuthFailure
-	nil,                                    // 104: fora.v1.ErrorDetail.MetadataEntry
-	(*durationpb.Duration)(nil),            // 105: google.protobuf.Duration
-	(*structpb.Struct)(nil),                // 106: google.protobuf.Struct
-	(*timestamppb.Timestamp)(nil),          // 107: google.protobuf.Timestamp
+	(IssuanceStatus)(0),                    // 22: fora.v1.IssuanceStatus
+	(SubscriptionStatus)(0),                // 23: fora.v1.SubscriptionStatus
+	(CatalogRejectionReason)(0),            // 24: fora.v1.CatalogRejectionReason
+	(RegistrationFailureReason)(0),         // 25: fora.v1.RegistrationFailureReason
+	(DisputeFailureReason)(0),              // 26: fora.v1.DisputeFailureReason
+	(DomainVerificationFailureReason)(0),   // 27: fora.v1.DomainVerificationFailureReason
+	(RetrievalAuthFailureReason)(0),        // 28: fora.v1.RetrievalAuthFailureReason
+	(UsageReportRejectionReason)(0),        // 29: fora.v1.UsageReportRejectionReason
+	(RequestAuthFailureReason)(0),          // 30: fora.v1.RequestAuthFailureReason
+	(*AcceptableRestriction)(nil),          // 31: fora.v1.AcceptableRestriction
+	(*ResourceQuery)(nil),                  // 32: fora.v1.ResourceQuery
+	(*ResourceResponse)(nil),               // 33: fora.v1.ResourceResponse
+	(*OfferGroup)(nil),                     // 34: fora.v1.OfferGroup
+	(*RateLimitInfo)(nil),                  // 35: fora.v1.RateLimitInfo
+	(*SubscriptionQuotaInfo)(nil),          // 36: fora.v1.SubscriptionQuotaInfo
+	(*Offer)(nil),                          // 37: fora.v1.Offer
+	(*ResourceIdentity)(nil),               // 38: fora.v1.ResourceIdentity
+	(*ResourceAttestation)(nil),            // 39: fora.v1.ResourceAttestation
+	(*License)(nil),                        // 40: fora.v1.License
+	(*Restriction)(nil),                    // 41: fora.v1.Restriction
+	(*Quota)(nil),                          // 42: fora.v1.Quota
+	(*Obligation)(nil),                     // 43: fora.v1.Obligation
+	(*LicenseTerm)(nil),                    // 44: fora.v1.LicenseTerm
+	(*Preview)(nil),                        // 45: fora.v1.Preview
+	(*Pricing)(nil),                        // 46: fora.v1.Pricing
+	(*Requester)(nil),                      // 47: fora.v1.Requester
+	(*Delegation)(nil),                     // 48: fora.v1.Delegation
+	(*AgentAcceptance)(nil),                // 49: fora.v1.AgentAcceptance
+	(*AgentRequestAcceptance)(nil),         // 50: fora.v1.AgentRequestAcceptance
+	(*AgentRequestAcceptanceItem)(nil),     // 51: fora.v1.AgentRequestAcceptanceItem
+	(*AgentRequestAcceptancePayload)(nil),  // 52: fora.v1.AgentRequestAcceptancePayload
+	(*AgentAcceptancePayload)(nil),         // 53: fora.v1.AgentAcceptancePayload
+	(*TransactionRequest)(nil),             // 54: fora.v1.TransactionRequest
+	(*TransactionItem)(nil),                // 55: fora.v1.TransactionItem
+	(*TransactionResponse)(nil),            // 56: fora.v1.TransactionResponse
+	(*TransactionResultItem)(nil),          // 57: fora.v1.TransactionResultItem
+	(*UpstreamRefusal)(nil),                // 58: fora.v1.UpstreamRefusal
+	(*Cost)(nil),                           // 59: fora.v1.Cost
+	(*PushResourcesRequest)(nil),           // 60: fora.v1.PushResourcesRequest
+	(*ResourceEntry)(nil),                  // 61: fora.v1.ResourceEntry
+	(*PushResourcesResponse)(nil),          // 62: fora.v1.PushResourcesResponse
+	(*RemoveResourcesRequest)(nil),         // 63: fora.v1.RemoveResourcesRequest
+	(*ResourceRef)(nil),                    // 64: fora.v1.ResourceRef
+	(*RemoveResourcesResponse)(nil),        // 65: fora.v1.RemoveResourcesResponse
+	(*RefreshCatalogRequest)(nil),          // 66: fora.v1.RefreshCatalogRequest
+	(*RefreshCatalogResponse)(nil),         // 67: fora.v1.RefreshCatalogResponse
+	(*ReportingObligation)(nil),            // 68: fora.v1.ReportingObligation
+	(*UsageReport)(nil),                    // 69: fora.v1.UsageReport
+	(*AttributionDetail)(nil),              // 70: fora.v1.AttributionDetail
+	(*Usage)(nil),                          // 71: fora.v1.Usage
+	(*UsageAsset)(nil),                     // 72: fora.v1.UsageAsset
+	(*UsageReportResponse)(nil),            // 73: fora.v1.UsageReportResponse
+	(*DiscoveryRequest)(nil),               // 74: fora.v1.DiscoveryRequest
+	(*RequestConstraints)(nil),             // 75: fora.v1.RequestConstraints
+	(*JsonWebKey)(nil),                     // 76: fora.v1.JsonWebKey
+	(*AccountRegistration)(nil),            // 77: fora.v1.AccountRegistration
+	(*WellKnownManifest)(nil),              // 78: fora.v1.WellKnownManifest
+	(*WBAFile)(nil),                        // 79: fora.v1.WBAFile
+	(*KeyRevocationList)(nil),              // 80: fora.v1.KeyRevocationList
+	(*EntitlementKeyDirectory)(nil),        // 81: fora.v1.EntitlementKeyDirectory
+	(*CatalogContributor)(nil),             // 82: fora.v1.CatalogContributor
+	(*AuthorizedExchange)(nil),             // 83: fora.v1.AuthorizedExchange
+	(*DiscoveryResponse)(nil),              // 84: fora.v1.DiscoveryResponse
+	(*BrokerTransactionResponse)(nil),      // 85: fora.v1.BrokerTransactionResponse
+	(*ExchangeOutcome)(nil),                // 86: fora.v1.ExchangeOutcome
+	(*DisputeRequest)(nil),                 // 87: fora.v1.DisputeRequest
+	(*DisputeResponse)(nil),                // 88: fora.v1.DisputeResponse
+	(*DomainVerificationRequest)(nil),      // 89: fora.v1.DomainVerificationRequest
+	(*DomainVerificationChallenge)(nil),    // 90: fora.v1.DomainVerificationChallenge
+	(*DomainVerificationConfirmation)(nil), // 91: fora.v1.DomainVerificationConfirmation
+	(*DomainVerificationResult)(nil),       // 92: fora.v1.DomainVerificationResult
+	(*RegisterRequest)(nil),                // 93: fora.v1.RegisterRequest
+	(*RegisterResponse)(nil),               // 94: fora.v1.RegisterResponse
+	(*GetAccountStatusRequest)(nil),        // 95: fora.v1.GetAccountStatusRequest
+	(*GetAccountStatusResponse)(nil),       // 96: fora.v1.GetAccountStatusResponse
+	(*IssueEntitlementsRequest)(nil),       // 97: fora.v1.IssueEntitlementsRequest
+	(*IssueEntitlementsResponse)(nil),      // 98: fora.v1.IssueEntitlementsResponse
+	(*ScopeLabel)(nil),                     // 99: fora.v1.ScopeLabel
+	(*Enrollment)(nil),                     // 100: fora.v1.Enrollment
+	(*GetSubscriptionStatusRequest)(nil),   // 101: fora.v1.GetSubscriptionStatusRequest
+	(*GetSubscriptionStatusResponse)(nil),  // 102: fora.v1.GetSubscriptionStatusResponse
+	(*Subscription)(nil),                   // 103: fora.v1.Subscription
+	(*EntitlementPeriod)(nil),              // 104: fora.v1.EntitlementPeriod
+	(*ErrorDetail)(nil),                    // 105: fora.v1.ErrorDetail
+	(*TransactionDenial)(nil),              // 106: fora.v1.TransactionDenial
+	(*CatalogRejection)(nil),               // 107: fora.v1.CatalogRejection
+	(*RegistrationFailure)(nil),            // 108: fora.v1.RegistrationFailure
+	(*RegistrationFieldError)(nil),         // 109: fora.v1.RegistrationFieldError
+	(*DisputeFailure)(nil),                 // 110: fora.v1.DisputeFailure
+	(*DomainVerificationFailure)(nil),      // 111: fora.v1.DomainVerificationFailure
+	(*RetrievalAuthFailure)(nil),           // 112: fora.v1.RetrievalAuthFailure
+	(*UsageReportRejection)(nil),           // 113: fora.v1.UsageReportRejection
+	(*RequestAuthFailure)(nil),             // 114: fora.v1.RequestAuthFailure
+	nil,                                    // 115: fora.v1.ErrorDetail.MetadataEntry
+	(*durationpb.Duration)(nil),            // 116: google.protobuf.Duration
+	(*structpb.Struct)(nil),                // 117: google.protobuf.Struct
+	(*timestamppb.Timestamp)(nil),          // 118: google.protobuf.Timestamp
 }
 var file_fora_v1_fora_proto_depIdxs = []int32{
 	3,   // 0: fora.v1.AcceptableRestriction.axis:type_name -> fora.v1.RestrictionKind
-	45,  // 1: fora.v1.ResourceQuery.requester:type_name -> fora.v1.Requester
-	29,  // 2: fora.v1.ResourceQuery.acceptable_restrictions:type_name -> fora.v1.AcceptableRestriction
-	105, // 3: fora.v1.ResourceQuery.deadline:type_name -> google.protobuf.Duration
-	106, // 4: fora.v1.ResourceQuery.ext:type_name -> google.protobuf.Struct
-	35,  // 5: fora.v1.ResourceResponse.offers:type_name -> fora.v1.Offer
-	32,  // 6: fora.v1.ResourceResponse.offer_groups:type_name -> fora.v1.OfferGroup
-	33,  // 7: fora.v1.ResourceResponse.rate_limit:type_name -> fora.v1.RateLimitInfo
-	106, // 8: fora.v1.ResourceResponse.ext:type_name -> google.protobuf.Struct
-	35,  // 9: fora.v1.OfferGroup.offers:type_name -> fora.v1.Offer
+	47,  // 1: fora.v1.ResourceQuery.requester:type_name -> fora.v1.Requester
+	31,  // 2: fora.v1.ResourceQuery.acceptable_restrictions:type_name -> fora.v1.AcceptableRestriction
+	116, // 3: fora.v1.ResourceQuery.deadline:type_name -> google.protobuf.Duration
+	117, // 4: fora.v1.ResourceQuery.ext:type_name -> google.protobuf.Struct
+	37,  // 5: fora.v1.ResourceResponse.offers:type_name -> fora.v1.Offer
+	34,  // 6: fora.v1.ResourceResponse.offer_groups:type_name -> fora.v1.OfferGroup
+	35,  // 7: fora.v1.ResourceResponse.rate_limit:type_name -> fora.v1.RateLimitInfo
+	117, // 8: fora.v1.ResourceResponse.ext:type_name -> google.protobuf.Struct
+	37,  // 9: fora.v1.OfferGroup.offers:type_name -> fora.v1.Offer
 	0,   // 10: fora.v1.OfferGroup.discovery_method:type_name -> fora.v1.DiscoveryMethod
 	1,   // 11: fora.v1.OfferGroup.absence_reason:type_name -> fora.v1.OfferAbsenceReason
 	3,   // 12: fora.v1.OfferGroup.restriction_filters:type_name -> fora.v1.RestrictionKind
-	107, // 13: fora.v1.RateLimitInfo.reset_at:type_name -> google.protobuf.Timestamp
-	105, // 14: fora.v1.RateLimitInfo.window:type_name -> google.protobuf.Duration
-	107, // 15: fora.v1.SubscriptionQuotaInfo.resets_at:type_name -> google.protobuf.Timestamp
-	44,  // 16: fora.v1.Offer.pricing:type_name -> fora.v1.Pricing
+	118, // 13: fora.v1.RateLimitInfo.reset_at:type_name -> google.protobuf.Timestamp
+	116, // 14: fora.v1.RateLimitInfo.window:type_name -> google.protobuf.Duration
+	118, // 15: fora.v1.SubscriptionQuotaInfo.resets_at:type_name -> google.protobuf.Timestamp
+	46,  // 16: fora.v1.Offer.pricing:type_name -> fora.v1.Pricing
 	9,   // 17: fora.v1.Offer.delivery_method:type_name -> fora.v1.DeliveryMethod
-	66,  // 18: fora.v1.Offer.reporting:type_name -> fora.v1.ReportingObligation
-	107, // 19: fora.v1.Offer.expires_at:type_name -> google.protobuf.Timestamp
-	36,  // 20: fora.v1.Offer.identity:type_name -> fora.v1.ResourceIdentity
-	37,  // 21: fora.v1.Offer.attestations:type_name -> fora.v1.ResourceAttestation
-	107, // 22: fora.v1.Offer.data_as_of:type_name -> google.protobuf.Timestamp
-	34,  // 23: fora.v1.Offer.subscription_quota:type_name -> fora.v1.SubscriptionQuotaInfo
-	43,  // 24: fora.v1.Offer.previews:type_name -> fora.v1.Preview
-	42,  // 25: fora.v1.Offer.terms:type_name -> fora.v1.LicenseTerm
-	106, // 26: fora.v1.Offer.ext:type_name -> google.protobuf.Struct
-	12,  // 27: fora.v1.ResourceIdentity.resource_mutability:type_name -> fora.v1.ResourceMutability
-	11,  // 28: fora.v1.ResourceIdentity.c2pa_status:type_name -> fora.v1.C2PAStatus
-	106, // 29: fora.v1.ResourceIdentity.ext:type_name -> google.protobuf.Struct
-	107, // 30: fora.v1.ResourceAttestation.attested_at:type_name -> google.protobuf.Timestamp
-	106, // 31: fora.v1.ResourceAttestation.claims:type_name -> google.protobuf.Struct
-	3,   // 32: fora.v1.Restriction.kind:type_name -> fora.v1.RestrictionKind
-	4,   // 33: fora.v1.Quota.window:type_name -> fora.v1.QuotaWindow
-	5,   // 34: fora.v1.Obligation.kind:type_name -> fora.v1.ObligationKind
-	6,   // 35: fora.v1.Obligation.trigger:type_name -> fora.v1.ObligationTrigger
-	38,  // 36: fora.v1.Obligation.scope_license:type_name -> fora.v1.License
-	66,  // 37: fora.v1.Obligation.reporting:type_name -> fora.v1.ReportingObligation
-	38,  // 38: fora.v1.LicenseTerm.license:type_name -> fora.v1.License
-	2,   // 39: fora.v1.LicenseTerm.semantics:type_name -> fora.v1.TermSemantics
-	39,  // 40: fora.v1.LicenseTerm.restrictions:type_name -> fora.v1.Restriction
-	40,  // 41: fora.v1.LicenseTerm.quotas:type_name -> fora.v1.Quota
-	41,  // 42: fora.v1.LicenseTerm.obligations:type_name -> fora.v1.Obligation
-	44,  // 43: fora.v1.LicenseTerm.pricing:type_name -> fora.v1.Pricing
-	7,   // 44: fora.v1.Pricing.model:type_name -> fora.v1.PricingModel
-	8,   // 45: fora.v1.Pricing.metering:type_name -> fora.v1.PricingMetering
-	10,  // 46: fora.v1.Requester.type:type_name -> fora.v1.RequesterType
-	46,  // 47: fora.v1.Requester.delegation:type_name -> fora.v1.Delegation
-	106, // 48: fora.v1.Requester.ext:type_name -> google.protobuf.Struct
-	107, // 49: fora.v1.Delegation.expires_at:type_name -> google.protobuf.Timestamp
-	105, // 50: fora.v1.Delegation.quota_period:type_name -> google.protobuf.Duration
-	106, // 51: fora.v1.Delegation.ext:type_name -> google.protobuf.Struct
-	50,  // 52: fora.v1.AgentRequestAcceptance.payload:type_name -> fora.v1.AgentRequestAcceptancePayload
-	49,  // 53: fora.v1.AgentRequestAcceptancePayload.items:type_name -> fora.v1.AgentRequestAcceptanceItem
-	45,  // 54: fora.v1.TransactionRequest.requester:type_name -> fora.v1.Requester
-	53,  // 55: fora.v1.TransactionRequest.items:type_name -> fora.v1.TransactionItem
-	48,  // 56: fora.v1.TransactionRequest.agent_request_acceptance:type_name -> fora.v1.AgentRequestAcceptance
-	106, // 57: fora.v1.TransactionRequest.ext:type_name -> google.protobuf.Struct
-	35,  // 58: fora.v1.TransactionItem.offer:type_name -> fora.v1.Offer
-	47,  // 59: fora.v1.TransactionItem.agent_acceptance:type_name -> fora.v1.AgentAcceptance
-	55,  // 60: fora.v1.TransactionResponse.items:type_name -> fora.v1.TransactionResultItem
-	57,  // 61: fora.v1.TransactionResponse.total_cost:type_name -> fora.v1.Cost
-	34,  // 62: fora.v1.TransactionResponse.subscription_quota:type_name -> fora.v1.SubscriptionQuotaInfo
-	106, // 63: fora.v1.TransactionResponse.ext:type_name -> google.protobuf.Struct
-	57,  // 64: fora.v1.TransactionResultItem.cost:type_name -> fora.v1.Cost
-	57,  // 65: fora.v1.TransactionResultItem.subscription_unit_value:type_name -> fora.v1.Cost
-	13,  // 66: fora.v1.TransactionResultItem.denial_reason:type_name -> fora.v1.DenialReason
-	3,   // 67: fora.v1.TransactionResultItem.restriction_mismatches:type_name -> fora.v1.RestrictionKind
-	107, // 68: fora.v1.TransactionResultItem.expires_at:type_name -> google.protobuf.Timestamp
-	9,   // 69: fora.v1.TransactionResultItem.delivery_method:type_name -> fora.v1.DeliveryMethod
-	66,  // 70: fora.v1.TransactionResultItem.reporting_obligation:type_name -> fora.v1.ReportingObligation
-	56,  // 71: fora.v1.TransactionResultItem.refusal:type_name -> fora.v1.UpstreamRefusal
-	94,  // 72: fora.v1.UpstreamRefusal.detail:type_name -> fora.v1.ErrorDetail
-	59,  // 73: fora.v1.PushResourcesRequest.entries:type_name -> fora.v1.ResourceEntry
-	106, // 74: fora.v1.PushResourcesRequest.ext:type_name -> google.protobuf.Struct
-	14,  // 75: fora.v1.ResourceEntry.source:type_name -> fora.v1.IngestionSource
-	107, // 76: fora.v1.ResourceEntry.provenance_timestamp:type_name -> google.protobuf.Timestamp
-	37,  // 77: fora.v1.ResourceEntry.attestations:type_name -> fora.v1.ResourceAttestation
-	42,  // 78: fora.v1.ResourceEntry.terms:type_name -> fora.v1.LicenseTerm
-	12,  // 79: fora.v1.ResourceEntry.resource_mutability:type_name -> fora.v1.ResourceMutability
-	106, // 80: fora.v1.ResourceEntry.ext:type_name -> google.protobuf.Struct
-	106, // 81: fora.v1.PushResourcesResponse.ext:type_name -> google.protobuf.Struct
-	62,  // 82: fora.v1.RemoveResourcesRequest.resources:type_name -> fora.v1.ResourceRef
-	105, // 83: fora.v1.ReportingObligation.window:type_name -> google.protobuf.Duration
-	106, // 84: fora.v1.ReportingObligation.ext:type_name -> google.protobuf.Struct
-	69,  // 85: fora.v1.UsageReport.usage:type_name -> fora.v1.Usage
-	107, // 86: fora.v1.UsageReport.timestamp:type_name -> google.protobuf.Timestamp
-	70,  // 87: fora.v1.UsageReport.assets:type_name -> fora.v1.UsageAsset
-	106, // 88: fora.v1.UsageReport.ext:type_name -> google.protobuf.Struct
-	15,  // 89: fora.v1.AttributionDetail.format:type_name -> fora.v1.CitationFormat
-	68,  // 90: fora.v1.Usage.attribution:type_name -> fora.v1.AttributionDetail
-	106, // 91: fora.v1.UsageReportResponse.ext:type_name -> google.protobuf.Struct
-	45,  // 92: fora.v1.DiscoveryRequest.requester:type_name -> fora.v1.Requester
-	29,  // 93: fora.v1.DiscoveryRequest.acceptable_restrictions:type_name -> fora.v1.AcceptableRestriction
-	73,  // 94: fora.v1.DiscoveryRequest.constraints:type_name -> fora.v1.RequestConstraints
-	106, // 95: fora.v1.DiscoveryRequest.search_filters:type_name -> google.protobuf.Struct
-	106, // 96: fora.v1.DiscoveryRequest.ext:type_name -> google.protobuf.Struct
-	57,  // 97: fora.v1.RequestConstraints.max_price:type_name -> fora.v1.Cost
-	9,   // 98: fora.v1.RequestConstraints.delivery_preference:type_name -> fora.v1.DeliveryMethod
-	57,  // 99: fora.v1.RequestConstraints.period_budget:type_name -> fora.v1.Cost
-	105, // 100: fora.v1.RequestConstraints.budget_period:type_name -> google.protobuf.Duration
-	105, // 101: fora.v1.RequestConstraints.max_data_age:type_name -> google.protobuf.Duration
-	106, // 102: fora.v1.AccountRegistration.data_schema:type_name -> google.protobuf.Struct
-	16,  // 103: fora.v1.WellKnownManifest.role:type_name -> fora.v1.Role
-	80,  // 104: fora.v1.WellKnownManifest.exchanges:type_name -> fora.v1.AuthorizedExchange
-	79,  // 105: fora.v1.WellKnownManifest.catalog_contributors:type_name -> fora.v1.CatalogContributor
-	7,   // 106: fora.v1.WellKnownManifest.pricing_models_supported:type_name -> fora.v1.PricingModel
-	9,   // 107: fora.v1.WellKnownManifest.delivery_methods_supported:type_name -> fora.v1.DeliveryMethod
-	18,  // 108: fora.v1.WellKnownManifest.supported_auth_methods:type_name -> fora.v1.AuthMethod
-	75,  // 109: fora.v1.WellKnownManifest.account_registration:type_name -> fora.v1.AccountRegistration
-	106, // 110: fora.v1.WellKnownManifest.ext:type_name -> google.protobuf.Struct
-	74,  // 111: fora.v1.WBAFile.keys:type_name -> fora.v1.JsonWebKey
-	107, // 112: fora.v1.KeyRevocationList.as_of:type_name -> google.protobuf.Timestamp
-	17,  // 113: fora.v1.AuthorizedExchange.relationship:type_name -> fora.v1.ProviderRelationship
-	106, // 114: fora.v1.AuthorizedExchange.ext:type_name -> google.protobuf.Struct
-	32,  // 115: fora.v1.DiscoveryResponse.offer_groups:type_name -> fora.v1.OfferGroup
-	1,   // 116: fora.v1.DiscoveryResponse.absence_reason:type_name -> fora.v1.OfferAbsenceReason
-	106, // 117: fora.v1.DiscoveryResponse.ext:type_name -> google.protobuf.Struct
-	55,  // 118: fora.v1.BrokerTransactionResponse.items:type_name -> fora.v1.TransactionResultItem
-	83,  // 119: fora.v1.BrokerTransactionResponse.exchanges:type_name -> fora.v1.ExchangeOutcome
-	57,  // 120: fora.v1.BrokerTransactionResponse.totals:type_name -> fora.v1.Cost
-	106, // 121: fora.v1.BrokerTransactionResponse.ext:type_name -> google.protobuf.Struct
-	34,  // 122: fora.v1.ExchangeOutcome.subscription_quota:type_name -> fora.v1.SubscriptionQuotaInfo
-	19,  // 123: fora.v1.DisputeRequest.reason:type_name -> fora.v1.DisputeReason
-	106, // 124: fora.v1.DisputeRequest.ext:type_name -> google.protobuf.Struct
-	105, // 125: fora.v1.DisputeResponse.estimated_resolution:type_name -> google.protobuf.Duration
-	20,  // 126: fora.v1.DisputeResponse.status:type_name -> fora.v1.DisputeStatus
-	21,  // 127: fora.v1.DisputeResponse.resolution:type_name -> fora.v1.ResolutionType
-	106, // 128: fora.v1.DisputeResponse.ext:type_name -> google.protobuf.Struct
-	106, // 129: fora.v1.DomainVerificationRequest.ext:type_name -> google.protobuf.Struct
-	107, // 130: fora.v1.DomainVerificationChallenge.expires_at:type_name -> google.protobuf.Timestamp
-	106, // 131: fora.v1.DomainVerificationChallenge.ext:type_name -> google.protobuf.Struct
-	106, // 132: fora.v1.DomainVerificationConfirmation.ext:type_name -> google.protobuf.Struct
-	107, // 133: fora.v1.DomainVerificationResult.valid_until:type_name -> google.protobuf.Timestamp
-	106, // 134: fora.v1.DomainVerificationResult.ext:type_name -> google.protobuf.Struct
-	106, // 135: fora.v1.RegisterRequest.registration_data:type_name -> google.protobuf.Struct
-	106, // 136: fora.v1.RegisterRequest.ext:type_name -> google.protobuf.Struct
-	106, // 137: fora.v1.RegisterResponse.ext:type_name -> google.protobuf.Struct
-	106, // 138: fora.v1.GetAccountStatusRequest.ext:type_name -> google.protobuf.Struct
-	57,  // 139: fora.v1.GetAccountStatusResponse.balances:type_name -> fora.v1.Cost
-	106, // 140: fora.v1.GetAccountStatusResponse.ext:type_name -> google.protobuf.Struct
-	104, // 141: fora.v1.ErrorDetail.metadata:type_name -> fora.v1.ErrorDetail.MetadataEntry
-	95,  // 142: fora.v1.ErrorDetail.transaction_denial:type_name -> fora.v1.TransactionDenial
-	96,  // 143: fora.v1.ErrorDetail.catalog_rejection:type_name -> fora.v1.CatalogRejection
-	97,  // 144: fora.v1.ErrorDetail.registration_failure:type_name -> fora.v1.RegistrationFailure
-	99,  // 145: fora.v1.ErrorDetail.dispute_failure:type_name -> fora.v1.DisputeFailure
-	100, // 146: fora.v1.ErrorDetail.domain_verification_failure:type_name -> fora.v1.DomainVerificationFailure
-	101, // 147: fora.v1.ErrorDetail.retrieval_auth_failure:type_name -> fora.v1.RetrievalAuthFailure
-	102, // 148: fora.v1.ErrorDetail.usage_report_rejection:type_name -> fora.v1.UsageReportRejection
-	103, // 149: fora.v1.ErrorDetail.request_auth_failure:type_name -> fora.v1.RequestAuthFailure
-	13,  // 150: fora.v1.TransactionDenial.reason:type_name -> fora.v1.DenialReason
-	3,   // 151: fora.v1.TransactionDenial.restriction_mismatches:type_name -> fora.v1.RestrictionKind
-	22,  // 152: fora.v1.CatalogRejection.reason:type_name -> fora.v1.CatalogRejectionReason
-	23,  // 153: fora.v1.RegistrationFailure.reason:type_name -> fora.v1.RegistrationFailureReason
-	98,  // 154: fora.v1.RegistrationFailure.field_errors:type_name -> fora.v1.RegistrationFieldError
-	24,  // 155: fora.v1.DisputeFailure.reason:type_name -> fora.v1.DisputeFailureReason
-	25,  // 156: fora.v1.DomainVerificationFailure.reason:type_name -> fora.v1.DomainVerificationFailureReason
-	26,  // 157: fora.v1.RetrievalAuthFailure.reason:type_name -> fora.v1.RetrievalAuthFailureReason
-	27,  // 158: fora.v1.UsageReportRejection.reason:type_name -> fora.v1.UsageReportRejectionReason
-	28,  // 159: fora.v1.RequestAuthFailure.reason:type_name -> fora.v1.RequestAuthFailureReason
-	30,  // 160: fora.v1.ExchangeService.DiscoverResources:input_type -> fora.v1.ResourceQuery
-	52,  // 161: fora.v1.ExchangeService.ExecuteTransaction:input_type -> fora.v1.TransactionRequest
-	67,  // 162: fora.v1.ExchangeService.ReportUsage:input_type -> fora.v1.UsageReport
-	84,  // 163: fora.v1.ExchangeService.DisputeTransaction:input_type -> fora.v1.DisputeRequest
-	86,  // 164: fora.v1.ExchangeService.RequestDomainVerification:input_type -> fora.v1.DomainVerificationRequest
-	88,  // 165: fora.v1.ExchangeService.ConfirmDomainVerification:input_type -> fora.v1.DomainVerificationConfirmation
-	90,  // 166: fora.v1.ExchangeService.Register:input_type -> fora.v1.RegisterRequest
-	92,  // 167: fora.v1.ExchangeService.GetAccountStatus:input_type -> fora.v1.GetAccountStatusRequest
-	58,  // 168: fora.v1.CatalogService.PushResources:input_type -> fora.v1.PushResourcesRequest
-	61,  // 169: fora.v1.CatalogService.RemoveResources:input_type -> fora.v1.RemoveResourcesRequest
-	64,  // 170: fora.v1.CatalogService.RefreshCatalog:input_type -> fora.v1.RefreshCatalogRequest
-	72,  // 171: fora.v1.BrokerService.Resolve:input_type -> fora.v1.DiscoveryRequest
-	52,  // 172: fora.v1.BrokerService.ExecuteTransaction:input_type -> fora.v1.TransactionRequest
-	31,  // 173: fora.v1.ExchangeService.DiscoverResources:output_type -> fora.v1.ResourceResponse
-	54,  // 174: fora.v1.ExchangeService.ExecuteTransaction:output_type -> fora.v1.TransactionResponse
-	71,  // 175: fora.v1.ExchangeService.ReportUsage:output_type -> fora.v1.UsageReportResponse
-	85,  // 176: fora.v1.ExchangeService.DisputeTransaction:output_type -> fora.v1.DisputeResponse
-	87,  // 177: fora.v1.ExchangeService.RequestDomainVerification:output_type -> fora.v1.DomainVerificationChallenge
-	89,  // 178: fora.v1.ExchangeService.ConfirmDomainVerification:output_type -> fora.v1.DomainVerificationResult
-	91,  // 179: fora.v1.ExchangeService.Register:output_type -> fora.v1.RegisterResponse
-	93,  // 180: fora.v1.ExchangeService.GetAccountStatus:output_type -> fora.v1.GetAccountStatusResponse
-	60,  // 181: fora.v1.CatalogService.PushResources:output_type -> fora.v1.PushResourcesResponse
-	63,  // 182: fora.v1.CatalogService.RemoveResources:output_type -> fora.v1.RemoveResourcesResponse
-	65,  // 183: fora.v1.CatalogService.RefreshCatalog:output_type -> fora.v1.RefreshCatalogResponse
-	81,  // 184: fora.v1.BrokerService.Resolve:output_type -> fora.v1.DiscoveryResponse
-	82,  // 185: fora.v1.BrokerService.ExecuteTransaction:output_type -> fora.v1.BrokerTransactionResponse
-	173, // [173:186] is the sub-list for method output_type
-	160, // [160:173] is the sub-list for method input_type
-	160, // [160:160] is the sub-list for extension type_name
-	160, // [160:160] is the sub-list for extension extendee
-	0,   // [0:160] is the sub-list for field type_name
+	68,  // 18: fora.v1.Offer.reporting:type_name -> fora.v1.ReportingObligation
+	118, // 19: fora.v1.Offer.expires_at:type_name -> google.protobuf.Timestamp
+	38,  // 20: fora.v1.Offer.identity:type_name -> fora.v1.ResourceIdentity
+	39,  // 21: fora.v1.Offer.attestations:type_name -> fora.v1.ResourceAttestation
+	118, // 22: fora.v1.Offer.data_as_of:type_name -> google.protobuf.Timestamp
+	36,  // 23: fora.v1.Offer.subscription_quota:type_name -> fora.v1.SubscriptionQuotaInfo
+	45,  // 24: fora.v1.Offer.previews:type_name -> fora.v1.Preview
+	44,  // 25: fora.v1.Offer.terms:type_name -> fora.v1.LicenseTerm
+	104, // 26: fora.v1.Offer.entitlement_period:type_name -> fora.v1.EntitlementPeriod
+	117, // 27: fora.v1.Offer.ext:type_name -> google.protobuf.Struct
+	12,  // 28: fora.v1.ResourceIdentity.resource_mutability:type_name -> fora.v1.ResourceMutability
+	11,  // 29: fora.v1.ResourceIdentity.c2pa_status:type_name -> fora.v1.C2PAStatus
+	117, // 30: fora.v1.ResourceIdentity.ext:type_name -> google.protobuf.Struct
+	118, // 31: fora.v1.ResourceAttestation.attested_at:type_name -> google.protobuf.Timestamp
+	117, // 32: fora.v1.ResourceAttestation.claims:type_name -> google.protobuf.Struct
+	3,   // 33: fora.v1.Restriction.kind:type_name -> fora.v1.RestrictionKind
+	4,   // 34: fora.v1.Quota.window:type_name -> fora.v1.QuotaWindow
+	5,   // 35: fora.v1.Obligation.kind:type_name -> fora.v1.ObligationKind
+	6,   // 36: fora.v1.Obligation.trigger:type_name -> fora.v1.ObligationTrigger
+	40,  // 37: fora.v1.Obligation.scope_license:type_name -> fora.v1.License
+	68,  // 38: fora.v1.Obligation.reporting:type_name -> fora.v1.ReportingObligation
+	40,  // 39: fora.v1.LicenseTerm.license:type_name -> fora.v1.License
+	2,   // 40: fora.v1.LicenseTerm.semantics:type_name -> fora.v1.TermSemantics
+	41,  // 41: fora.v1.LicenseTerm.restrictions:type_name -> fora.v1.Restriction
+	42,  // 42: fora.v1.LicenseTerm.quotas:type_name -> fora.v1.Quota
+	43,  // 43: fora.v1.LicenseTerm.obligations:type_name -> fora.v1.Obligation
+	46,  // 44: fora.v1.LicenseTerm.pricing:type_name -> fora.v1.Pricing
+	7,   // 45: fora.v1.Pricing.model:type_name -> fora.v1.PricingModel
+	8,   // 46: fora.v1.Pricing.metering:type_name -> fora.v1.PricingMetering
+	10,  // 47: fora.v1.Requester.type:type_name -> fora.v1.RequesterType
+	48,  // 48: fora.v1.Requester.delegation:type_name -> fora.v1.Delegation
+	117, // 49: fora.v1.Requester.ext:type_name -> google.protobuf.Struct
+	118, // 50: fora.v1.Delegation.expires_at:type_name -> google.protobuf.Timestamp
+	116, // 51: fora.v1.Delegation.quota_period:type_name -> google.protobuf.Duration
+	117, // 52: fora.v1.Delegation.ext:type_name -> google.protobuf.Struct
+	52,  // 53: fora.v1.AgentRequestAcceptance.payload:type_name -> fora.v1.AgentRequestAcceptancePayload
+	51,  // 54: fora.v1.AgentRequestAcceptancePayload.items:type_name -> fora.v1.AgentRequestAcceptanceItem
+	47,  // 55: fora.v1.TransactionRequest.requester:type_name -> fora.v1.Requester
+	55,  // 56: fora.v1.TransactionRequest.items:type_name -> fora.v1.TransactionItem
+	50,  // 57: fora.v1.TransactionRequest.agent_request_acceptance:type_name -> fora.v1.AgentRequestAcceptance
+	117, // 58: fora.v1.TransactionRequest.ext:type_name -> google.protobuf.Struct
+	37,  // 59: fora.v1.TransactionItem.offer:type_name -> fora.v1.Offer
+	49,  // 60: fora.v1.TransactionItem.agent_acceptance:type_name -> fora.v1.AgentAcceptance
+	57,  // 61: fora.v1.TransactionResponse.items:type_name -> fora.v1.TransactionResultItem
+	59,  // 62: fora.v1.TransactionResponse.total_cost:type_name -> fora.v1.Cost
+	36,  // 63: fora.v1.TransactionResponse.subscription_quota:type_name -> fora.v1.SubscriptionQuotaInfo
+	117, // 64: fora.v1.TransactionResponse.ext:type_name -> google.protobuf.Struct
+	59,  // 65: fora.v1.TransactionResultItem.cost:type_name -> fora.v1.Cost
+	59,  // 66: fora.v1.TransactionResultItem.subscription_unit_value:type_name -> fora.v1.Cost
+	13,  // 67: fora.v1.TransactionResultItem.denial_reason:type_name -> fora.v1.DenialReason
+	3,   // 68: fora.v1.TransactionResultItem.restriction_mismatches:type_name -> fora.v1.RestrictionKind
+	118, // 69: fora.v1.TransactionResultItem.expires_at:type_name -> google.protobuf.Timestamp
+	9,   // 70: fora.v1.TransactionResultItem.delivery_method:type_name -> fora.v1.DeliveryMethod
+	68,  // 71: fora.v1.TransactionResultItem.reporting_obligation:type_name -> fora.v1.ReportingObligation
+	58,  // 72: fora.v1.TransactionResultItem.refusal:type_name -> fora.v1.UpstreamRefusal
+	104, // 73: fora.v1.TransactionResultItem.entitlement_period:type_name -> fora.v1.EntitlementPeriod
+	118, // 74: fora.v1.TransactionResultItem.license_ends_at:type_name -> google.protobuf.Timestamp
+	105, // 75: fora.v1.UpstreamRefusal.detail:type_name -> fora.v1.ErrorDetail
+	61,  // 76: fora.v1.PushResourcesRequest.entries:type_name -> fora.v1.ResourceEntry
+	117, // 77: fora.v1.PushResourcesRequest.ext:type_name -> google.protobuf.Struct
+	14,  // 78: fora.v1.ResourceEntry.source:type_name -> fora.v1.IngestionSource
+	118, // 79: fora.v1.ResourceEntry.provenance_timestamp:type_name -> google.protobuf.Timestamp
+	39,  // 80: fora.v1.ResourceEntry.attestations:type_name -> fora.v1.ResourceAttestation
+	44,  // 81: fora.v1.ResourceEntry.terms:type_name -> fora.v1.LicenseTerm
+	12,  // 82: fora.v1.ResourceEntry.resource_mutability:type_name -> fora.v1.ResourceMutability
+	117, // 83: fora.v1.ResourceEntry.ext:type_name -> google.protobuf.Struct
+	117, // 84: fora.v1.PushResourcesResponse.ext:type_name -> google.protobuf.Struct
+	64,  // 85: fora.v1.RemoveResourcesRequest.resources:type_name -> fora.v1.ResourceRef
+	116, // 86: fora.v1.ReportingObligation.window:type_name -> google.protobuf.Duration
+	117, // 87: fora.v1.ReportingObligation.ext:type_name -> google.protobuf.Struct
+	71,  // 88: fora.v1.UsageReport.usage:type_name -> fora.v1.Usage
+	118, // 89: fora.v1.UsageReport.timestamp:type_name -> google.protobuf.Timestamp
+	72,  // 90: fora.v1.UsageReport.assets:type_name -> fora.v1.UsageAsset
+	117, // 91: fora.v1.UsageReport.ext:type_name -> google.protobuf.Struct
+	15,  // 92: fora.v1.AttributionDetail.format:type_name -> fora.v1.CitationFormat
+	70,  // 93: fora.v1.Usage.attribution:type_name -> fora.v1.AttributionDetail
+	117, // 94: fora.v1.UsageReportResponse.ext:type_name -> google.protobuf.Struct
+	47,  // 95: fora.v1.DiscoveryRequest.requester:type_name -> fora.v1.Requester
+	31,  // 96: fora.v1.DiscoveryRequest.acceptable_restrictions:type_name -> fora.v1.AcceptableRestriction
+	75,  // 97: fora.v1.DiscoveryRequest.constraints:type_name -> fora.v1.RequestConstraints
+	117, // 98: fora.v1.DiscoveryRequest.search_filters:type_name -> google.protobuf.Struct
+	117, // 99: fora.v1.DiscoveryRequest.ext:type_name -> google.protobuf.Struct
+	59,  // 100: fora.v1.RequestConstraints.max_price:type_name -> fora.v1.Cost
+	9,   // 101: fora.v1.RequestConstraints.delivery_preference:type_name -> fora.v1.DeliveryMethod
+	59,  // 102: fora.v1.RequestConstraints.period_budget:type_name -> fora.v1.Cost
+	116, // 103: fora.v1.RequestConstraints.budget_period:type_name -> google.protobuf.Duration
+	116, // 104: fora.v1.RequestConstraints.max_data_age:type_name -> google.protobuf.Duration
+	117, // 105: fora.v1.AccountRegistration.data_schema:type_name -> google.protobuf.Struct
+	16,  // 106: fora.v1.WellKnownManifest.role:type_name -> fora.v1.Role
+	83,  // 107: fora.v1.WellKnownManifest.exchanges:type_name -> fora.v1.AuthorizedExchange
+	82,  // 108: fora.v1.WellKnownManifest.catalog_contributors:type_name -> fora.v1.CatalogContributor
+	7,   // 109: fora.v1.WellKnownManifest.pricing_models_supported:type_name -> fora.v1.PricingModel
+	9,   // 110: fora.v1.WellKnownManifest.delivery_methods_supported:type_name -> fora.v1.DeliveryMethod
+	18,  // 111: fora.v1.WellKnownManifest.supported_auth_methods:type_name -> fora.v1.AuthMethod
+	77,  // 112: fora.v1.WellKnownManifest.account_registration:type_name -> fora.v1.AccountRegistration
+	117, // 113: fora.v1.WellKnownManifest.ext:type_name -> google.protobuf.Struct
+	76,  // 114: fora.v1.WBAFile.keys:type_name -> fora.v1.JsonWebKey
+	118, // 115: fora.v1.KeyRevocationList.as_of:type_name -> google.protobuf.Timestamp
+	76,  // 116: fora.v1.EntitlementKeyDirectory.keys:type_name -> fora.v1.JsonWebKey
+	17,  // 117: fora.v1.AuthorizedExchange.relationship:type_name -> fora.v1.ProviderRelationship
+	117, // 118: fora.v1.AuthorizedExchange.ext:type_name -> google.protobuf.Struct
+	34,  // 119: fora.v1.DiscoveryResponse.offer_groups:type_name -> fora.v1.OfferGroup
+	1,   // 120: fora.v1.DiscoveryResponse.absence_reason:type_name -> fora.v1.OfferAbsenceReason
+	117, // 121: fora.v1.DiscoveryResponse.ext:type_name -> google.protobuf.Struct
+	57,  // 122: fora.v1.BrokerTransactionResponse.items:type_name -> fora.v1.TransactionResultItem
+	86,  // 123: fora.v1.BrokerTransactionResponse.exchanges:type_name -> fora.v1.ExchangeOutcome
+	59,  // 124: fora.v1.BrokerTransactionResponse.totals:type_name -> fora.v1.Cost
+	117, // 125: fora.v1.BrokerTransactionResponse.ext:type_name -> google.protobuf.Struct
+	36,  // 126: fora.v1.ExchangeOutcome.subscription_quota:type_name -> fora.v1.SubscriptionQuotaInfo
+	19,  // 127: fora.v1.DisputeRequest.reason:type_name -> fora.v1.DisputeReason
+	117, // 128: fora.v1.DisputeRequest.ext:type_name -> google.protobuf.Struct
+	116, // 129: fora.v1.DisputeResponse.estimated_resolution:type_name -> google.protobuf.Duration
+	20,  // 130: fora.v1.DisputeResponse.status:type_name -> fora.v1.DisputeStatus
+	21,  // 131: fora.v1.DisputeResponse.resolution:type_name -> fora.v1.ResolutionType
+	117, // 132: fora.v1.DisputeResponse.ext:type_name -> google.protobuf.Struct
+	117, // 133: fora.v1.DomainVerificationRequest.ext:type_name -> google.protobuf.Struct
+	118, // 134: fora.v1.DomainVerificationChallenge.expires_at:type_name -> google.protobuf.Timestamp
+	117, // 135: fora.v1.DomainVerificationChallenge.ext:type_name -> google.protobuf.Struct
+	117, // 136: fora.v1.DomainVerificationConfirmation.ext:type_name -> google.protobuf.Struct
+	118, // 137: fora.v1.DomainVerificationResult.valid_until:type_name -> google.protobuf.Timestamp
+	117, // 138: fora.v1.DomainVerificationResult.ext:type_name -> google.protobuf.Struct
+	117, // 139: fora.v1.RegisterRequest.registration_data:type_name -> google.protobuf.Struct
+	117, // 140: fora.v1.RegisterRequest.ext:type_name -> google.protobuf.Struct
+	117, // 141: fora.v1.RegisterResponse.ext:type_name -> google.protobuf.Struct
+	117, // 142: fora.v1.GetAccountStatusRequest.ext:type_name -> google.protobuf.Struct
+	59,  // 143: fora.v1.GetAccountStatusResponse.balances:type_name -> fora.v1.Cost
+	117, // 144: fora.v1.GetAccountStatusResponse.ext:type_name -> google.protobuf.Struct
+	117, // 145: fora.v1.IssueEntitlementsRequest.ext:type_name -> google.protobuf.Struct
+	22,  // 146: fora.v1.IssueEntitlementsResponse.status:type_name -> fora.v1.IssuanceStatus
+	118, // 147: fora.v1.IssueEntitlementsResponse.renew_after:type_name -> google.protobuf.Timestamp
+	99,  // 148: fora.v1.IssueEntitlementsResponse.scope_labels:type_name -> fora.v1.ScopeLabel
+	100, // 149: fora.v1.IssueEntitlementsResponse.enrollment:type_name -> fora.v1.Enrollment
+	117, // 150: fora.v1.IssueEntitlementsResponse.ext:type_name -> google.protobuf.Struct
+	117, // 151: fora.v1.GetSubscriptionStatusRequest.ext:type_name -> google.protobuf.Struct
+	103, // 152: fora.v1.GetSubscriptionStatusResponse.subscriptions:type_name -> fora.v1.Subscription
+	117, // 153: fora.v1.GetSubscriptionStatusResponse.ext:type_name -> google.protobuf.Struct
+	99,  // 154: fora.v1.Subscription.scope_labels:type_name -> fora.v1.ScopeLabel
+	104, // 155: fora.v1.Subscription.period:type_name -> fora.v1.EntitlementPeriod
+	23,  // 156: fora.v1.Subscription.status:type_name -> fora.v1.SubscriptionStatus
+	118, // 157: fora.v1.Subscription.renews_at:type_name -> google.protobuf.Timestamp
+	118, // 158: fora.v1.Subscription.ends_at:type_name -> google.protobuf.Timestamp
+	118, // 159: fora.v1.EntitlementPeriod.start:type_name -> google.protobuf.Timestamp
+	118, // 160: fora.v1.EntitlementPeriod.end:type_name -> google.protobuf.Timestamp
+	115, // 161: fora.v1.ErrorDetail.metadata:type_name -> fora.v1.ErrorDetail.MetadataEntry
+	106, // 162: fora.v1.ErrorDetail.transaction_denial:type_name -> fora.v1.TransactionDenial
+	107, // 163: fora.v1.ErrorDetail.catalog_rejection:type_name -> fora.v1.CatalogRejection
+	108, // 164: fora.v1.ErrorDetail.registration_failure:type_name -> fora.v1.RegistrationFailure
+	110, // 165: fora.v1.ErrorDetail.dispute_failure:type_name -> fora.v1.DisputeFailure
+	111, // 166: fora.v1.ErrorDetail.domain_verification_failure:type_name -> fora.v1.DomainVerificationFailure
+	112, // 167: fora.v1.ErrorDetail.retrieval_auth_failure:type_name -> fora.v1.RetrievalAuthFailure
+	113, // 168: fora.v1.ErrorDetail.usage_report_rejection:type_name -> fora.v1.UsageReportRejection
+	114, // 169: fora.v1.ErrorDetail.request_auth_failure:type_name -> fora.v1.RequestAuthFailure
+	13,  // 170: fora.v1.TransactionDenial.reason:type_name -> fora.v1.DenialReason
+	3,   // 171: fora.v1.TransactionDenial.restriction_mismatches:type_name -> fora.v1.RestrictionKind
+	24,  // 172: fora.v1.CatalogRejection.reason:type_name -> fora.v1.CatalogRejectionReason
+	25,  // 173: fora.v1.RegistrationFailure.reason:type_name -> fora.v1.RegistrationFailureReason
+	109, // 174: fora.v1.RegistrationFailure.field_errors:type_name -> fora.v1.RegistrationFieldError
+	26,  // 175: fora.v1.DisputeFailure.reason:type_name -> fora.v1.DisputeFailureReason
+	27,  // 176: fora.v1.DomainVerificationFailure.reason:type_name -> fora.v1.DomainVerificationFailureReason
+	28,  // 177: fora.v1.RetrievalAuthFailure.reason:type_name -> fora.v1.RetrievalAuthFailureReason
+	29,  // 178: fora.v1.UsageReportRejection.reason:type_name -> fora.v1.UsageReportRejectionReason
+	30,  // 179: fora.v1.RequestAuthFailure.reason:type_name -> fora.v1.RequestAuthFailureReason
+	32,  // 180: fora.v1.ExchangeService.DiscoverResources:input_type -> fora.v1.ResourceQuery
+	54,  // 181: fora.v1.ExchangeService.ExecuteTransaction:input_type -> fora.v1.TransactionRequest
+	69,  // 182: fora.v1.ExchangeService.ReportUsage:input_type -> fora.v1.UsageReport
+	87,  // 183: fora.v1.ExchangeService.DisputeTransaction:input_type -> fora.v1.DisputeRequest
+	89,  // 184: fora.v1.ExchangeService.RequestDomainVerification:input_type -> fora.v1.DomainVerificationRequest
+	91,  // 185: fora.v1.ExchangeService.ConfirmDomainVerification:input_type -> fora.v1.DomainVerificationConfirmation
+	93,  // 186: fora.v1.ExchangeService.Register:input_type -> fora.v1.RegisterRequest
+	95,  // 187: fora.v1.ExchangeService.GetAccountStatus:input_type -> fora.v1.GetAccountStatusRequest
+	60,  // 188: fora.v1.CatalogService.PushResources:input_type -> fora.v1.PushResourcesRequest
+	63,  // 189: fora.v1.CatalogService.RemoveResources:input_type -> fora.v1.RemoveResourcesRequest
+	66,  // 190: fora.v1.CatalogService.RefreshCatalog:input_type -> fora.v1.RefreshCatalogRequest
+	74,  // 191: fora.v1.BrokerService.Resolve:input_type -> fora.v1.DiscoveryRequest
+	54,  // 192: fora.v1.BrokerService.ExecuteTransaction:input_type -> fora.v1.TransactionRequest
+	97,  // 193: fora.v1.EntitlementService.IssueEntitlements:input_type -> fora.v1.IssueEntitlementsRequest
+	101, // 194: fora.v1.EntitlementService.GetSubscriptionStatus:input_type -> fora.v1.GetSubscriptionStatusRequest
+	33,  // 195: fora.v1.ExchangeService.DiscoverResources:output_type -> fora.v1.ResourceResponse
+	56,  // 196: fora.v1.ExchangeService.ExecuteTransaction:output_type -> fora.v1.TransactionResponse
+	73,  // 197: fora.v1.ExchangeService.ReportUsage:output_type -> fora.v1.UsageReportResponse
+	88,  // 198: fora.v1.ExchangeService.DisputeTransaction:output_type -> fora.v1.DisputeResponse
+	90,  // 199: fora.v1.ExchangeService.RequestDomainVerification:output_type -> fora.v1.DomainVerificationChallenge
+	92,  // 200: fora.v1.ExchangeService.ConfirmDomainVerification:output_type -> fora.v1.DomainVerificationResult
+	94,  // 201: fora.v1.ExchangeService.Register:output_type -> fora.v1.RegisterResponse
+	96,  // 202: fora.v1.ExchangeService.GetAccountStatus:output_type -> fora.v1.GetAccountStatusResponse
+	62,  // 203: fora.v1.CatalogService.PushResources:output_type -> fora.v1.PushResourcesResponse
+	65,  // 204: fora.v1.CatalogService.RemoveResources:output_type -> fora.v1.RemoveResourcesResponse
+	67,  // 205: fora.v1.CatalogService.RefreshCatalog:output_type -> fora.v1.RefreshCatalogResponse
+	84,  // 206: fora.v1.BrokerService.Resolve:output_type -> fora.v1.DiscoveryResponse
+	85,  // 207: fora.v1.BrokerService.ExecuteTransaction:output_type -> fora.v1.BrokerTransactionResponse
+	98,  // 208: fora.v1.EntitlementService.IssueEntitlements:output_type -> fora.v1.IssueEntitlementsResponse
+	102, // 209: fora.v1.EntitlementService.GetSubscriptionStatus:output_type -> fora.v1.GetSubscriptionStatusResponse
+	195, // [195:210] is the sub-list for method output_type
+	180, // [180:195] is the sub-list for method input_type
+	180, // [180:180] is the sub-list for extension type_name
+	180, // [180:180] is the sub-list for extension extendee
+	0,   // [0:180] is the sub-list for field type_name
 }
 
 func init() { file_fora_v1_fora_proto_init() }
@@ -12363,17 +13294,20 @@ func file_fora_v1_fora_proto_init() {
 	file_fora_v1_fora_proto_msgTypes[41].OneofWrappers = []any{}
 	file_fora_v1_fora_proto_msgTypes[43].OneofWrappers = []any{}
 	file_fora_v1_fora_proto_msgTypes[44].OneofWrappers = []any{}
+	file_fora_v1_fora_proto_msgTypes[45].OneofWrappers = []any{}
 	file_fora_v1_fora_proto_msgTypes[47].OneofWrappers = []any{}
 	file_fora_v1_fora_proto_msgTypes[48].OneofWrappers = []any{}
-	file_fora_v1_fora_proto_msgTypes[52].OneofWrappers = []any{}
-	file_fora_v1_fora_proto_msgTypes[55].OneofWrappers = []any{}
+	file_fora_v1_fora_proto_msgTypes[53].OneofWrappers = []any{}
 	file_fora_v1_fora_proto_msgTypes[56].OneofWrappers = []any{}
 	file_fora_v1_fora_proto_msgTypes[57].OneofWrappers = []any{}
-	file_fora_v1_fora_proto_msgTypes[59].OneofWrappers = []any{}
+	file_fora_v1_fora_proto_msgTypes[58].OneofWrappers = []any{}
 	file_fora_v1_fora_proto_msgTypes[60].OneofWrappers = []any{}
 	file_fora_v1_fora_proto_msgTypes[61].OneofWrappers = []any{}
-	file_fora_v1_fora_proto_msgTypes[64].OneofWrappers = []any{}
-	file_fora_v1_fora_proto_msgTypes[65].OneofWrappers = []any{
+	file_fora_v1_fora_proto_msgTypes[62].OneofWrappers = []any{}
+	file_fora_v1_fora_proto_msgTypes[65].OneofWrappers = []any{}
+	file_fora_v1_fora_proto_msgTypes[67].OneofWrappers = []any{}
+	file_fora_v1_fora_proto_msgTypes[72].OneofWrappers = []any{}
+	file_fora_v1_fora_proto_msgTypes[74].OneofWrappers = []any{
 		(*ErrorDetail_TransactionDenial)(nil),
 		(*ErrorDetail_CatalogRejection)(nil),
 		(*ErrorDetail_RegistrationFailure)(nil),
@@ -12383,16 +13317,16 @@ func file_fora_v1_fora_proto_init() {
 		(*ErrorDetail_UsageReportRejection)(nil),
 		(*ErrorDetail_RequestAuthFailure)(nil),
 	}
-	file_fora_v1_fora_proto_msgTypes[66].OneofWrappers = []any{}
+	file_fora_v1_fora_proto_msgTypes[75].OneofWrappers = []any{}
 	type x struct{}
 	out := protoimpl.TypeBuilder{
 		File: protoimpl.DescBuilder{
 			GoPackagePath: reflect.TypeOf(x{}).PkgPath(),
 			RawDescriptor: unsafe.Slice(unsafe.StringData(file_fora_v1_fora_proto_rawDesc), len(file_fora_v1_fora_proto_rawDesc)),
-			NumEnums:      29,
-			NumMessages:   76,
+			NumEnums:      31,
+			NumMessages:   85,
 			NumExtensions: 0,
-			NumServices:   3,
+			NumServices:   4,
 		},
 		GoTypes:           file_fora_v1_fora_proto_goTypes,
 		DependencyIndexes: file_fora_v1_fora_proto_depIdxs,

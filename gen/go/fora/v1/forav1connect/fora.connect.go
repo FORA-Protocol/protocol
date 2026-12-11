@@ -1,12 +1,12 @@
-// FORA v1.0 — Federated Open Resource Access.
+// FORA v1.1 — Federated Open Resource Access.
 //
 // An open transaction protocol for licensed AI resource access. Extends
 // IAB Tech Lab CoMP v1.0 and RSL 1.0 with pricing, exchange orchestration,
 // resource identity, transactions, and post-usage reporting.
 //
 // The ExchangeService is the core protocol. AI agents and Brokers call the same
-// RPCs; an Exchange tells a request a Broker relayed from an agent's own as
-// "Direct and relayed requests" below states.
+// RPCs; how an Exchange tells a request a Broker relayed from an agent's own:
+// see "Direct and relayed requests" on the authentication page.
 //
 // Wire format: the canonical wire is snake_case proto-JSON — the field names as
 // declared here (idempotency_key, unit_cost), used by the generated Pydantic/Zod
@@ -53,6 +53,8 @@ const (
 	CatalogServiceName = "fora.v1.CatalogService"
 	// BrokerServiceName is the fully-qualified name of the BrokerService service.
 	BrokerServiceName = "fora.v1.BrokerService"
+	// EntitlementServiceName is the fully-qualified name of the EntitlementService service.
+	EntitlementServiceName = "fora.v1.EntitlementService"
 )
 
 // These constants are the fully-qualified names of the RPCs defined in this package. They're
@@ -101,6 +103,12 @@ const (
 	// BrokerServiceExecuteTransactionProcedure is the fully-qualified name of the BrokerService's
 	// ExecuteTransaction RPC.
 	BrokerServiceExecuteTransactionProcedure = "/fora.v1.BrokerService/ExecuteTransaction"
+	// EntitlementServiceIssueEntitlementsProcedure is the fully-qualified name of the
+	// EntitlementService's IssueEntitlements RPC.
+	EntitlementServiceIssueEntitlementsProcedure = "/fora.v1.EntitlementService/IssueEntitlements"
+	// EntitlementServiceGetSubscriptionStatusProcedure is the fully-qualified name of the
+	// EntitlementService's GetSubscriptionStatus RPC.
+	EntitlementServiceGetSubscriptionStatusProcedure = "/fora.v1.EntitlementService/GetSubscriptionStatus"
 )
 
 // ExchangeServiceClient is a client for the fora.v1.ExchangeService service.
@@ -166,9 +174,8 @@ type ExchangeServiceClient interface {
 	// identifying field. An agent the Exchange knows, its request signature
 	// verified, but that holds no account at this Exchange is answered with the
 	// Connect code NOT_FOUND. An agent whose signature does not verify is
-	// UNAUTHENTICATED, as on every RPC. A request whose ext_critical lists a key
-	// the Exchange does not understand is INVALID_ARGUMENT with no typed reason
-	// (see "Critical extensions" in the file header).
+	// UNAUTHENTICATED, as on every RPC. For a key in ext_critical the Exchange
+	// does not understand, see "Critical extensions" in the file header.
 	GetAccountStatus(context.Context, *connect.Request[v1.GetAccountStatusRequest]) (*connect.Response[v1.GetAccountStatusResponse], error)
 }
 
@@ -349,9 +356,8 @@ type ExchangeServiceHandler interface {
 	// identifying field. An agent the Exchange knows, its request signature
 	// verified, but that holds no account at this Exchange is answered with the
 	// Connect code NOT_FOUND. An agent whose signature does not verify is
-	// UNAUTHENTICATED, as on every RPC. A request whose ext_critical lists a key
-	// the Exchange does not understand is INVALID_ARGUMENT with no typed reason
-	// (see "Critical extensions" in the file header).
+	// UNAUTHENTICATED, as on every RPC. For a key in ext_critical the Exchange
+	// does not understand, see "Critical extensions" in the file header.
 	GetAccountStatus(context.Context, *connect.Request[v1.GetAccountStatusRequest]) (*connect.Response[v1.GetAccountStatusResponse], error)
 }
 
@@ -478,7 +484,7 @@ type CatalogServiceClient interface {
 	// the Exchange resolves /.well-known/fora.json from its domain and checks
 	// that the signer of the request is authorized to push for that domain,
 	// exactly as for PushResources, and refuses the request as a push is refused
-	// when it is not. The caller is the party that signs the request.
+	// when it is not. The caller: see "Addressing" on the authentication page.
 	RemoveResources(context.Context, *connect.Request[v1.RemoveResourcesRequest]) (*connect.Response[v1.RemoveResourcesResponse], error)
 	// Trigger a full catalog refresh from configured sources.
 	RefreshCatalog(context.Context, *connect.Request[v1.RefreshCatalogRequest]) (*connect.Response[v1.RefreshCatalogResponse], error)
@@ -547,7 +553,7 @@ type CatalogServiceHandler interface {
 	// the Exchange resolves /.well-known/fora.json from its domain and checks
 	// that the signer of the request is authorized to push for that domain,
 	// exactly as for PushResources, and refuses the request as a push is refused
-	// when it is not. The caller is the party that signs the request.
+	// when it is not. The caller: see "Addressing" on the authentication page.
 	RemoveResources(context.Context, *connect.Request[v1.RemoveResourcesRequest]) (*connect.Response[v1.RemoveResourcesResponse], error)
 	// Trigger a full catalog refresh from configured sources.
 	RefreshCatalog(context.Context, *connect.Request[v1.RefreshCatalogRequest]) (*connect.Response[v1.RefreshCatalogResponse], error)
@@ -689,13 +695,10 @@ type BrokerServiceClient interface {
 	// request whose signature verifies. The refusals are:
 	//   - The agent's request signature does not verify: UNAUTHENTICATED with
 	//     `request_auth_failure`, exactly as at an Exchange.
-	//   - `requester.domain` is not the agent's verified signing directory — the
-	//     host of the key directory URL the agent's covered `Signature-Agent` member names,
-	//     the directory the request-signing key resolved from: UNAUTHENTICATED
-	//     with `request_auth_failure` SIGNATURE_INVALID. The signature verifies,
-	//     but not as the requester the body claims, which is a signature that
-	//     does not verify for that requester. The Broker refuses it because every
-	//     Exchange would: they resolve the acceptance keys from requester.domain.
+	//   - `requester.domain` fails the direct-request rule of Requester.domain:
+	//     refused as that rule refuses a mismatch. The Broker refuses it because
+	//     every Exchange would (for the key the acceptances verify against, see
+	//     "Projected execute requests" on the authentication page).
 	//   - A malformed request — no items, an item with no offer or no
 	//     AgentAcceptance, no AgentRequestAcceptance, or an AgentRequestAcceptance
 	//     whose payload does not list the request's items in order (each
@@ -721,11 +724,9 @@ type BrokerServiceClient interface {
 	// sub-request, which decides no item, becomes a refusal on each of its items.
 	// DENIAL_REASON_CONTENT_UNAVAILABLE is not a catch-all for
 	// upstream failures; the Broker never stamps it, or any denial_reason, onto
-	// an item an Exchange did not deny. The one exception is the Broker's own
-	// answer to a key the agent's request lists in ext_critical that the Broker
-	// does not understand: it then denies every item as
-	// DENIAL_REASON_UNKNOWN_CRITICAL_EXTENSION, in the body, and sends no
-	// sub-request (see "Critical extensions" in the file header). If an Exchange answers OK without exactly
+	// an item an Exchange did not deny, except in its own answer to a key the
+	// agent's request lists in ext_critical that the Broker does not understand
+	// (see "Critical extensions" in the file header). If an Exchange answers OK without exactly
 	// one result item per item sent, the Broker cannot attribute the answer, and
 	// reports every item of that sub-request with a refusal whose code is
 	// "internal" and no detail.
@@ -735,8 +736,8 @@ type BrokerServiceClient interface {
 	// "Idempotency" in the file header). That is also how an agent settles an
 	// item whose refusal left the outcome unknown (code "unavailable" or
 	// "deadline_exceeded"): it retries the same request with the same key,
-	// through the same Broker, another one, or directly. The purchase is the
-	// agent's (see "Accounts" in the file header).
+	// through the same Broker, another one, or directly. For whose purchase it
+	// is, see "Accounts" on the authentication page.
 	ExecuteTransaction(context.Context, *connect.Request[v1.TransactionRequest]) (*connect.Response[v1.BrokerTransactionResponse], error)
 }
 
@@ -864,13 +865,10 @@ type BrokerServiceHandler interface {
 	// request whose signature verifies. The refusals are:
 	//   - The agent's request signature does not verify: UNAUTHENTICATED with
 	//     `request_auth_failure`, exactly as at an Exchange.
-	//   - `requester.domain` is not the agent's verified signing directory — the
-	//     host of the key directory URL the agent's covered `Signature-Agent` member names,
-	//     the directory the request-signing key resolved from: UNAUTHENTICATED
-	//     with `request_auth_failure` SIGNATURE_INVALID. The signature verifies,
-	//     but not as the requester the body claims, which is a signature that
-	//     does not verify for that requester. The Broker refuses it because every
-	//     Exchange would: they resolve the acceptance keys from requester.domain.
+	//   - `requester.domain` fails the direct-request rule of Requester.domain:
+	//     refused as that rule refuses a mismatch. The Broker refuses it because
+	//     every Exchange would (for the key the acceptances verify against, see
+	//     "Projected execute requests" on the authentication page).
 	//   - A malformed request — no items, an item with no offer or no
 	//     AgentAcceptance, no AgentRequestAcceptance, or an AgentRequestAcceptance
 	//     whose payload does not list the request's items in order (each
@@ -896,11 +894,9 @@ type BrokerServiceHandler interface {
 	// sub-request, which decides no item, becomes a refusal on each of its items.
 	// DENIAL_REASON_CONTENT_UNAVAILABLE is not a catch-all for
 	// upstream failures; the Broker never stamps it, or any denial_reason, onto
-	// an item an Exchange did not deny. The one exception is the Broker's own
-	// answer to a key the agent's request lists in ext_critical that the Broker
-	// does not understand: it then denies every item as
-	// DENIAL_REASON_UNKNOWN_CRITICAL_EXTENSION, in the body, and sends no
-	// sub-request (see "Critical extensions" in the file header). If an Exchange answers OK without exactly
+	// an item an Exchange did not deny, except in its own answer to a key the
+	// agent's request lists in ext_critical that the Broker does not understand
+	// (see "Critical extensions" in the file header). If an Exchange answers OK without exactly
 	// one result item per item sent, the Broker cannot attribute the answer, and
 	// reports every item of that sub-request with a refusal whose code is
 	// "internal" and no detail.
@@ -910,8 +906,8 @@ type BrokerServiceHandler interface {
 	// "Idempotency" in the file header). That is also how an agent settles an
 	// item whose refusal left the outcome unknown (code "unavailable" or
 	// "deadline_exceeded"): it retries the same request with the same key,
-	// through the same Broker, another one, or directly. The purchase is the
-	// agent's (see "Accounts" in the file header).
+	// through the same Broker, another one, or directly. For whose purchase it
+	// is, see "Accounts" on the authentication page.
 	ExecuteTransaction(context.Context, *connect.Request[v1.TransactionRequest]) (*connect.Response[v1.BrokerTransactionResponse], error)
 }
 
@@ -955,4 +951,106 @@ func (UnimplementedBrokerServiceHandler) Resolve(context.Context, *connect.Reque
 
 func (UnimplementedBrokerServiceHandler) ExecuteTransaction(context.Context, *connect.Request[v1.TransactionRequest]) (*connect.Response[v1.BrokerTransactionResponse], error) {
 	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("fora.v1.BrokerService.ExecuteTransaction is not implemented"))
+}
+
+// EntitlementServiceClient is a client for the fora.v1.EntitlementService service.
+type EntitlementServiceClient interface {
+	// Mints the entitlements the issuer's system of record grants the calling
+	// agent. The request names no scopes.
+	IssueEntitlements(context.Context, *connect.Request[v1.IssueEntitlementsRequest]) (*connect.Response[v1.IssueEntitlementsResponse], error)
+	// Returns the calling agent's subscriptions at this issuer. Mints nothing.
+	GetSubscriptionStatus(context.Context, *connect.Request[v1.GetSubscriptionStatusRequest]) (*connect.Response[v1.GetSubscriptionStatusResponse], error)
+}
+
+// NewEntitlementServiceClient constructs a client for the fora.v1.EntitlementService service. By
+// default, it uses the Connect protocol with the binary Protobuf Codec, asks for gzipped responses,
+// and sends uncompressed requests. To use the gRPC or gRPC-Web protocols, supply the
+// connect.WithGRPC() or connect.WithGRPCWeb() options.
+//
+// The URL supplied here should be the base URL for the Connect or gRPC server (for example,
+// http://api.acme.com or https://acme.com/grpc).
+func NewEntitlementServiceClient(httpClient connect.HTTPClient, baseURL string, opts ...connect.ClientOption) EntitlementServiceClient {
+	baseURL = strings.TrimRight(baseURL, "/")
+	entitlementServiceMethods := v1.File_fora_v1_fora_proto.Services().ByName("EntitlementService").Methods()
+	return &entitlementServiceClient{
+		issueEntitlements: connect.NewClient[v1.IssueEntitlementsRequest, v1.IssueEntitlementsResponse](
+			httpClient,
+			baseURL+EntitlementServiceIssueEntitlementsProcedure,
+			connect.WithSchema(entitlementServiceMethods.ByName("IssueEntitlements")),
+			connect.WithClientOptions(opts...),
+		),
+		getSubscriptionStatus: connect.NewClient[v1.GetSubscriptionStatusRequest, v1.GetSubscriptionStatusResponse](
+			httpClient,
+			baseURL+EntitlementServiceGetSubscriptionStatusProcedure,
+			connect.WithSchema(entitlementServiceMethods.ByName("GetSubscriptionStatus")),
+			connect.WithClientOptions(opts...),
+		),
+	}
+}
+
+// entitlementServiceClient implements EntitlementServiceClient.
+type entitlementServiceClient struct {
+	issueEntitlements     *connect.Client[v1.IssueEntitlementsRequest, v1.IssueEntitlementsResponse]
+	getSubscriptionStatus *connect.Client[v1.GetSubscriptionStatusRequest, v1.GetSubscriptionStatusResponse]
+}
+
+// IssueEntitlements calls fora.v1.EntitlementService.IssueEntitlements.
+func (c *entitlementServiceClient) IssueEntitlements(ctx context.Context, req *connect.Request[v1.IssueEntitlementsRequest]) (*connect.Response[v1.IssueEntitlementsResponse], error) {
+	return c.issueEntitlements.CallUnary(ctx, req)
+}
+
+// GetSubscriptionStatus calls fora.v1.EntitlementService.GetSubscriptionStatus.
+func (c *entitlementServiceClient) GetSubscriptionStatus(ctx context.Context, req *connect.Request[v1.GetSubscriptionStatusRequest]) (*connect.Response[v1.GetSubscriptionStatusResponse], error) {
+	return c.getSubscriptionStatus.CallUnary(ctx, req)
+}
+
+// EntitlementServiceHandler is an implementation of the fora.v1.EntitlementService service.
+type EntitlementServiceHandler interface {
+	// Mints the entitlements the issuer's system of record grants the calling
+	// agent. The request names no scopes.
+	IssueEntitlements(context.Context, *connect.Request[v1.IssueEntitlementsRequest]) (*connect.Response[v1.IssueEntitlementsResponse], error)
+	// Returns the calling agent's subscriptions at this issuer. Mints nothing.
+	GetSubscriptionStatus(context.Context, *connect.Request[v1.GetSubscriptionStatusRequest]) (*connect.Response[v1.GetSubscriptionStatusResponse], error)
+}
+
+// NewEntitlementServiceHandler builds an HTTP handler from the service implementation. It returns
+// the path on which to mount the handler and the handler itself.
+//
+// By default, handlers support the Connect, gRPC, and gRPC-Web protocols with the binary Protobuf
+// and JSON codecs. They also support gzip compression.
+func NewEntitlementServiceHandler(svc EntitlementServiceHandler, opts ...connect.HandlerOption) (string, http.Handler) {
+	entitlementServiceMethods := v1.File_fora_v1_fora_proto.Services().ByName("EntitlementService").Methods()
+	entitlementServiceIssueEntitlementsHandler := connect.NewUnaryHandler(
+		EntitlementServiceIssueEntitlementsProcedure,
+		svc.IssueEntitlements,
+		connect.WithSchema(entitlementServiceMethods.ByName("IssueEntitlements")),
+		connect.WithHandlerOptions(opts...),
+	)
+	entitlementServiceGetSubscriptionStatusHandler := connect.NewUnaryHandler(
+		EntitlementServiceGetSubscriptionStatusProcedure,
+		svc.GetSubscriptionStatus,
+		connect.WithSchema(entitlementServiceMethods.ByName("GetSubscriptionStatus")),
+		connect.WithHandlerOptions(opts...),
+	)
+	return "/fora.v1.EntitlementService/", http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch r.URL.Path {
+		case EntitlementServiceIssueEntitlementsProcedure:
+			entitlementServiceIssueEntitlementsHandler.ServeHTTP(w, r)
+		case EntitlementServiceGetSubscriptionStatusProcedure:
+			entitlementServiceGetSubscriptionStatusHandler.ServeHTTP(w, r)
+		default:
+			http.NotFound(w, r)
+		}
+	})
+}
+
+// UnimplementedEntitlementServiceHandler returns CodeUnimplemented from all methods.
+type UnimplementedEntitlementServiceHandler struct{}
+
+func (UnimplementedEntitlementServiceHandler) IssueEntitlements(context.Context, *connect.Request[v1.IssueEntitlementsRequest]) (*connect.Response[v1.IssueEntitlementsResponse], error) {
+	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("fora.v1.EntitlementService.IssueEntitlements is not implemented"))
+}
+
+func (UnimplementedEntitlementServiceHandler) GetSubscriptionStatus(context.Context, *connect.Request[v1.GetSubscriptionStatusRequest]) (*connect.Response[v1.GetSubscriptionStatusResponse], error) {
+	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("fora.v1.EntitlementService.GetSubscriptionStatus is not implemented"))
 }

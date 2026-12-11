@@ -124,6 +124,8 @@ export const ERROR_DETAIL_WIRE_ENUMS: Readonly<Record<string, Readonly<Record<st
 		"ACCOUNT_NOT_REGISTERED",
 		"RELAY_NOT_ACCEPTED",
 		"UNKNOWN_CRITICAL_EXTENSION",
+		"ENTITLEMENT_INVALID",
+		"ENTITLEMENT_UNAVAILABLE",
 	]),
 	"fora.v1.DisputeFailureReason": prefixed("DISPUTE_FAILURE_REASON", [
 		"UNSPECIFIED",

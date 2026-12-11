@@ -77,7 +77,7 @@ Signing keys are **not** carried in `fora.json`. Each participant publishes its 
 
 | Field | Type | Required | Description |
 |---|---|---|---|
-| `ver` | string | Yes | Version of this manifest **document**'s layout — `"1.0"`, stamped from `WellKnownManifestVersion`, the constant generated from `fora.proto`, a namespace separate from the RPC envelope `ver` and never derived from it. A manifest layout change bumps both numbers; a protocol change that leaves the manifest untouched bumps only the envelope's. Consumers read it before any other member: a recognised major is accepted whatever the minor, an unrecognised major, a malformed value, or an absent `ver` is refused |
+| `ver` | string | Yes | Version of this manifest **document**'s layout: see `WellKnownManifest.ver` ([reference](/reference/proto-fora/#wellknownmanifest)) |
 | `role` | string | Yes | Participant role — `ROLE_PUBLISHER` for a provider's manifest |
 | `domain` | string | Yes | Canonical domain serving this manifest |
 | `contact` | string | No | Contact email for licensing inquiries |
@@ -134,59 +134,4 @@ The Exchange periodically re-fetches `fora.json` for each provider's domain. If 
 
 ## Protobuf Definition
 
-The `fora.json` structure maps to the `WellKnownManifest` message (with `role=ROLE_PUBLISHER`) in `fora/v1/fora.proto`. Publisher-relevant fields shown; see [Proto: FORA v1](/reference/proto-fora/) for the full message (exchange-only capability fields, etc.):
-
-```protobuf
-message WellKnownManifest {
-  string ver = 1;                                 // "1.0" — document schema, not the RPC envelope
-  Role role = 2;                                  // ROLE_PUBLISHER here
-  string domain = 3;
-  optional string contact = 4;
-  repeated AuthorizedExchange exchanges = 7;      // publisher-only
-  repeated CatalogContributor catalog_contributors = 8;
-  // ... exchange-only capability fields (9-31) omitted ...
-  google.protobuf.Struct ext = 15;
-}
-
-// Pure WBA directory, served at /.well-known/http-message-signatures-directory
-message WBAFile {
-  repeated JsonWebKey keys = 1;
-  optional string revocation_url = 2;   // KeyRevocationList URL
-}
-
-message JsonWebKey {
-  string kty = 2;          // "OKP"
-  string crv = 3;          // "Ed25519"
-  string use = 4;          // "sig"
-  string alg = 5;          // "EdDSA"
-  string x = 6;            // base64url 32-byte public key
-  string not_before = 7;   // RFC3339
-  string not_after = 8;    // RFC3339
-}
-
-message AuthorizedExchange {
-  string domain = 1;
-  string endpoint = 2;
-  ProviderRelationship relationship = 3;
-}
-
-// Third party authorized to push catalog metadata on behalf of a provider.
-message CatalogContributor {
-  string domain = 1;        // e.g., "fernquill.example"
-  string relationship = 2;  // e.g., "verifier", "exchange"
-}
-
-enum Role {
-  ROLE_UNSPECIFIED = 0;
-  ROLE_AGENT = 1;
-  ROLE_EXCHANGE = 2;
-  ROLE_BROKER = 3;
-  ROLE_PUBLISHER = 4;
-}
-
-enum ProviderRelationship {
-  PROVIDER_RELATIONSHIP_UNSPECIFIED = 0;
-  PROVIDER_RELATIONSHIP_DIRECT = 1;
-  PROVIDER_RELATIONSHIP_RESELLER = 2;
-}
-```
+The `fora.json` structure maps to the `WellKnownManifest` message (with `role=ROLE_PUBLISHER`) in `fora/v1/fora.proto`. Its fields, with the rule for each, are on the reference page ([reference](/reference/proto-fora/#wellknownmanifest)).

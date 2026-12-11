@@ -1,7 +1,7 @@
 {
   "$defs": {
     "fora.v1.JsonWebKey": {
-      "description": "FORA v1.0 supports Ed25519 only: kty=\"OKP\", crv=\"Ed25519\", alg=\"EdDSA\".\n Additional curves are a later concern. `alg` is the JOSE name RFC 7517 §4.4\n defines, which is what WG-01 §5.5.1 requires of a JWK alg member. A verifier\n selects a key by its thumbprint, kty, crv and validity window and does not\n read `alg`, so a directory that writes the HTTP Message Signatures name\n (`ed25519`) or no alg at all still verifies. The RFC 9421 signature\n parameter `alg` in Signature-Input is a different field: a FORA signer sets\n it to \"ed25519\", and a verifier also accepts a signature without it, the\n Ed25519 key deciding the algorithm.\n\n Time bounds are RFC3339 strings (sortable, ops-debuggable, avoids the\n JWT nbf/exp collision). At least one key in the served key set (WBAFile.keys)\n MUST have `not_before <= now < not_after`. Verification MUST reject\n signatures whose key falls outside its window. A key that lacks either bound,\n or whose bound is not an RFC3339 timestamp, is never valid. WG-01 defines\n no such members, so this is a deliberate departure: a directory written to\n WG-01 alone must add them before a FORA verifier uses its keys.\n\n Keys carry no `kid`: the RFC 9421 keyid is the RFC 7638 JWK Thumbprint,\n computed locally by the verifier. Carrying a kid alongside the thumbprint\n created a drift surface and is removed.",
+      "description": "FORA v1.0 supports Ed25519 only: kty=\"OKP\", crv=\"Ed25519\", alg=\"EdDSA\".\n Additional curves are a later concern. `alg` is the JOSE name RFC 7517 §4.4\n defines, which is what WG-01 §5.5.1 requires of a JWK alg member. A verifier\n selects a key by its keyid, kty, crv and validity window and does not\n read `alg`, so a directory that writes the HTTP Message Signatures name\n (`ed25519`) or no alg at all still verifies. The RFC 9421 signature\n parameter `alg` in Signature-Input is a different field (see \"Every\n signature: the WG-01 base\" on the authentication page).\n\n In an entitlement key directory, a key that carries a private key member,\n such as `d`, is never valid.\n\n Time bounds are RFC3339 strings (sortable, ops-debuggable, avoids the\n JWT nbf/exp collision). At least one key in the served key set (WBAFile.keys)\n MUST have `not_before <= now < not_after`. Verification MUST reject\n signatures whose key falls outside its window. A key that lacks either bound,\n or whose bound is not an RFC3339 timestamp, is never valid. WG-01 defines\n no such members, so this is a deliberate departure: a directory written to\n WG-01 alone must add them before a FORA verifier uses its keys.\n\n For the RFC 9421 keyid that selects a key, see \"Every signature: the WG-01\n base\" on the authentication page. A `kid` that could differ from the\n thumbprint was a drift surface and was removed in 1.0; profile 1.1 brings it\n back under the rule on `kid`, which keeps it from drifting.",
       "properties": {
         "alg": {
           "default": "",
@@ -13,6 +13,10 @@
           "description": "Curve. FORA v1.0: MUST be \"Ed25519\".",
           "type": "string"
         },
+        "kid": {
+          "description": "The key's RFC 7638 thumbprint (RFC 7517 §4.5). In an entitlement key\n directory it is REQUIRED, and a key whose `kid` is absent or is not its\n thumbprint is never valid. In a WBA directory\n it is absent, and a verifier that finds one ignores it.",
+          "type": "string"
+        },
         "kty": {
           "default": "",
           "description": "Key type. FORA v1.0: MUST be \"OKP\".",
@@ -20,12 +24,12 @@
         },
         "not_after": {
           "default": "",
-          "description": "REQUIRED. RFC3339 timestamp. Key is invalid at and after this instant\n (strict upper bound), and a key without it is never valid.",
+          "description": "REQUIRED. RFC3339 timestamp. Key is invalid at and after this instant\n (strict upper bound).",
           "type": "string"
         },
         "not_before": {
           "default": "",
-          "description": "REQUIRED. RFC3339 timestamp. Key is invalid before this instant, and a key\n without it is never valid.",
+          "description": "REQUIRED. RFC3339 timestamp. Key is invalid before this instant.",
           "type": "string"
         },
         "use": {
@@ -45,18 +49,17 @@
   },
   "$id": "fora.v1.WBAFile.schema.json",
   "$schema": "https://json-schema.org/draft/2020-12/schema",
-  "description": "WBAFile — Pure Web Bot Auth directory served at the WBA-canonical well-known\n path (/.well-known/http-message-signatures-directory), over https, with\n status 200 and no redirect, as application/http-message-signatures-directory+json.\n The response is signed once per listed key under\n tag=\"http-message-signatures-directory\", covering \"@authority\";req and\n content-digest. A JOSE JWK Set per RFC 7517 §5 plus a directory-level\n revocation pointer. JWKs carry no kid; the\n RFC 9421 keyid is the RFC 7638 JWK Thumbprint. Off-the-shelf WBA verifiers\n read the `keys` array and ignore FORA's extra members (per-key\n not_before/not_after, and revocation_url) per RFC 7517 §5. A FORA verifier\n does not: it requires each key's bounds and uses only the keys whose\n response signature verifies (see `keys`).",
+  "description": "WBAFile — Pure Web Bot Auth key directory, a JOSE JWK Set per RFC 7517 §5\n plus a directory-level revocation pointer. Where it is served, its media type\n and signed response, and how a verifier reads it: see \"Key Directory\" on the\n authentication page.",
   "properties": {
     "keys": {
-      "description": "RFC 7517 JWK Set \"keys\" member. FORA v1: Ed25519 (OKP) keys, each with\n not_before/not_after FORA extension members, which a FORA verifier\n requires (see JsonWebKey). A verifier uses only the keys whose response\n signature verifies; WG-01 Appendix B.1 only RECOMMENDS signing the\n response, and FORA requires it.",
+      "description": "RFC 7517 JWK Set \"keys\" member: the directory's keys (see JsonWebKey).",
       "items": {
         "$ref": "#/$defs/fora.v1.JsonWebKey"
       },
       "type": "array"
     },
     "revocation_url": {
-      "description": "The URL MUST be absolute and on the same host AND PORT that serve this\n directory, or on a subdomain of that host on that port. A consumer MUST NOT\n poll a revocation_url anywhere else: a directory is fetched from whichever\n host a signature names, before that signature is checked, so a list on an\n unrelated host would let any party aim every verifier's poller at a host of\n its choosing. A list named anywhere else therefore revokes nothing, and a\n party that serves one directory per host advertises a separate\n revocation_url in each. The host match is on a full dot-delimited label\n boundary, and a port equal to the scheme's default and an omitted port are\n the SAME port. The protocol names no path for the list: the publishing party\n chooses it, and a consumer reads it from this field and never derives it.",
-      "title": "Directory-level emergency revocation channel. One per directory; the list\n it points to enumerates revoked key thumbprints. Consumers poll on a 300s\n cadence (±10% jitter) and replace their local revoked set with the response.\n The list revokes keys of this directory only: a consumer checks a\n signature against the list of the directory that published its key, and\n never applies this list to another party's key. A fetch of the list MAY\n follow up to five redirects (see \"Redirects\" under Well-Known Discovery).",
+      "description": "Directory-level emergency revocation channel, one per directory: the URL\n of a KeyRevocationList. Where it may sit, how consumers poll and read it,\n and whose keys it revokes: see \"Emergency Revocation\" and \"Whose list\n revokes whose key\" on the authentication page.",
       "type": "string"
     }
   },

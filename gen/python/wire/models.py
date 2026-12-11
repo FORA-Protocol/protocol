@@ -38,11 +38,11 @@ class AgentAcceptancePayload(WireModel):
     )
     requester_domain: str | None = Field(
         '',
-        description='Requester domain (Requester.domain) the acceptance is bound to: the host of\n the key directory the acceptance verifies against. Never empty.',
+        description='Requester domain (Requester.domain) the acceptance is bound to (non-empty\n requester rule: see AgentAcceptance; the key it verifies against: see\n "Projected execute requests" on the authentication page).',
     )
     requester_id: str | None = Field(
         '',
-        description='Requester label (Requester.id) the acceptance is bound to. Never empty.',
+        description='Requester label (Requester.id) the acceptance is bound to (non-empty\n requester rule: see AgentAcceptance).',
     )
 
 
@@ -61,11 +61,11 @@ class AgentRequestAcceptancePayload(WireModel):
     )
     requester_domain: str | None = Field(
         '',
-        description='Requester.domain of the request. Non-empty (see AgentRequestAcceptance).',
+        description='Requester.domain of the request (non-empty requester rule: see\n AgentAcceptance).',
     )
     requester_id: str | None = Field(
         '',
-        description='Requester.id of the request. Non-empty (see AgentRequestAcceptance).',
+        description='Requester.id of the request (non-empty requester rule: see AgentAcceptance).',
     )
 
 
@@ -146,54 +146,62 @@ class Cost(WireModel):
 class Delegation(WireModel):
     expires_at: AwareDatetime | None = Field(
         None,
-        description="Mirror of the chain's earliest `exp`. The Exchange MUST reject an expired\n token; the signed `exp` values decide, not this field.",
+        description='Deprecated in 1.1. For its 1.0 meaning, see "The Delegation Message" on\n the authentication page.',
     )
     ext: dict[str, Any] | None = Field(None, description='Extension point')
     ext_critical: list[str] | None = Field(
         None,
-        description='Critical extension keys (COSE crit pattern, RFC 9052).\n Lists keys within ext that the consumer MUST understand.\n Unknown keys in this list → reject with UNKNOWN_CRITICAL_EXTENSION.\n Empty (default) → all ext keys are safe to ignore.',
+        description='Critical extension keys (COSE crit pattern, RFC 9052): see "Critical\n extensions" in the file header.',
     )
     issuer: str | None = Field(
         None,
-        description="Mirror of the ROOT token's `iss`, the identity configured with the trusted\n key (never an intermediate or terminal issuer). Informational: the\n Exchange never discovers a key from it, through OIDC, JWKS or otherwise.",
+        description='Deprecated in 1.1. For its 1.0 meaning, see "The Delegation Message" on\n the authentication page.',
+    )
+    links: list[str] | None = Field(
+        None,
+        description='The Broker-to-Broker links, in order, each a fora-link+jwt (see "Link\n claims" on the authentication page). A Broker that hands the query to\n another Broker appends one link and never edits the earlier entries. Their\n limit: see\n WellKnownManifest.max_intermediary_hops. A direct call or a route through\n one Broker carries none.',
     )
     max_accesses: conint(ge=-2147483648, le=2147483647) | None = Field(
         None,
-        description='Maximum number of accesses allowed under this delegation.\n Exchange tracks cumulative access count against this cap.\n Deny with DENIAL_REASON_QUOTA_EXCEEDED when count >= limit.\n For subscriptions with "10,000 accesses/month", this carries the ceiling.',
+        description='Deprecated in 1.1 (for its 1.0 meaning, see "The Delegation Message" on\n the authentication page). In 1.1 an entitlement states its allowance in its\n `fora_quotas` claim.',
     )
     max_spend_cents: int | None = Field(
         None,
-        description='Maximum spend in currency minor units (e.g., cents for USD).\n Exchange tracks cumulative spend against this cap.',
+        description='Deprecated in 1.1. For its 1.0 meaning, see "The Delegation Message" on\n the authentication page.',
+    )
+    presentation: str | None = Field(
+        '',
+        description='The agent\'s presentation: one fora-presentation+jwt (see "Presentation\n claims" on the authentication page; for what a Broker does with it, see\n "What a Broker does with a presentation" there). Empty: no presentation, so\n the request gets public terms only.',
     )
     principal_domain: str | None = Field(
         '',
-        description="Mirror of the ROOT token's `iss`, the configured trust anchor's identity.\n Informational: no key is looked up from it, and it establishes no trust.",
+        description='Deprecated in 1.1 (see the message comment). For its 1.0 meaning, see\n "The Delegation Message" on the authentication page.',
     )
     principal_id: str | None = Field(
         '',
-        description='Principal\'s identifier (e.g., "user@thistlecomb.example", "marketdata.example.com").\n Informational; not read by the verifier.',
+        description='Deprecated in 1.1. For its 1.0 meaning, see "The Delegation Message" on\n the authentication page.',
     )
     quota_period: str | None = Field(
         None,
-        description='Quota reset period. How often the access/spend counters reset.\n Example: 30 days for monthly subscriptions — "2592000s" on the wire\n (proto-JSON encodes Duration as seconds; "720h" is not accepted).\n When absent, the quota is lifetime (bounded only by expires_at).',
+        description='Deprecated in 1.1 (for its 1.0 meaning, see "The Delegation Message" on\n the authentication page). In 1.1 a quota entry\'s window and the\n entitlement\'s period decide it.',
     )
     revocation_uri: str | None = Field(
         None,
-        description='Informational. Revocation lookup is not part of the delegation profile:\n the verifier never fetches this URI. A chain is invalidated early by\n withdrawing the configured root key.',
+        description='Deprecated in 1.1. For its 1.0 meaning, see "The Delegation Message" on\n the authentication page.',
     )
     scopes: list[str] | None = Field(
         None,
-        description="Mirror of the terminal token's effective scopes. In the chain, each\n child's scopes are covered by its parent's under the scope-matching rule\n on Requester.scopes (attenuation — can only narrow, not widen).",
+        description='Deprecated in 1.1 (for its 1.0 meaning, see "The Delegation Message" on\n the authentication page). In 1.1 the entitlements in `presentation` carry\n the scopes.',
     )
     token: (
         constr(pattern=r'^[A-Za-z0-9+/]{0,43691}={0,2}$', max_length=43692) | None
     ) = Field(
         '',
-        description='Token bytes. A JWT (base64url-encoded JWS). At most 32768 bytes: the\n complete chain, every embedded parent included, must fit. The limit is a\n wire rule, checked before the token is parsed and independent of whether\n the bytes are a valid JWT; a longer token is an invalid request, not a\n per-item denial.',
+        description='Deprecated in 1.1. For its 1.0 meaning, see "The Delegation Message" on\n the authentication page.',
     )
     token_format: str | None = Field(
         '',
-        description='Token format: "jwt" (default). Empty is treated as "jwt". The field stays\n open for a future format.',
+        description='Deprecated in 1.1. For its 1.0 meaning, see "The Delegation Message" on\n the authentication page.',
     )
 
 
@@ -226,6 +234,8 @@ class DenialReason(Enum):
     DENIAL_REASON_UNKNOWN_CRITICAL_EXTENSION = (
         'DENIAL_REASON_UNKNOWN_CRITICAL_EXTENSION'
     )
+    DENIAL_REASON_ENTITLEMENT_INVALID = 'DENIAL_REASON_ENTITLEMENT_INVALID'
+    DENIAL_REASON_ENTITLEMENT_UNAVAILABLE = 'DENIAL_REASON_ENTITLEMENT_UNAVAILABLE'
 
 
 class DiscoveryMethod(Enum):
@@ -274,7 +284,7 @@ class DisputeRequest(WireModel):
     ext: dict[str, Any] | None = Field(None, description='Extension point')
     ext_critical: list[str] | None = Field(
         None,
-        description='Critical extension keys (COSE crit pattern, RFC 9052).\n Lists keys within ext that the consumer MUST understand.\n Unknown keys in this list → reject with UNKNOWN_CRITICAL_EXTENSION.\n Empty (default) → all ext keys are safe to ignore.',
+        description='Critical extension keys (COSE crit pattern, RFC 9052): see "Critical\n extensions" in the file header.',
     )
     idempotency_key: constr(min_length=1, max_length=255) = Field(
         ...,
@@ -295,7 +305,7 @@ class DisputeRequest(WireModel):
     transaction_id: str | None = Field('', description='Transaction being disputed.')
     ver: str | None = Field(
         '',
-        description='FORA protocol version — "1.0". Stamped by the sender from a single\n constant; advisory on receive. See "Protocol version" in the file header.',
+        description='FORA protocol version — "1.1". Stamped by the sender from a single\n constant; advisory on receive. See "Protocol version" in the file header.',
     )
 
 
@@ -319,7 +329,7 @@ class DomainVerificationChallenge(WireModel):
     ext: dict[str, Any] | None = Field(None, description='Extension point')
     ext_critical: list[str] | None = Field(
         None,
-        description='Critical extension keys (COSE crit pattern, RFC 9052).\n Lists keys within ext that the consumer MUST understand.\n Unknown keys in this list → reject with UNKNOWN_CRITICAL_EXTENSION.\n Empty (default) → all ext keys are safe to ignore.',
+        description='Critical extension keys (COSE crit pattern, RFC 9052): see "Critical\n extensions" in the file header.',
     )
     token: str | None = Field(
         '',
@@ -327,7 +337,7 @@ class DomainVerificationChallenge(WireModel):
     )
     ver: str | None = Field(
         '',
-        description='FORA protocol version — "1.0". Stamped by the sender from a single\n constant; advisory on receive. See "Protocol version" in the file header.',
+        description='FORA protocol version — "1.1". Stamped by the sender from a single\n constant; advisory on receive. See "Protocol version" in the file header.',
     )
     verification_url: str | None = Field(
         '', description='The exact URL the Exchange will fetch to verify.'
@@ -350,7 +360,7 @@ class DomainVerificationConfirmation(WireModel):
     ext: dict[str, Any] | None = Field(None, description='Extension point')
     ext_critical: list[str] | None = Field(
         None,
-        description='Critical extension keys (COSE crit pattern, RFC 9052).\n Lists keys within ext that the consumer MUST understand.\n Unknown keys in this list → reject with UNKNOWN_CRITICAL_EXTENSION.\n Empty (default) → all ext keys are safe to ignore.',
+        description='Critical extension keys (COSE crit pattern, RFC 9052): see "Critical\n extensions" in the file header.',
     )
     signing_key: str | None = Field(
         None,
@@ -361,7 +371,7 @@ class DomainVerificationConfirmation(WireModel):
     )
     ver: str | None = Field(
         '',
-        description='FORA protocol version — "1.0". Stamped by the sender from a single\n constant; advisory on receive. See "Protocol version" in the file header.',
+        description='FORA protocol version — "1.1". Stamped by the sender from a single\n constant; advisory on receive. See "Protocol version" in the file header.',
     )
 
 
@@ -406,11 +416,11 @@ class DomainVerificationRequest(WireModel):
     ext: dict[str, Any] | None = Field(None, description='Extension point')
     ext_critical: list[str] | None = Field(
         None,
-        description='Critical extension keys (COSE crit pattern, RFC 9052).\n Lists keys within ext that the consumer MUST understand.\n Unknown keys in this list → reject with UNKNOWN_CRITICAL_EXTENSION.\n Empty (default) → all ext keys are safe to ignore.',
+        description='Critical extension keys (COSE crit pattern, RFC 9052): see "Critical\n extensions" in the file header.',
     )
     ver: str | None = Field(
         '',
-        description='FORA protocol version — "1.0". Stamped by the sender from a single\n constant; advisory on receive. See "Protocol version" in the file header.',
+        description='FORA protocol version — "1.1". Stamped by the sender from a single\n constant; advisory on receive. See "Protocol version" in the file header.',
     )
 
 
@@ -418,7 +428,7 @@ class DomainVerificationResult(WireModel):
     ext: dict[str, Any] | None = Field(None, description='Extension point')
     ext_critical: list[str] | None = Field(
         None,
-        description='Critical extension keys (COSE crit pattern, RFC 9052).\n Lists keys within ext that the consumer MUST understand.\n Unknown keys in this list → reject with UNKNOWN_CRITICAL_EXTENSION.\n Empty (default) → all ext keys are safe to ignore.',
+        description='Critical extension keys (COSE crit pattern, RFC 9052): see "Critical\n extensions" in the file header.',
     )
     key_id: str | None = Field(
         None,
@@ -430,8 +440,24 @@ class DomainVerificationResult(WireModel):
     )
     ver: str | None = Field(
         '',
-        description='FORA protocol version — "1.0". Stamped by the sender from a single\n constant; advisory on receive. See "Protocol version" in the file header.',
+        description='FORA protocol version — "1.1". Stamped by the sender from a single\n constant; advisory on receive. See "Protocol version" in the file header.',
     )
+
+
+class Enrollment(WireModel):
+    enroll_uri: str | None = Field(
+        '',
+        description='Where the human enrolls. An agent refuses an enroll_uri that is not on the\n origin of the entitlement_endpoint it called.',
+    )
+    user_code: str | None = Field(
+        '',
+        description='The code the human enters at enroll_uri, which ties the enrollment to this\n agent.',
+    )
+
+
+class EntitlementPeriod(WireModel):
+    end: AwareDatetime | None = None
+    start: AwareDatetime | None = None
 
 
 class GetAccountStatusRequest(WireModel):
@@ -445,11 +471,11 @@ class GetAccountStatusRequest(WireModel):
     ext: dict[str, Any] | None = Field(None, description='Extension point')
     ext_critical: list[str] | None = Field(
         None,
-        description='Critical extension keys (COSE crit pattern, RFC 9052).\n Lists keys within ext that the consumer MUST understand.\n Unknown keys in this list → reject with UNKNOWN_CRITICAL_EXTENSION.\n Empty (default) → all ext keys are safe to ignore.',
+        description='Critical extension keys (COSE crit pattern, RFC 9052): see "Critical\n extensions" in the file header.',
     )
     ver: str | None = Field(
         '',
-        description='FORA protocol version — "1.0". Stamped by the sender from a single\n constant; advisory on receive. See "Protocol version" in the file header.',
+        description='FORA protocol version — "1.1". Stamped by the sender from a single\n constant; advisory on receive. See "Protocol version" in the file header.',
     )
 
 
@@ -468,7 +494,7 @@ class GetAccountStatusResponse(WireModel):
     ext: dict[str, Any] | None = Field(None, description='Extension point')
     ext_critical: list[str] | None = Field(
         None,
-        description='Critical extension keys (COSE crit pattern, RFC 9052).\n Lists keys within ext that the consumer MUST understand.\n Unknown keys in this list → reject with UNKNOWN_CRITICAL_EXTENSION.\n Empty (default) → all ext keys are safe to ignore.',
+        description='Critical extension keys (COSE crit pattern, RFC 9052): see "Critical\n extensions" in the file header.',
     )
     terms_digest: (
         constr(
@@ -481,7 +507,26 @@ class GetAccountStatusResponse(WireModel):
     )
     ver: str | None = Field(
         '',
-        description='FORA protocol version — "1.0". Stamped by the sender from a single\n constant; advisory on receive. See "Protocol version" in the file header.',
+        description='FORA protocol version — "1.1". Stamped by the sender from a single\n constant; advisory on receive. See "Protocol version" in the file header.',
+    )
+
+
+class GetSubscriptionStatusRequest(WireModel):
+    ext: dict[str, Any] | None = Field(None, description='Extension point')
+    ext_critical: list[str] | None = Field(
+        None,
+        description='Critical extension keys (COSE crit pattern, RFC 9052): see "Critical\n extensions" in the file header.',
+    )
+    issuer: constr(
+        pattern=r'^[A-Za-z0-9]([A-Za-z0-9-]*[A-Za-z0-9])?(\.[A-Za-z0-9]([A-Za-z0-9-]*[A-Za-z0-9])?)*(:(6553[0-5]|655[0-2][0-9]|65[0-4][0-9]{2}|6[0-4][0-9]{3}|[1-5][0-9]{4}|[1-9][0-9]{0,3}))?$',
+        max_length=260,
+    ) = Field(
+        ...,
+        description="REQUIRED. Bare host of the issuer this request is addressed to: the\n request's recipient field, as in IssueEntitlementsRequest.issuer.",
+    )
+    ver: str | None = Field(
+        '',
+        description='FORA protocol version — "1.1". Stamped by the sender from a single\n constant; advisory on receive. See "Protocol version" in the file header.',
     )
 
 
@@ -495,19 +540,48 @@ class IngestionSource(Enum):
     INGESTION_SOURCE_CATALOG_API = 'INGESTION_SOURCE_CATALOG_API'
 
 
+class IssuanceStatus(Enum):
+    ISSUANCE_STATUS_ISSUED = 'ISSUANCE_STATUS_ISSUED'
+    ISSUANCE_STATUS_ENROLLMENT_REQUIRED = 'ISSUANCE_STATUS_ENROLLMENT_REQUIRED'
+    ISSUANCE_STATUS_PENDING = 'ISSUANCE_STATUS_PENDING'
+
+
+class IssueEntitlementsRequest(WireModel):
+    ext: dict[str, Any] | None = Field(None, description='Extension point')
+    ext_critical: list[str] | None = Field(
+        None,
+        description='Critical extension keys (COSE crit pattern, RFC 9052): see "Critical\n extensions" in the file header.',
+    )
+    issuer: constr(
+        pattern=r'^[A-Za-z0-9]([A-Za-z0-9-]*[A-Za-z0-9])?(\.[A-Za-z0-9]([A-Za-z0-9-]*[A-Za-z0-9])?)*(:(6553[0-5]|655[0-2][0-9]|65[0-4][0-9]{2}|6[0-4][0-9]{3}|[1-5][0-9]{4}|[1-9][0-9]{0,3}))?$',
+        max_length=260,
+    ) = Field(
+        ...,
+        description='REQUIRED. Bare host of the issuer this request is addressed to: the\n request\'s recipient field, under the rule "Request recipient" in the file\n header.',
+    )
+    ver: str | None = Field(
+        '',
+        description='FORA protocol version — "1.1". Stamped by the sender from a single\n constant; advisory on receive. See "Protocol version" in the file header.',
+    )
+
+
 class JsonWebKey(WireModel):
     alg: str | None = Field(
         '', description='Signing algorithm. FORA v1.0: MUST be "EdDSA".'
     )
     crv: str | None = Field('', description='Curve. FORA v1.0: MUST be "Ed25519".')
+    kid: str | None = Field(
+        None,
+        description="The key's RFC 7638 thumbprint (RFC 7517 §4.5). In an entitlement key\n directory it is REQUIRED, and a key whose `kid` is absent or is not its\n thumbprint is never valid. In a WBA directory\n it is absent, and a verifier that finds one ignores it.",
+    )
     kty: str | None = Field('', description='Key type. FORA v1.0: MUST be "OKP".')
     not_after: str | None = Field(
         '',
-        description='REQUIRED. RFC3339 timestamp. Key is invalid at and after this instant\n (strict upper bound), and a key without it is never valid.',
+        description='REQUIRED. RFC3339 timestamp. Key is invalid at and after this instant\n (strict upper bound).',
     )
     not_before: str | None = Field(
         '',
-        description='REQUIRED. RFC3339 timestamp. Key is invalid before this instant, and a key\n without it is never valid.',
+        description='REQUIRED. RFC3339 timestamp. Key is invalid before this instant.',
     )
     use: str | None = Field(
         '', description='Intended key use. FORA v1.0: MUST be "sig".'
@@ -638,7 +712,7 @@ class PushResourcesResponse(WireModel):
     ext: dict[str, Any] | None = Field(None, description='Extension point')
     ext_critical: list[str] | None = Field(
         None,
-        description='Critical extension keys (COSE crit pattern, RFC 9052).\n Lists keys within ext that the consumer MUST understand.\n Unknown keys in this list → reject with UNKNOWN_CRITICAL_EXTENSION.\n Empty (default) → all ext keys are safe to ignore.',
+        description='Critical extension keys (COSE crit pattern, RFC 9052): see "Critical\n extensions" in the file header.',
     )
     rejected: conint(ge=-2147483648, le=2147483647) | None = Field(
         None,
@@ -646,7 +720,7 @@ class PushResourcesResponse(WireModel):
     )
     ver: str | None = Field(
         '',
-        description='FORA protocol version — "1.0". Stamped by the sender from a single\n constant; advisory on receive. See "Protocol version" in the file header.',
+        description='FORA protocol version — "1.1". Stamped by the sender from a single\n constant; advisory on receive. See "Protocol version" in the file header.',
     )
     warnings: list[str] | None = Field(
         None,
@@ -689,7 +763,7 @@ class RefreshCatalogRequest(WireModel):
     tenant_id: str | None = Field('', description='Tenant identifier')
     ver: str | None = Field(
         '',
-        description='FORA protocol version — "1.0". Stamped by the sender from a single\n constant; advisory on receive. See "Protocol version" in the file header.',
+        description='FORA protocol version — "1.1". Stamped by the sender from a single\n constant; advisory on receive. See "Protocol version" in the file header.',
     )
 
 
@@ -697,7 +771,7 @@ class RefreshCatalogResponse(WireModel):
     started: bool | None = Field(False, description='Whether the refresh was started')
     ver: str | None = Field(
         '',
-        description='FORA protocol version — "1.0". Stamped by the sender from a single\n constant; advisory on receive. See "Protocol version" in the file header.',
+        description='FORA protocol version — "1.1". Stamped by the sender from a single\n constant; advisory on receive. See "Protocol version" in the file header.',
     )
 
 
@@ -712,7 +786,7 @@ class RegisterRequest(WireModel):
     ext: dict[str, Any] | None = Field(None, description='Extension point')
     ext_critical: list[str] | None = Field(
         None,
-        description='Critical extension keys (COSE crit pattern, RFC 9052).\n Lists keys within ext that the consumer MUST understand.\n Unknown keys in this list → reject with UNKNOWN_CRITICAL_EXTENSION.\n Empty (default) → all ext keys are safe to ignore.',
+        description='Critical extension keys (COSE crit pattern, RFC 9052): see "Critical\n extensions" in the file header.',
     )
     registration_data: dict[str, Any] | None = Field(
         None,
@@ -729,7 +803,7 @@ class RegisterRequest(WireModel):
     )
     ver: str | None = Field(
         '',
-        description='FORA protocol version — "1.0". Stamped by the sender from a single\n constant; advisory on receive. See "Protocol version" in the file header.',
+        description='FORA protocol version — "1.1". Stamped by the sender from a single\n constant; advisory on receive. See "Protocol version" in the file header.',
     )
 
 
@@ -745,11 +819,11 @@ class RegisterResponse(WireModel):
     ext: dict[str, Any] | None = Field(None, description='Extension point')
     ext_critical: list[str] | None = Field(
         None,
-        description='Critical extension keys (COSE crit pattern, RFC 9052).\n Lists keys within ext that the consumer MUST understand.\n Unknown keys in this list → reject with UNKNOWN_CRITICAL_EXTENSION.\n Empty (default) → all ext keys are safe to ignore.',
+        description='Critical extension keys (COSE crit pattern, RFC 9052): see "Critical\n extensions" in the file header.',
     )
     ver: str | None = Field(
         '',
-        description='FORA protocol version — "1.0". Stamped by the sender from a single\n constant; advisory on receive. See "Protocol version" in the file header.',
+        description='FORA protocol version — "1.1". Stamped by the sender from a single\n constant; advisory on receive. See "Protocol version" in the file header.',
     )
 
 
@@ -795,7 +869,7 @@ class RemoveResourcesResponse(WireModel):
     )
     ver: str | None = Field(
         '',
-        description='FORA protocol version — "1.0". Stamped by the sender from a single\n constant; advisory on receive. See "Protocol version" in the file header.',
+        description='FORA protocol version — "1.1". Stamped by the sender from a single\n constant; advisory on receive. See "Protocol version" in the file header.',
     )
 
 
@@ -807,7 +881,7 @@ class ReportingObligation(WireModel):
     ext: dict[str, Any] | None = Field(None, description='Extension point')
     ext_critical: list[str] | None = Field(
         None,
-        description='Critical extension keys (COSE crit pattern, RFC 9052).\n Lists keys within ext that the consumer MUST understand.\n Unknown keys in this list → reject with UNKNOWN_CRITICAL_EXTENSION.\n Empty (default) → all ext keys are safe to ignore.',
+        description='Critical extension keys (COSE crit pattern, RFC 9052): see "Critical\n extensions" in the file header.',
     )
     required: bool | None = Field(
         False, description='Whether post-usage reporting is required.'
@@ -876,7 +950,7 @@ class RequestConstraints(WireModel):
         | None
     ) = Field(
         None,
-        description='Authorized Exchange domains, in the shape "Request recipient" defines in the\n file header. Broker queries only these. This is a FILTER over third parties,\n not an address — the recipient of the request carrying it is a separate\n question.',
+        description='Authorized Exchange domains, in the shape of the one host comparison rule\n (see "The one host comparison rule" on the authentication page). Broker\n queries only these. This is a FILTER over third parties,\n not an address — the recipient of the request carrying it is a separate\n question.',
     )
     max_data_age: str | None = Field(
         None,
@@ -884,7 +958,7 @@ class RequestConstraints(WireModel):
     )
     max_hops: conint(ge=-2147483648, le=2147483647) | None = Field(
         None,
-        description="Maximum number of hops the agent will allow its discovery to travel. It\n rides only on DiscoveryRequest, which terminates at the Broker, and a\n Broker originates its own queries rather than forwarding the agent's\n request, so no party receives or enforces it in this version: an Exchange\n never sees it, and an Exchange's own cap is\n WellKnownManifest.max_intermediary_hops. The field is kept for multi-hop\n Broker discovery, an open protocol question. Absent = no cap stated.",
+        description='DEPRECATED in profile 1.1, and removed in 2.0. The hops the agent would\n allow its discovery to travel. It rides only on DiscoveryRequest, so no\n Exchange sees it, and no party enforces it.',
     )
     max_price: Cost | None = Field(
         None, description='Maximum price the agent is willing to pay.'
@@ -908,7 +982,7 @@ class RequestConstraints(WireModel):
         | None
     ) = Field(
         None,
-        description='Exchanges the agent has existing relationships with (subscriptions,\n contracts). The Broker SHOULD prefer these when resource is\n available — subscription resource has zero marginal cost.',
+        description='Exchanges the agent has existing relationships with (subscriptions,\n contracts). The Broker SHOULD prefer these when resource is\n available.',
     )
     reporting_capable: bool | None = Field(
         None, description='Whether the agent supports post-usage reporting.'
@@ -941,7 +1015,7 @@ class ResourceAttestation(WireModel):
     )
     keyid: str | None = Field(
         '',
-        description="RFC 7638 JWK Thumbprint (the RFC 9421 keyid) of the verifier's\n attestation-signing key, resolved against the verifier's WBA directory\n (WBAFile.keys). Identifies which Ed25519 key signed this attestation.\n Enables key rotation: new keys are published with overlapping validity,\n new attestations use the new key's thumbprint, old attestations remain\n verifiable while the old key is still published.",
+        description="The keyid of the verifier's attestation-signing key, its RFC 7638\n thumbprint, resolved against the verifier's WBA directory (WBAFile.keys).\n Identifies\n which Ed25519 key signed this attestation. Enables key rotation: new keys\n are published with overlapping validity, new attestations use the new key's\n thumbprint, old attestations remain verifiable while the old key is still\n published.",
     )
     signature: str | None = Field(
         '',
@@ -1028,6 +1102,11 @@ class Role(Enum):
     ROLE_PUBLISHER = 'ROLE_PUBLISHER'
 
 
+class ScopeLabel(WireModel):
+    label: str | None = ''
+    scope: str | None = ''
+
+
 class SetReportingPolicyRequest(WireModel):
     policy: ReportingPolicy = Field(
         ...,
@@ -1035,7 +1114,7 @@ class SetReportingPolicyRequest(WireModel):
     )
     ver: str | None = Field(
         '',
-        description='FORA protocol version — "1.0". Stamped by the sender from a single\n constant; advisory on receive. See "Protocol version" in fora.proto.',
+        description='FORA protocol version — "1.1". Stamped by the sender from a single\n constant; advisory on receive. See "Protocol version" in fora.proto.',
     )
 
 
@@ -1045,7 +1124,7 @@ class SetReportingPolicyResponse(WireModel):
     )
     ver: str | None = Field(
         '',
-        description='FORA protocol version — "1.0". Stamped by the sender from a single\n constant; advisory on receive. See "Protocol version" in fora.proto.',
+        description='FORA protocol version — "1.1". Stamped by the sender from a single\n constant; advisory on receive. See "Protocol version" in fora.proto.',
     )
 
 
@@ -1069,6 +1148,14 @@ class SubscriptionQuotaInfo(WireModel):
         None,
         description='What is being metered. Distinguishes access count quotas from\n spend quotas from burst limits.\n Standard values: "accesses", "tokens", "spend_cents", "burst"',
     )
+
+
+class SubscriptionStatus(Enum):
+    SUBSCRIPTION_STATUS_ACTIVE = 'SUBSCRIPTION_STATUS_ACTIVE'
+    SUBSCRIPTION_STATUS_PENDING = 'SUBSCRIPTION_STATUS_PENDING'
+    SUBSCRIPTION_STATUS_PAST_DUE = 'SUBSCRIPTION_STATUS_PAST_DUE'
+    SUBSCRIPTION_STATUS_ENDING = 'SUBSCRIPTION_STATUS_ENDING'
+    SUBSCRIPTION_STATUS_ENDED = 'SUBSCRIPTION_STATUS_ENDED'
 
 
 class TenantFeeRate(WireModel):
@@ -1099,7 +1186,7 @@ class TransactionDenial(WireModel):
         | None
     ) = Field(
         None,
-        description='Bare host of the Exchange that PRODUCED this denial, in the form "Request\n recipient" defines in the file header. Not an echo of what the caller sent:\n on a relayed or fanned-out execute the request went to a Broker, so the\n Exchange that refused may not be one the agent named (through\n BrokerService.ExecuteTransaction this detail reaches the agent inside\n UpstreamRefusal.detail, beside UpstreamRefusal.party). Carrying it here is\n what lets ACCOUNT_NOT_REGISTERED be actionable — the agent learns where to\n call Register without fetching a manifest to work it out. NOTHING SIGNS THIS\n VALUE: it rides in a response, and on a relayed path the response passed\n through an intermediary, so this field is exactly the unsigned addressing\n the request-side `exchange` field exists to refuse. Treat it as a HINT, not\n an instruction. Before acting on it — and registering is a consequential act,\n handing an operator\'s business data and a signed acceptance of that\n Exchange\'s terms to whoever answers — a caller MUST check the value against\n a domain it already trusts for this transaction: the signed `offer.exchange`\n of the items in the refused request, or its own RequestConstraints.exchanges\n set. A value matching neither is reported to the caller and never dialled,\n because a hostile intermediary that could choose it would be choosing where\n an unattended agent registers.',
+        description='Bare host of the Exchange that PRODUCED this denial, in the shape of the one\n host comparison rule (see "The one host comparison rule" on the\n authentication page). Not an echo of what the caller sent:\n on a relayed or fanned-out execute the request went to a Broker, so the\n Exchange that refused may not be one the agent named (through\n BrokerService.ExecuteTransaction this detail reaches the agent inside\n UpstreamRefusal.detail, beside UpstreamRefusal.party). Carrying it here is\n what lets ACCOUNT_NOT_REGISTERED be actionable — the agent learns where to\n call Register without fetching a manifest to work it out. NOTHING SIGNS THIS\n VALUE: it rides in a response, and on a relayed path the response passed\n through an intermediary, so this field is exactly the unsigned addressing\n the request-side `exchange` field exists to refuse. Treat it as a HINT, not\n an instruction. Before acting on it — and registering is a consequential act,\n handing an operator\'s business data and a signed acceptance of that\n Exchange\'s terms to whoever answers — a caller MUST check the value against\n a domain it already trusts for this transaction: the signed `offer.exchange`\n of the items in the refused request, or its own RequestConstraints.exchanges\n set. A value matching neither is reported to the caller and never dialled,\n because a hostile intermediary that could choose it would be choosing where\n an unattended agent registers.',
     )
     offer_id: str | None = Field(
         None,
@@ -1141,7 +1228,7 @@ class UsageReportResponse(WireModel):
     ext: dict[str, Any] | None = Field(None, description='Extension point')
     ext_critical: list[str] | None = Field(
         None,
-        description='Critical extension keys (COSE crit pattern, RFC 9052).\n Lists keys within ext that the consumer MUST understand.\n Unknown keys in this list → reject with UNKNOWN_CRITICAL_EXTENSION.\n Empty (default) → all ext keys are safe to ignore.',
+        description='Critical extension keys (COSE crit pattern, RFC 9052): see "Critical\n extensions" in the file header.',
     )
     report_id: str | None = Field(
         '',
@@ -1149,18 +1236,18 @@ class UsageReportResponse(WireModel):
     )
     ver: str | None = Field(
         '',
-        description='FORA protocol version — "1.0". Stamped by the sender from a single\n constant; advisory on receive. See "Protocol version" in the file header.',
+        description='FORA protocol version — "1.1". Stamped by the sender from a single\n constant; advisory on receive. See "Protocol version" in the file header.',
     )
 
 
 class WBAFile(WireModel):
     keys: list[JsonWebKey] | None = Field(
         None,
-        description='RFC 7517 JWK Set "keys" member. FORA v1: Ed25519 (OKP) keys, each with\n not_before/not_after FORA extension members, which a FORA verifier\n requires (see JsonWebKey). A verifier uses only the keys whose response\n signature verifies; WG-01 Appendix B.1 only RECOMMENDS signing the\n response, and FORA requires it.',
+        description='RFC 7517 JWK Set "keys" member: the directory\'s keys (see JsonWebKey).',
     )
     revocation_url: str | None = Field(
         None,
-        description='Directory-level emergency revocation channel. One per directory; the list\n it points to enumerates revoked key thumbprints. Consumers poll on a 300s\n cadence (±10% jitter) and replace their local revoked set with the response.\n The list revokes keys of this directory only: a consumer checks a\n signature against the list of the directory that published its key, and\n never applies this list to another party\'s key. A fetch of the list MAY\n follow up to five redirects (see "Redirects" under Well-Known Discovery).\n\nThe URL MUST be absolute and on the same host AND PORT that serve this\n directory, or on a subdomain of that host on that port. A consumer MUST NOT\n poll a revocation_url anywhere else: a directory is fetched from whichever\n host a signature names, before that signature is checked, so a list on an\n unrelated host would let any party aim every verifier\'s poller at a host of\n its choosing. A list named anywhere else therefore revokes nothing, and a\n party that serves one directory per host advertises a separate\n revocation_url in each. The host match is on a full dot-delimited label\n boundary, and a port equal to the scheme\'s default and an omitted port are\n the SAME port. The protocol names no path for the list: the publishing party\n chooses it, and a consumer reads it from this field and never derives it.',
+        description='Directory-level emergency revocation channel, one per directory: the URL\n of a KeyRevocationList. Where it may sit, how consumers poll and read it,\n and whose keys it revokes: see "Emergency Revocation" and "Whose list\n revokes whose key" on the authentication page.',
     )
 
 
@@ -1215,13 +1302,13 @@ class AuthorizedExchange(WireModel):
         max_length=260,
     ) = Field(
         ...,
-        description='Canonical domain of the Exchange, in the shape "Request recipient" defines\n in the file header.',
+        description='Canonical domain of the Exchange, in the shape of the one host comparison\n rule (see "The one host comparison rule" on the authentication page).',
     )
     endpoint: str | None = Field('', description='FORA ExchangeService endpoint URL.')
     ext: dict[str, Any] | None = Field(None, description='Extension point')
     ext_critical: list[str] | None = Field(
         None,
-        description='Critical extension keys (COSE crit pattern, RFC 9052).\n Lists keys within ext that the consumer MUST understand.\n Unknown keys in this list → reject with UNKNOWN_CRITICAL_EXTENSION.\n Empty (default) → all ext keys are safe to ignore.',
+        description='Critical extension keys (COSE crit pattern, RFC 9052): see "Critical\n extensions" in the file header.',
     )
     relationship: ProviderRelationship = Field(
         ..., description='Relationship type (mirrors ads.txt DIRECT/RESELLER).'
@@ -1254,7 +1341,7 @@ class DisputeResponse(WireModel):
     ext: dict[str, Any] | None = Field(None, description='Extension point')
     ext_critical: list[str] | None = Field(
         None,
-        description='Critical extension keys (COSE crit pattern, RFC 9052).\n Lists keys within ext that the consumer MUST understand.\n Unknown keys in this list → reject with UNKNOWN_CRITICAL_EXTENSION.\n Empty (default) → all ext keys are safe to ignore.',
+        description='Critical extension keys (COSE crit pattern, RFC 9052): see "Critical\n extensions" in the file header.',
     )
     resolution: ResolutionType | None = Field(
         None,
@@ -1271,13 +1358,23 @@ class DisputeResponse(WireModel):
     )
     ver: str | None = Field(
         '',
-        description='FORA protocol version — "1.0". Stamped by the sender from a single\n constant; advisory on receive. See "Protocol version" in the file header.',
+        description='FORA protocol version — "1.1". Stamped by the sender from a single\n constant; advisory on receive. See "Protocol version" in the file header.',
     )
 
 
 class DomainVerificationFailure(WireModel):
     reason: DomainVerificationFailureReason = Field(
         ..., description='The failure reason (defined-only, non-zero)'
+    )
+
+
+class EntitlementKeyDirectory(WireModel):
+    keys: list[JsonWebKey] | None = Field(
+        None, description="The issuer's entitlement-signing keys (see JsonWebKey)."
+    )
+    revocation_url: str | None = Field(
+        '',
+        description='REQUIRED, and a directory without it is a discovery failure. The revocation\n list of these keys (see "Emergency Revocation" on the authentication page);\n one list may serve both of an issuer\'s directories, because thumbprints are\n unique.',
     )
 
 
@@ -1291,7 +1388,7 @@ class ExchangeOutcome(WireModel):
         max_length=260,
     ) = Field(
         ...,
-        description='Bare host of the Exchange, in the form "Request recipient" defines in the\n file header: the offer.exchange its items share.',
+        description='Bare host of the Exchange, in the shape of the one host comparison rule\n (see "The one host comparison rule" on the authentication page): the\n offer.exchange its items share.',
     )
     offer_ids: list[str] | None = Field(
         None,
@@ -1300,7 +1397,33 @@ class ExchangeOutcome(WireModel):
     )
     subscription_quota: list[SubscriptionQuotaInfo] | None = Field(
         None,
-        description="That Exchange's TransactionResponse.subscription_quota, unchanged.",
+        description="DEPRECATED in profile 1.1 with SubscriptionQuotaInfo, and removed in 2.0.\n That Exchange's TransactionResponse.subscription_quota, unchanged.",
+    )
+
+
+class IssueEntitlementsResponse(WireModel):
+    enrollment: Enrollment | None = Field(None, description='ENROLLMENT_REQUIRED only.')
+    entitlements: list[str] | None = Field(
+        None,
+        description='ISSUED only: each a fora-entitlement+jwt for the calling agent (see\n "Entitlement claims" on the authentication page). The agent verifies each\n one on receipt, including the issuer rule (see "Who may issue, and which\n scopes unlock a term" on the authentication page).',
+    )
+    ext: dict[str, Any] | None = Field(None, description='Extension point')
+    ext_critical: list[str] | None = Field(
+        None,
+        description='Critical extension keys (COSE crit pattern, RFC 9052): see "Critical\n extensions" in the file header.',
+    )
+    renew_after: AwareDatetime | None = Field(
+        None,
+        description='When the agent asks again: to renew before the entitlements expire, or to\n retry a PENDING answer.',
+    )
+    scope_labels: list[ScopeLabel] | None = Field(
+        None,
+        description='Optional human-readable labels for the scopes granted, for display only.',
+    )
+    status: IssuanceStatus = Field(..., description='What this answer carries.')
+    ver: str | None = Field(
+        '',
+        description='FORA protocol version — "1.1". Stamped by the sender from a single\n constant; advisory on receive. See "Protocol version" in the file header.',
     )
 
 
@@ -1411,7 +1534,7 @@ class RemoveResourcesRequest(WireModel):
     tenant_id: str | None = Field('', description='Tenant identifier')
     ver: str | None = Field(
         '',
-        description='FORA protocol version — "1.0". Stamped by the sender from a single\n constant; advisory on receive. See "Protocol version" in the file header.',
+        description='FORA protocol version — "1.1". Stamped by the sender from a single\n constant; advisory on receive. See "Protocol version" in the file header.',
     )
 
 
@@ -1424,19 +1547,19 @@ class RequestAuthFailure(WireModel):
 class Requester(WireModel):
     delegation: Delegation | None = Field(
         None,
-        description='Optional delegation — present when the requester acts on behalf of\n another entity (user, organization, upstream agent). On a query a Broker\n originated it is not honoured, because the Broker signs alone and nothing\n on that leg can pass its holder binding; the Exchange answers as if none\n were present (see Delegation).',
+        description="Optional delegation: in profile 1.1, the agent's presentation of its\n entitlements and any Broker links (see Delegation). ResourceQuery and\n TransactionRequest carry the same delegation: one presentation for the\n request. Absent: as an empty Delegation.presentation.",
     )
     domain: constr(
         pattern=r'^[A-Za-z0-9]([A-Za-z0-9-]*[A-Za-z0-9])?(\.[A-Za-z0-9]([A-Za-z0-9-]*[A-Za-z0-9])?)*(:(6553[0-5]|655[0-2][0-9]|65[0-4][0-9]{2}|6[0-4][0-9]{3}|[1-5][0-9]{4}|[1-9][0-9]{0,3}))?$',
         max_length=260,
     ) = Field(
         ...,
-        description='REQUIRED. Bare host of the requester\'s key directory: the WBA directory at\n {domain}/.well-known/http-message-signatures-directory that publishes the\n agent\'s Ed25519 keys. It carries the bare-host shape "Request recipient"\n defines in the file header (a port allowed), for the same structural\n reason: a scheme, path or query smuggled in here would choose what gets\n fetched, not merely from where. It is never a free label. Every verifier\n reads it as the name of that directory, and the rule that binds it depends\n on whether the request is direct or relayed, which the receiver decides as\n "Direct and relayed requests" in the file header states:\n\n- Direct request. The agent\'s own RFC 9421 signature arrives because\n     the agent sent the request itself. The verifier resolves the agent\'s\n     keys from the COVERED `Signature-Agent` member, never from this field.\n     It then MUST require this field to name that same directory: the host\n     of the key directory URL that member names, compared by\n     the identity rule "Request recipient" defines (the shape check first,\n     then case-folded, an absent port the same as ":443", a subdomain a\n     different party). A mismatch is refused as UNAUTHENTICATED with\n     `request_auth_failure` SIGNATURE_INVALID: the signature verifies, but\n     not for the requester the body names. A Broker applies this rule at\n     BrokerService.ExecuteTransaction. At BrokerService.Resolve it refuses\n     nothing for this field: every query it originates names the host of\n     the key directory URL that member names (see DiscoveryRequest.requester). An\n     Exchange applies it on every request whose signer it does not admit as\n     a Broker; a mismatch from a signer it does admit is a relayed request,\n     one of the two cases below.\n   - Purchase relayed through a Broker. BrokerService.ExecuteTransaction\n     re-packages the purchase, so the request signature and the covered\n     `Signature-Agent` member are the Broker\'s. They say only that the call comes\n     from the Broker, and they sign no purchase. The Exchange MUST verify\n     each item\'s AgentAcceptance, and the AgentRequestAcceptance, against\n     the Ed25519 keys currently valid in the directory this field names\n     (see AgentRequestAcceptance), never against the Broker\'s key. Those\n     acceptances are the only agent signatures the Exchange sees, and the\n     purchase belongs to the account of the directory they verify under\n     (see "Accounts" in the file header).\n   - Broker-led discovery. A ResourceQuery a Broker originated carries no agent\n     signature, so nothing on that leg authenticates this field: it is the\n     Broker\'s statement, under the Broker\'s own signature, of whom it\n     queries for. A delegation on such a query is not honoured (see\n     Delegation).',
+        description='REQUIRED. Bare host of the requester\'s key directory: the WBA directory at\n {domain}/.well-known/http-message-signatures-directory that publishes the\n agent\'s Ed25519 keys. It carries the bare-host shape of the one host\n comparison rule (see "The one host comparison rule" on the authentication\n page), a port allowed, because a scheme, path or query smuggled in here\n would choose what gets fetched, not merely from where. It is never a free\n label. Every verifier reads it as the name of that directory, and the rule\n that binds it depends on whether the request is direct or relayed, which\n the receiver decides as "Direct and relayed requests" on the authentication\n page states:\n\n- Direct request. The agent\'s own RFC 9421 signature arrives because\n     the agent sent the request itself. The verifier resolves the agent\'s\n     keys as "Signature Verification" on the authentication page states,\n     never from this field. It then MUST require this field to name that\n     same directory: the host of the key directory URL the signature\'s\n     covered `Signature-Agent` member names, compared under the one host\n     comparison rule. A mismatch is refused as UNAUTHENTICATED\n     with `request_auth_failure` SIGNATURE_INVALID: the signature verifies,\n     but not for the requester the body names. For what a Broker does with\n     this field, see BrokerService.ExecuteTransaction and\n     DiscoveryRequest.requester.\n   - Purchase relayed through a Broker. BrokerService.ExecuteTransaction\n     re-packages the purchase, so the request signature and the covered\n     `Signature-Agent` member are the Broker\'s. They say only that the call comes\n     from the Broker, and they sign no purchase. The agent\'s acceptances\n     authenticate this field instead: the Exchange MUST verify them as\n     "Projected execute requests" on the authentication page states. For\n     whose purchase it is, see "Accounts" there.\n   - Broker-led discovery. A ResourceQuery a Broker originated carries no agent\n     signature, so no request signature on that leg authenticates this\n     field; for entitlements, the Agent check ties the presentation to it\n     (see "What the Exchange checks" on the authentication page). It is the\n     Broker\'s statement, under the Broker\'s own signature, of whom it\n     queries for.',
     )
     ext: dict[str, Any] | None = Field(None, description='Extension point')
     ext_critical: list[str] | None = Field(
         None,
-        description='Critical extension keys (COSE crit pattern, RFC 9052).\n Lists keys within ext that the consumer MUST understand.\n Unknown keys in this list → reject with UNKNOWN_CRITICAL_EXTENSION.\n Empty (default) → all ext keys are safe to ignore.',
+        description='Critical extension keys (COSE crit pattern, RFC 9052): see "Critical\n extensions" in the file header.',
     )
     id: constr(min_length=1, max_length=255) = Field(
         ...,
@@ -1448,7 +1571,7 @@ class Requester(WireModel):
     )
     scopes: list[str] | None = Field(
         None,
-        description='Entitlement scopes: the requester\'s own statement of what it is entitled\n to. On a query a Broker originated, they are the Broker\'s statement for the\n agent. They are signed and attributable, and the Exchange does not verify\n them. Scope coverage decides which terms the Exchange presents (see\n LicenseTerm.scopes, which also states when an Exchange MAY require a\n verified delegation); it is not access control. A false statement is\n traceable to the signing key, its directory and its account, and the\n agent\'s acceptance signs the scoped offer it buys; it is settled through\n reconciliation and the account relationship.\n\nEXISTENCE HIDING. A requester never learns about a resource outside its\n scopes. When the scopes leave no presentable offer for a resource, the\n Exchange answers with no offers and no absence reason (an OfferGroup with\n empty `offers` and `absence_reason` unset), exactly as for any resource\n with nothing to offer. A Broker relaying that answer adds no reason of its\n own. At purchase, an offer the Exchange presented is honoured until it\n expires, so a scope refusal cannot arise there. No reason in the protocol\n reports a scope shortfall: OFFER_ABSENCE_REASON_SCOPE_INSUFFICIENT and\n DENIAL_REASON_SCOPE_INSUFFICIENT are deprecated and never sent.\n\n Scope format: colon-separated segments, "{domain}:{permission}" or\n "{profile}:{permission}", optionally multi-segment ("dist:US:CA");\n matching is segment-wise per the rule below (no implicit hierarchy).\n Examples:\n   "credit:read"                — can access credit reports\n   "subscription:marketdata-2026" — has active MarketData subscription\n   "academic:*"                 — full access to academic resources\n   "internal:reports"           — can access internal reports\n   "*"                         — unrestricted (public Exchange default)\n\n Matching is SEGMENT-WISE (":" separated). A granted scope G covers a\n required scope R iff, segment by segment, each G segment equals the\n corresponding R segment or is "*"; a terminal "*" matches all remaining\n segments, of which there must be at least one. There is NO implicit prefix\n match, and a grant NARROWER than the requirement does not cover it (G must\n be equal-to-or-broader than R), so a grant with more segments than the\n requirement never covers it, even when its last segment is "*". A "*" in R\n is a literal segment: a narrow grant never covers a wildcard requirement.\n Matching is case-sensitive and never trims. Examples: "dist:*" covers\n "dist:US", "dist:US:CA" and "dist:US:*" but not "dist"; "dist:US:*" covers\n "dist:US:CA" but not "dist:EU" or "dist:US"; "publisher:*:read" covers\n "publisher:news:read" but not "publisher:news:*"; bare "dist" covers only\n "dist"; granted "dist:US:CA" does NOT cover required "dist:US"; "*" covers\n everything. This same rule governs LicenseTerm.scopes and the attenuation\n of a delegation child against its parent — one algorithm protocol-wide.\n\n When empty, Exchange applies its default access policy (typically\n returns all publicly available resources).',
+        description='DEPRECATED in profile 1.1, and removed in 2.0. It grants nothing, and the\n Exchange ignores it (which terms entitlements unlock, and what changed from\n 1.0: see LicenseTerm.scopes). The field\n carries no `deprecated` option: with\n it, the Go lint gate reports the SDK helper that still sets the field.',
         max_length=64,
     )
     type: RequesterType = Field(
@@ -1479,7 +1602,7 @@ class ResourceIdentity(WireModel):
     ext: dict[str, Any] | None = Field(None, description='Extension point')
     ext_critical: list[str] | None = Field(
         None,
-        description='Critical extension keys (COSE crit pattern, RFC 9052).\n Lists keys within ext that the consumer MUST understand.\n Unknown keys in this list → reject with UNKNOWN_CRITICAL_EXTENSION.\n Empty (default) → all ext keys are safe to ignore.',
+        description='Critical extension keys (COSE crit pattern, RFC 9052): see "Critical\n extensions" in the file header.',
     )
     hash_method: str | None = Field(
         None,
@@ -1525,11 +1648,11 @@ class ResourceQuery(WireModel):
     ext: dict[str, Any] | None = Field(None, description='Extension point')
     ext_critical: list[str] | None = Field(
         None,
-        description='Critical extension keys (COSE crit pattern, RFC 9052).\n Lists keys within ext that the consumer MUST understand.\n Unknown keys in this list → reject with UNKNOWN_CRITICAL_EXTENSION.\n Empty (default) → all ext keys are safe to ignore.',
+        description='Critical extension keys (COSE crit pattern, RFC 9052): see "Critical\n extensions" in the file header.',
     )
     requester: Requester = Field(
         ...,
-        description='Requester identity — who is making this request, the scopes it states,\n and optional delegation chain. REQUIRED: a query names its requester, whose\n Requester.id and Requester.domain are required in turn.',
+        description='Requester identity — who is making this request, and its optional\n delegation.\n REQUIRED: a query names its requester, whose\n Requester.id and Requester.domain are required in turn.',
     )
     supported_profiles: list[str] | None = Field(
         None,
@@ -1540,7 +1663,7 @@ class ResourceQuery(WireModel):
     )
     ver: str | None = Field(
         '',
-        description='FORA protocol version — "1.0". Stamped by the sender from a single\n constant; advisory on receive. See "Protocol version" in the file header.',
+        description='FORA protocol version — "1.1". Stamped by the sender from a single\n constant; advisory on receive. See "Protocol version" in the file header.',
     )
 
 
@@ -1582,7 +1705,7 @@ class SetTenantFeeRateRequest(WireModel):
     )
     ver: str | None = Field(
         '',
-        description='FORA protocol version — "1.0". Stamped by the sender from a single\n constant; advisory on receive. See "Protocol version" in fora.proto.',
+        description='FORA protocol version — "1.1". Stamped by the sender from a single\n constant; advisory on receive. See "Protocol version" in fora.proto.',
     )
 
 
@@ -1590,8 +1713,34 @@ class SetTenantFeeRateResponse(WireModel):
     rate: TenantFeeRate = Field(..., description='The fee rate as persisted.')
     ver: str | None = Field(
         '',
-        description='FORA protocol version — "1.0". Stamped by the sender from a single\n constant; advisory on receive. See "Protocol version" in fora.proto.',
+        description='FORA protocol version — "1.1". Stamped by the sender from a single\n constant; advisory on receive. See "Protocol version" in fora.proto.',
     )
+
+
+class Subscription(WireModel):
+    ends_at: AwareDatetime | None = Field(
+        None, description='When the subscription ends, if it is set to end.'
+    )
+    manage_uri: str | None = Field(
+        None,
+        description='Where a human manages the subscription, on the origin of the\n entitlement_endpoint the agent called.',
+    )
+    period: EntitlementPeriod | None = Field(
+        None, description='The current paid period, as the issuer reports it.'
+    )
+    reference: str | None = Field(
+        '', description="The issuer's own opaque reference for the subscription."
+    )
+    renews_at: AwareDatetime | None = Field(
+        None, description='When the subscription renews, if it does.'
+    )
+    scope_labels: list[ScopeLabel] | None = Field(
+        None, description='Optional human-readable labels for those scopes.'
+    )
+    scopes: list[str] | None = Field(
+        None, description='The scopes the subscription grants.'
+    )
+    status: SubscriptionStatus
 
 
 class Usage(WireModel):
@@ -1646,7 +1795,7 @@ class UsageReport(WireModel):
     ext: dict[str, Any] | None = Field(None, description='Extension point')
     ext_critical: list[str] | None = Field(
         None,
-        description='Critical extension keys (COSE crit pattern, RFC 9052).\n Lists keys within ext that the consumer MUST understand.\n Unknown keys in this list → reject with UNKNOWN_CRITICAL_EXTENSION.\n Empty (default) → all ext keys are safe to ignore.',
+        description='Critical extension keys (COSE crit pattern, RFC 9052): see "Critical\n extensions" in the file header.',
     )
     idempotency_key: constr(min_length=1, max_length=255) = Field(
         ...,
@@ -1661,7 +1810,7 @@ class UsageReport(WireModel):
     usage: Usage | None = Field(None, description='How the resource was actually used.')
     ver: str | None = Field(
         '',
-        description='FORA protocol version — "1.0". Stamped by the sender from a single\n constant; advisory on receive. See "Protocol version" in the file header.',
+        description='FORA protocol version — "1.1". Stamped by the sender from a single\n constant; advisory on receive. See "Protocol version" in the file header.',
     )
 
 
@@ -1705,6 +1854,10 @@ class WellKnownManifest(WireModel):
         None,
         description="Exchange-only. ExchangeService endpoint URL. MUST be on the same host AND\n PORT that serve this manifest, or on a subdomain of that host on that port,\n and MUST NOT carry userinfo. A consumer refuses an endpoint anywhere else:\n this document is only as trustworthy as the host that served it, so an\n endpoint naming an unrelated host would let whoever answers for the manifest\n redirect a signed call to a party the signature never covered, and another\n port is another service the publisher of the manifest need not control. The\n host match is on a full dot-delimited label boundary, so evil-a.com is not a\n subdomain of a.com. A port equal to the scheme's default and an omitted port\n are the SAME port, so https://x, https://x:443 and x all match. An Exchange\n reachable on a non-default port names that port on both sides.",
     )
+    entitlement_endpoint: str | None = Field(
+        None,
+        description='Publisher-only, optional (profile 1.1). The one URL where agents subscribe\n and renew: the EntitlementService endpoint of an issuer for this site. It is\n https, on the origin of an authorized issuer of this site (see "Who may\n issue, and which scopes unlock a term" on the authentication page). A site\n with no entitlements names none. It is\n discovery only, and agents ignore an endpoint on any other host.',
+    )
     exchanges: list[AuthorizedExchange] | None = Field(
         None,
         description="Publisher-only. Authorized exchanges for this publisher's resources.\n Like ads.txt — declares who may sell. MUST be empty for non-publisher\n roles.",
@@ -1712,7 +1865,7 @@ class WellKnownManifest(WireModel):
     ext: dict[str, Any] | None = Field(None, description='Extension point')
     ext_critical: list[str] | None = Field(
         None,
-        description='Critical extension keys (COSE crit pattern, RFC 9052). Lists keys\n within ext that the consumer MUST understand. Unknown values reject\n with UNKNOWN_CRITICAL_EXTENSION. Empty (default) → ignore-unknown.',
+        description='Critical extension keys (COSE crit pattern, RFC 9052): see "Critical\n extensions" in the file header.',
     )
     gnap_grant_endpoint: str | None = Field(
         None, description='Exchange-only. GNAP grant endpoint when GNAP is supported.'
@@ -1727,7 +1880,11 @@ class WellKnownManifest(WireModel):
     )
     max_intermediary_hops: conint(ge=-2147483648, le=2147483647) | None = Field(
         None,
-        description='Exchange-only. Maximum number of RFC 9421 HTTP Message Signatures this\n Exchange accepts on an inbound request. Every signature counts, whether or\n not it covers another. A request signed only by the party that sent it — an\n agent, or a Broker for a request it authored — carries one, so the cap\n bounds a request that a party forwarded unchanged and signed again. An\n Exchange refuses a request carrying more before it verifies any signature,\n with the Connect code resource_exhausted (HTTP 429) and no typed reason.\n Lets Exchanges publish their tolerance so a sender stays within it.\n Absent = no published limit (Exchange applies its own default policy).',
+        description='Exchange-only. Maximum number of RFC 9421 HTTP Message Signatures this\n Exchange accepts on an inbound request. Every signature counts, whether or\n not it covers another. A request signed only by the party that sent it — an\n agent, or a Broker for a request it authored — carries one, so the cap\n bounds a request that a party forwarded unchanged and signed again. An\n Exchange refuses a request carrying more before it verifies any signature,\n with the Connect code resource_exhausted (HTTP 429) and no typed reason.\n Lets Exchanges publish their tolerance so a sender stays within it.\n Absent = no published limit (Exchange applies its own default policy).\n\nLinks (new in profile 1.1). The same number also bounds the Broker links in\n Delegation.links, counted separately from the signatures. Over the link\n limit the Exchange refuses nothing (for the outcome, see the Links check\n under "What the Exchange checks" on the authentication page).',
+    )
+    max_packed_entitlements: conint(ge=1, lt=2147483648) | None = Field(
+        None,
+        description='Exchange-only (profile 1.1). The most entitlements this Exchange accepts in\n one presentation; 5 when absent. Every party configures its own cap. The\n Exchange publishes its cap here, agents read it, and agents and Brokers\n never pack above the recipient\'s cap. Which entitlements to pack is the\n agent\'s decision, up to that cap. For the check on a presentation that\n packs more, see "What the Exchange checks" on the authentication page.',
     )
     name: str | None = Field(
         None, description='Exchange-only. Human-readable Exchange name.'
@@ -1751,7 +1908,7 @@ class WellKnownManifest(WireModel):
     )
     protocol_versions_supported: list[str] | None = Field(
         None,
-        description='Exchange-only. Supported FORA protocol versions (e.g. ["1.0"]).',
+        description='Exchange-only. Supported FORA protocol versions (e.g. ["1.0", "1.1"]).',
     )
     role: Role = Field(..., description='Role this manifest describes.')
     supported_auth_methods: list[AuthMethod] | None = Field(
@@ -1776,7 +1933,7 @@ class WellKnownManifest(WireModel):
     )
     ver: str | None = Field(
         '',
-        description='Version of THIS MANIFEST DOCUMENT\'s layout — "1.0", stamped by the party\n that serves the document from WellKnownManifestVersion, the constant generated\n from this file\'s (fora.v1.well_known_manifest_version) option, never from\n ProtocolVersion. A namespace separate from the RPC envelope `ver`: a change\n to this document\'s layout bumps both numbers, a protocol change that leaves\n the document untouched bumps only the envelope\'s, so a reader that parses\n only manifests upgrades when the manifest changes and at no other time.\n\nConsumers read `ver` before any other member. They ACCEPT a recognised\n MAJOR version whatever the MINOR — a minor revision of the manifest is\n additive, and a reader ignores members it does not know. They REJECT an\n unrecognised MAJOR, a value that is not MAJOR.MINOR, and an ABSENT `ver`:\n the document sits at a fixed, unversioned path and is read before any\n signature is checked, so a layout the reader cannot classify must not\n supply anything a signed call then carries — the endpoint that call is sent\n to, or the terms_digest it echoes and its signature covers.\n\n It binds every consumer of this document rather than one use of it. In the\n SDK that is both manifest-reading faces, in all three languages — the\n endpoint resolver and the registration-requirements reader — each applying\n it at its own call site, pinned to one corpus. The key face is exempt\n because it reads a plain JWK Set, which carries no version of this document\n and never will.',
+        description='Version of THIS MANIFEST DOCUMENT\'s layout — "1.1", stamped by the party\n that serves the document from WellKnownManifestVersion, the constant generated\n from this file\'s (fora.v1.well_known_manifest_version) option, never from\n ProtocolVersion. A namespace separate from the RPC envelope `ver`: a change\n to this document\'s layout bumps both numbers, a protocol change that leaves\n the document untouched bumps only the envelope\'s, so a reader that parses\n only manifests upgrades when the manifest changes and at no other time.\n\nConsumers read `ver` before any other member. They ACCEPT a recognised\n MAJOR version whatever the MINOR — a minor revision of the manifest is\n additive, and a reader ignores members it does not know. They REJECT an\n unrecognised MAJOR, a value that is not MAJOR.MINOR, and an ABSENT `ver`:\n the document sits at a fixed, unversioned path and is read before any\n signature is checked, so a layout the reader cannot classify must not\n supply anything a signed call then carries — the endpoint that call is sent\n to, or the terms_digest it echoes and its signature covers.\n\n It binds every consumer of this document rather than one use of it. In the\n SDK that is both manifest-reading faces, in all three languages — the\n endpoint resolver and the registration-requirements reader — each applying\n it at its own call site, pinned to one corpus. The key face is exempt\n because it reads a plain JWK Set, which carries no version of this document\n and never will.',
     )
 
 
@@ -1791,7 +1948,7 @@ class DiscoveryRequest(WireModel):
     ext: dict[str, Any] | None = Field(None, description='Extension point')
     ext_critical: list[str] | None = Field(
         None,
-        description='Critical extension keys (COSE crit pattern, RFC 9052).\n Lists keys within ext that the consumer MUST understand.\n Unknown keys in this list → reject with UNKNOWN_CRITICAL_EXTENSION.\n Empty (default) → all ext keys are safe to ignore.',
+        description='Critical extension keys (COSE crit pattern, RFC 9052): see "Critical\n extensions" in the file header.',
     )
     query: str | None = Field(
         None,
@@ -1799,7 +1956,7 @@ class DiscoveryRequest(WireModel):
     )
     requester: Requester = Field(
         ...,
-        description='Requester identity — who is making this request, the scopes it states.\n The Broker forwards this to Exchanges in ResourceQuery.requester, with\n Requester.domain the host of the key directory URL that the covered\n `Signature-Agent` member of the agent\'s verified signature names. A Requester.domain that\n names another host is never forwarded, and the Broker answers the request\n all the same (see "Direct and relayed requests" in the file header).\n REQUIRED: a discovery names its requester, whose Requester.id and\n Requester.domain are required in turn.',
+        description="Requester identity — who is making this request, and its delegation.\n The Broker forwards this to Exchanges in ResourceQuery.requester, with\n Requester.domain the host of the agent's verified signing directory, the\n host the direct-request rule of Requester.domain compares it with. A\n Requester.domain that names another host is never forwarded, and the Broker\n answers the request all the same.\n REQUIRED: a discovery names its requester, whose Requester.id and\n Requester.domain are required in turn.",
     )
     search_filters: dict[str, Any] | None = Field(
         None,
@@ -1816,7 +1973,7 @@ class DiscoveryRequest(WireModel):
     )
     ver: str | None = Field(
         '',
-        description='FORA protocol version — "1.0". Stamped by the sender from a single\n constant; advisory on receive. See "Protocol version" in the file header.',
+        description='FORA protocol version — "1.1". Stamped by the sender from a single\n constant; advisory on receive. See "Protocol version" in the file header.',
     )
 
 
@@ -1862,6 +2019,19 @@ class ErrorDetail(WireModel):
     )
 
 
+class GetSubscriptionStatusResponse(WireModel):
+    ext: dict[str, Any] | None = Field(None, description='Extension point')
+    ext_critical: list[str] | None = Field(
+        None,
+        description='Critical extension keys (COSE crit pattern, RFC 9052): see "Critical\n extensions" in the file header.',
+    )
+    subscriptions: list[Subscription] | None = None
+    ver: str | None = Field(
+        '',
+        description='FORA protocol version — "1.1". Stamped by the sender from a single\n constant; advisory on receive. See "Protocol version" in the file header.',
+    )
+
+
 class LicenseTerm(WireModel):
     license: License | None = Field(
         None,
@@ -1890,9 +2060,9 @@ class LicenseTerm(WireModel):
         description="Usage restrictions (function, geography, user-type).\n Multiple restrictions are AND-combined — the agent must satisfy all of them.\n At most 8, and this list is the one of the three that does NOT carry the\n contract's usual 64: only one restriction per axis is valid, the axis enum\n is defined-only, so four is the longest conformant list and eight leaves\n room for an axis this version does not have. Like the caps on quotas and\n obligations, this one bounds the DOCUMENT — how many restrictions one term\n may carry — and not the work of checking it: a validator walks every element\n it is handed before any cardinality rule is reported, so an over-cap list is\n traversed in full on its way to being refused.\n\nWhat makes this list different is that one rule walks it against ITSELF. The\n one-per-kind rule below is quadratic, so it carries its own size test and\n stays silent above this cap; a conformance guard holds the two numbers equal,\n because a cap raised without the test would leave the lists in between\n unchecked for duplicate axes and accepted. The neighbouring disjointness rule\n on each element is quadratic only in that element's two token lists, both\n capped at 64, so its cost is bounded per restriction and linear across the\n list — it needs no such test.",
         max_length=8,
     )
-    scopes: list[str] | None = Field(
+    scopes: list[constr(max_length=255)] | None = Field(
         None,
-        description='Scope-gating: the Exchange presents an offer for this term only when the\n scopes in the requester\'s signed request (Requester.scopes) cover ALL of\n these scopes (AND-semantics). Empty = public. A subscription term is\n Pricing{model:FREE} + scopes:["subscription:..."].\n\nRequester.scopes is the requester\'s own statement, which the Exchange does\n not verify, so a scope gate hides a term from requesters that do not state\n the scope; it does not stop one that states it falsely. An Exchange MAY\n instead gate a term behind a verified delegation (a subscription term is\n the usual case): then only the delegation chain\'s verified effective scopes\n are matched against these scopes, and Requester.scopes is ignored for that\n term. To a requester that presents no valid delegation, it answers as if\n the term did not exist, as existence hiding requires (see\n Requester.scopes). An offer the Exchange presented is honoured until it\n expires, and a gated offer expires no later than the chain\'s effective\n expiry (see Delegation).\n\n Coverage uses the SAME matching rule as Requester.scopes:\n segment-wise (":" separated), each granted segment must equal the\n corresponding required segment or be "*", a terminal "*" matches all\n remaining segments (at least one), and there is NO implicit prefix match\n (a grant narrower than the requirement does not cover it). "dist:*" covers\n "dist:US" and "dist:US:CA"; "dist" covers only "dist". There is exactly\n one scope-matching algorithm across the protocol.',
+        description='Scope-gating. A term with no scopes is public and visible to everyone. A\n term with one or more scopes is GATED: it is visible when at least one\n verified entitlement covers ANY ONE of these scopes. The scopes are\n alternatives, never combined with AND, so a term that either of two tiers\n unlocks lists both tiers\' scopes. Only entitlements satisfy the rule, and\n this field is the only gate. Which entitlements count for a term (the\n covering entitlement and the issuer rule), how a granted scope covers a\n required one, and the limits on an entitlement\'s scopes: see "Scope-Based\n Access" on the authentication page.\n\nChanged in profile 1.1. In 1.0, Requester.scopes had to cover ALL of a\n term\'s scopes. So a scope such as "dist:US", which an agent used to state\n for itself, now needs an entitlement. Deprecated in 1.1, and\n removed in 2.0 with the other 1.1 deprecations: the 1.0 sentence "A\n subscription term is Pricing{model:FREE} + scopes:["subscription:..."]".\n A gated term carries its own Pricing like any other term.\n\n Limits: at most 64 scopes per term and at most 255 characters in one scope\n (the rule below; a push that breaks either is refused as INVALID_ARGUMENT).\n The 255-character limit is new in 1.1.\n\n The existence-hiding rule. Any failure (an ignored delegation, a skipped\n entitlement, a scope no entitlement covers) hides the affected gated terms\n as if they did not exist, and changes nothing else in the answer. For a URI\n left with no visible term, see OFFER_ABSENCE_REASON_NOT_IN_CATALOG.\n No reason code, absence reason or error reveals a gated offer.',
         max_length=64,
     )
     semantics: TermSemantics = Field(
@@ -1915,21 +2085,25 @@ class Offer(WireModel):
         | conint(ge=-2147483648, le=2147483647)
         | None
     ) = Field(0, description='How resource will be delivered.')
+    entitlement_period: EntitlementPeriod | None = Field(
+        None,
+        description='Profile 1.1. The covering entitlement\'s fora_period_start and\n fora_period_end, for the offer\'s gated term (for the covering entitlement,\n see "Scope-Based Access" on the authentication page). Unset when that\n entitlement carries no period, and for a public term.',
+    )
     exchange: constr(
         pattern=r'^[A-Za-z0-9]([A-Za-z0-9-]*[A-Za-z0-9])?(\.[A-Za-z0-9]([A-Za-z0-9-]*[A-Za-z0-9])?)*(:(6553[0-5]|655[0-2][0-9]|65[0-4][0-9]{2}|6[0-4][0-9]{3}|[1-5][0-9]{4}|[1-9][0-9]{0,3}))?$',
         max_length=260,
     ) = Field(
         ...,
-        description='REQUIRED. Bare host of the Exchange that issued this offer (e.g.\n "exchange.example" or "exchange.example:8081"), in the form "Request\n recipient" defines in the file header. This is the execute-routing target:\n the agent, or a relaying Broker, sends the ExecuteTransaction call for this\n offer to this Exchange, and a Broker relaying a mixed batch groups the items\n by this value. Because it is an ordinary Offer field it falls inside the\n signed bytes (see `signature` below — the signature covers every field\n except `signature` / `signature_algorithm`), so an intermediary cannot\n redirect the execute call to a different Exchange without invalidating the\n offer, and it is what retires the X-FORA-Exchange-Endpoint transport header.\n It is also the audience statement of an ExecuteTransaction, which is why\n TransactionRequest carries no top-level `exchange`: on receipt, an Exchange\n MUST reject the request unless EVERY item\'s offer.exchange names its own\n domain. Presence is enforced because an empty value is unroutable — a\n relaying Broker has nothing to group or dial on, and the swap-protection\n above is vacuous when the signed bytes carry no recipient at all.',
+        description='REQUIRED. Bare host of the Exchange that issued this offer (e.g.\n "exchange.example" or "exchange.example:8081"), in the shape of the one\n host comparison rule (see "The one host comparison rule" on the\n authentication page). This is the execute-routing target:\n the agent, or a relaying Broker, sends the ExecuteTransaction call for this\n offer to this Exchange, and a Broker relaying a mixed batch groups the items\n by this value. Because it is an ordinary Offer field it falls inside the\n signed bytes (see `signature` below — the signature covers every field\n except `signature` / `signature_algorithm`), so an intermediary cannot\n redirect the execute call to a different Exchange without invalidating the\n offer, and it is what retires the X-FORA-Exchange-Endpoint transport header.\n It is also the audience statement of an ExecuteTransaction, which is why\n TransactionRequest carries no top-level `exchange`: on receipt, an Exchange\n MUST reject the request unless EVERY item\'s offer.exchange names its own\n domain. Presence is enforced because an empty value is unroutable — a\n relaying Broker has nothing to group or dial on, and the swap-protection\n above is vacuous when the signed bytes carry no recipient at all.',
     )
     expires_at: AwareDatetime | None = Field(
         None,
-        description="When this offer expires (ISO 8601). An offer for a term gated behind a\n verified delegation MUST NOT expire later than that delegation chain's\n effective expiry, the earliest `exp` in the chain (see Delegation).",
+        description='When this offer expires (ISO 8601). For a gated term, no later than the end\n of its covering entitlement (for that end, see "Periods, quotas, and the\n end of the rights" on the authentication page).',
     )
     ext: dict[str, Any] | None = Field(None, description='Extension point')
     ext_critical: list[str] | None = Field(
         None,
-        description='Critical extension keys (COSE crit pattern, RFC 9052).\n Lists keys within ext that the consumer MUST understand.\n Unknown keys in this list → reject with UNKNOWN_CRITICAL_EXTENSION.\n Empty (default) → all ext keys are safe to ignore.',
+        description='Critical extension keys (COSE crit pattern, RFC 9052): see "Critical\n extensions" in the file header.',
     )
     iab_categories: list[str] | None = Field(
         None,
@@ -1965,15 +2139,15 @@ class Offer(WireModel):
     )
     subscription_id: str | None = Field(
         None,
-        description='If set, this offer is available under an existing subscription/deal.\n No per-request billing — usage tracked against subscription quota.\n Pricing.rate = "0" for subscription offers (zero marginal cost).\n The Broker SHOULD prefer subscription offers when available.',
+        description='DEPRECATED in profile 1.1, and removed in 2.0. The 1.0 subscription this\n offer was available under. In 1.1 the offer carries `entitlement_period`\n instead.',
     )
     subscription_quota: list[SubscriptionQuotaInfo] | None = Field(
         None,
-        description='Subscription quota state, when this offer is under a subscription.\n Enables the agent to see remaining quota before committing.\n Multiple entries when the subscription has independent quotas\n (e.g., access count + spend cap).',
+        description='DEPRECATED in profile 1.1 with SubscriptionQuotaInfo, and removed in 2.0.',
     )
     terms: list[LicenseTerm] | None = Field(
         None,
-        description="The licensing term this offer sells, sourced from the publisher's\n ResourceEntry. EXACTLY ONE, and the bound is enforced rather than asked\n for: an offer IS a single licensing arrangement, so N terms on a resource\n project to N offers on that resource, each selling one of them — see\n `pricing` above. An offer with no term would be an offer projected from\n nothing, which is why the floor is one and not zero. The field is\n `repeated` because it shipped that way in v1 and renumbering a released\n field is not available to us, so the cardinality rides as a validation\n rule instead. `ResourceEntry.terms` is the plural side, bounded at 32: a\n resource carries many terms, an offer sells one of them.\n\nThe distinction is not cosmetic. `pricing` is what an agent sees and what\n execute charges, so a term that is not on its own offer has no price an\n agent can see and no offer_id an agent can buy. Fusing several\n terms onto one offer makes every term but the first unsellable — a\n dual-licensed resource sells only under whichever arrangement the\n publisher happened to store first.\n\n The term here carries everything the publisher declared EXCEPT its price:\n its `pricing` MUST be unset (the offer.terms.pricing_unset rule), because\n the offer's price is `pricing` above. Its semantics, license,\n restrictions, quotas, obligations, scopes and part_label are the\n publisher's, unchanged.\n\n Where a term is reachable only under an existing subscription, its offer\n carries `subscription_id` and prices at zero marginal cost; the terms a\n requester may see at all are selected by `LicenseTerm.scopes`.\n\n See: Universal Licensing Core section.",
+        description="The licensing term this offer sells, sourced from the publisher's\n ResourceEntry. EXACTLY ONE, and the bound is enforced rather than asked\n for: an offer IS a single licensing arrangement, so N terms on a resource\n project to N offers on that resource, each selling one of them — see\n `pricing` above. An offer with no term would be an offer projected from\n nothing, which is why the floor is one and not zero. The field is\n `repeated` because it shipped that way in v1 and renumbering a released\n field is not available to us, so the cardinality rides as a validation\n rule instead. `ResourceEntry.terms` is the plural side, bounded at 32: a\n resource carries many terms, an offer sells one of them.\n\nThe distinction is not cosmetic. `pricing` is what an agent sees and what\n execute charges, so a term that is not on its own offer has no price an\n agent can see and no offer_id an agent can buy. Fusing several\n terms onto one offer makes every term but the first unsellable — a\n dual-licensed resource sells only under whichever arrangement the\n publisher happened to store first.\n\n The term here carries everything the publisher declared EXCEPT its price:\n its `pricing` MUST be unset (the offer.terms.pricing_unset rule), because\n the offer's price is `pricing` above. Its semantics, license,\n restrictions, quotas, obligations, scopes and part_label are the\n publisher's, unchanged.\n\n The terms a requester may see at all are selected by `LicenseTerm.scopes`.\n\n See: Universal Licensing Core section.",
         max_length=1,
         min_length=1,
     )
@@ -1985,7 +2159,7 @@ class Offer(WireModel):
 class OfferGroup(WireModel):
     absence_reason: OfferAbsenceReason | None = Field(
         None,
-        description='Why no offers are available for this URI.\n Set only when `offers` is empty, and not always then: a resource the\n requester\'s scopes leave with no presentable offer is answered with empty\n `offers` and this field unset (the existence-hiding rule, stated on\n Requester.scopes). Enables agents/Brokers to distinguish\n "resource not in catalog" from "resource blocked for your use case" without\n trial-and-error transactions. Analogous to OpenRTB nbr codes and\n Shutterstock per-item error metadata in batch responses.',
+        description='Why no offers are available for this URI.\n Set only when `offers` is empty. A URI with no visible term is answered\n under the existence-hiding rule (see LicenseTerm.scopes). Enables\n agents/Brokers to distinguish "resource not in catalog" from "resource\n blocked for your use case" without trial-and-error transactions. Analogous\n to OpenRTB nbr codes and Shutterstock per-item error metadata in batch\n responses.',
     )
     discovery_method: DiscoveryMethod | None = Field(
         None,
@@ -2008,7 +2182,7 @@ class OfferGroup(WireModel):
 class ResourceEntry(WireModel):
     attestations: list[ResourceAttestation] | None = Field(
         None,
-        description="Signed attestations about this resource entry.\n Same semantics as Offer.attestations — see ResourceAttestation message\n for verification levels and claim vocabulary. Attestations pushed via\n CatalogService are verified at push time: the Exchange checks that\n the attestation verifier is authorized to push for this provider\n (via catalog_contributors in the provider's WellKnownManifest) and validates the\n attestation signature against the verifier's public key from its WBA\n directory (the JWK Set at /.well-known/http-message-signatures-directory;\n the keyid is the key's RFC 7638 thumbprint). The verifier's fora.json\n carries only its role, determined by the verifier's operator.",
+        description="Signed attestations about this resource entry.\n Same semantics as Offer.attestations — see ResourceAttestation message\n for verification levels and claim vocabulary. Attestations pushed via\n CatalogService are verified at push time: the Exchange checks that\n the attestation verifier is authorized to push for this provider\n (via catalog_contributors in the provider's WellKnownManifest) and validates the\n attestation signature against the verifier's public key from its WBA\n directory (the JWK Set at /.well-known/http-message-signatures-directory;\n for the keyid, see ResourceAttestation.keyid). The verifier's fora.json\n carries only its role, determined by the verifier's operator.",
         max_length=64,
     )
     content_hash: constr(max_length=255) | None = Field(
@@ -2023,7 +2197,7 @@ class ResourceEntry(WireModel):
         max_length=260,
     ) = Field(
         ...,
-        description='Provider domain — the bare host the resource lives on, in the shape\n "Request recipient" defines in the file header: a port is allowed, a\n scheme, path, query or userinfo is not. With path it forms the catalog URI\n by concatenation, so a value carrying anything but a host would choose the\n URI rather than merely name the host.',
+        description='Provider domain — the bare host the resource lives on, in the shape of the\n one host comparison rule (see "The one host comparison rule" on the\n authentication page). With path it forms the catalog URI\n by concatenation, so a value carrying anything but a host would choose the\n URI rather than merely name the host.',
     )
     estimated_quantity: conint(ge=0, lt=2147483648) | None = Field(
         None, description='Estimated quantity in the metering unit'
@@ -2031,7 +2205,7 @@ class ResourceEntry(WireModel):
     ext: dict[str, Any] | None = Field(None, description='Extension point')
     ext_critical: list[str] | None = Field(
         None,
-        description='Critical extension keys (COSE crit pattern, RFC 9052): keys within ext\n that the AGENT must understand. The Exchange carries them onto\n Offer.ext_critical and does not consume them, so an unknown key here never\n refuses the push (see "Critical extensions" in the file header). Empty\n (default) → all ext keys are safe to ignore.',
+        description='Critical extension keys (COSE crit pattern, RFC 9052): see "Critical\n extensions" in the file header.',
     )
     hash_method: constr(max_length=64) | None = Field(
         None, description='Hash algorithm'
@@ -2073,12 +2247,12 @@ class ResourceResponse(WireModel):
         max_length=260,
     ) = Field(
         ...,
-        description='Canonical domain of the responding Exchange, in the shape "Request\n recipient" defines in the file header. The response counterpart of the\n recipient field on the request: it names who answered.',
+        description='Canonical domain of the responding Exchange, in the shape of the one host\n comparison rule (see "The one host comparison rule" on the authentication\n page). The response counterpart of the\n recipient field on the request: it names who answered.',
     )
     ext: dict[str, Any] | None = Field(None, description='Extension point')
     ext_critical: list[str] | None = Field(
         None,
-        description='Critical extension keys (COSE crit pattern, RFC 9052).\n Lists keys within ext that the consumer MUST understand.\n Unknown keys in this list → reject with UNKNOWN_CRITICAL_EXTENSION.\n Empty (default) → all ext keys are safe to ignore.',
+        description='Critical extension keys (COSE crit pattern, RFC 9052): see "Critical\n extensions" in the file header.',
     )
     offer_groups: list[OfferGroup] | None = Field(
         None,
@@ -2093,7 +2267,7 @@ class ResourceResponse(WireModel):
     )
     ver: str | None = Field(
         '',
-        description='FORA protocol version — "1.0". Stamped by the sender from a single\n constant; advisory on receive. See "Protocol version" in the file header.',
+        description='FORA protocol version — "1.1". Stamped by the sender from a single\n constant; advisory on receive. See "Protocol version" in the file header.',
     )
 
 
@@ -2116,7 +2290,7 @@ class TransactionRequest(WireModel):
     ext: dict[str, Any] | None = Field(None, description='Extension point')
     ext_critical: list[str] | None = Field(
         None,
-        description='Critical extension keys (COSE crit pattern, RFC 9052).\n Lists keys within ext that the consumer MUST understand.\n Unknown keys in this list → reject with UNKNOWN_CRITICAL_EXTENSION.\n Empty (default) → all ext keys are safe to ignore.',
+        description='Critical extension keys (COSE crit pattern, RFC 9052): see "Critical\n extensions" in the file header.',
     )
     idempotency_key: constr(min_length=1, max_length=255) = Field(
         ...,
@@ -2133,7 +2307,7 @@ class TransactionRequest(WireModel):
     )
     ver: str | None = Field(
         '',
-        description='FORA protocol version — "1.0". Stamped by the sender from a single\n constant; advisory on receive. See "Protocol version" in the file header.',
+        description='FORA protocol version — "1.1". Stamped by the sender from a single\n constant; advisory on receive. See "Protocol version" in the file header.',
     )
 
 
@@ -2151,19 +2325,19 @@ class UpstreamRefusal(WireModel):
         max_length=260,
     ) = Field(
         ...,
-        description='Bare host of the party that refused the call made on the caller\'s behalf,\n in the form "Request recipient" defines in the file header.',
+        description='Bare host of the party that refused the call made on the caller\'s behalf,\n in the shape of the one host comparison rule (see "The one host comparison\n rule" on the authentication page).',
     )
 
 
 class DiscoveryResponse(WireModel):
     absence_reason: OfferAbsenceReason | None = Field(
         None,
-        description='Existence-oracle note: an authorization-flavored reason (NOT_AUTHORIZED,\n NOT_IN_CATALOG, CONTENT_BLOCKED) confirms a resource exists\n and why access was refused. Resolve surfaces the same oracle at the broker\n that OfferGroup.absence_reason does at the Exchange, so the same mitigation\n applies: where existence itself must stay hidden, the Broker MAY omit the\n reason (leave this unset) rather than reveal it.\n A scope shortfall never reaches this field: the Exchange answers it with\n no absence reason, and the Broker MUST NOT supply one (the existence-hiding\n rule, stated on Requester.scopes).',
+        description='Existence-oracle note: an authorization-flavored reason (NOT_AUTHORIZED,\n CONTENT_BLOCKED) confirms a resource exists\n and why access was refused. Resolve surfaces the same oracle at the broker\n that OfferGroup.absence_reason does at the Exchange, so the same mitigation\n applies: where existence itself must stay hidden, the Broker MAY omit the\n reason (leave this unset) rather than reveal it.\n The Broker MUST NOT supply a reason that tells a hidden term apart from an\n unknown URI (the existence-hiding rule, see LicenseTerm.scopes).',
     )
     ext: dict[str, Any] | None = Field(None, description='Extension point')
     ext_critical: list[str] | None = Field(
         None,
-        description='Critical extension keys (COSE crit pattern, RFC 9052).\n Lists keys within ext that the consumer MUST understand.\n Unknown keys in this list → reject with UNKNOWN_CRITICAL_EXTENSION.\n Empty (default) → all ext keys are safe to ignore.',
+        description='Critical extension keys (COSE crit pattern, RFC 9052): see "Critical\n extensions" in the file header.',
     )
     offer_groups: list[OfferGroup] | None = Field(
         None,
@@ -2171,14 +2345,14 @@ class DiscoveryResponse(WireModel):
     )
     ver: str | None = Field(
         '',
-        description='FORA protocol version — "1.0". Stamped by the sender from a single\n constant; advisory on receive. See "Protocol version" in the file header.',
+        description='FORA protocol version — "1.1". Stamped by the sender from a single\n constant; advisory on receive. See "Protocol version" in the file header.',
     )
 
 
 class PushResourcesRequest(WireModel):
     caller_id: str | None = Field(
         '',
-        description="DEPRECATED, never needed. Each entry's domain names whose resource it is,\n and the caller is the party that signs the request: the Exchange checks\n that the verified signer may push for each entry's domain (see\n CATALOG_REJECTION_REASON_NOT_CATALOG_CONTRIBUTOR), and a receiver does not\n rely on this field. The field is retained because removing it would break\n the v1 wire contract. It does not yet carry the `deprecated` field option,\n so implementations that still read it keep building; the option follows\n once they no longer do.",
+        description='DEPRECATED, never needed. Each entry\'s domain names whose resource it is,\n and the Exchange checks that the verified signer (the caller, see\n "Addressing" on the authentication page) may push for each entry\'s domain (see\n CATALOG_REJECTION_REASON_NOT_CATALOG_CONTRIBUTOR), and a receiver does not\n rely on this field. The field is retained because removing it would break\n the v1 wire contract. It does not yet carry the `deprecated` field option,\n so implementations that still read it keep building; the option follows\n once they no longer do.',
     )
     entries: list[ResourceEntry] | None = Field(
         None,
@@ -2196,12 +2370,12 @@ class PushResourcesRequest(WireModel):
     ext: dict[str, Any] | None = Field(None, description='Extension point')
     ext_critical: list[str] | None = Field(
         None,
-        description='Critical extension keys (COSE crit pattern, RFC 9052).\n Lists keys within ext that the consumer MUST understand.\n Unknown keys in this list → reject with UNKNOWN_CRITICAL_EXTENSION.\n Empty (default) → all ext keys are safe to ignore.',
+        description='Critical extension keys (COSE crit pattern, RFC 9052): see "Critical\n extensions" in the file header.',
     )
     tenant_id: str | None = Field('', description='Tenant identifier')
     ver: str | None = Field(
         '',
-        description='FORA protocol version — "1.0". Stamped by the sender from a single\n constant; advisory on receive. See "Protocol version" in the file header.',
+        description='FORA protocol version — "1.1". Stamped by the sender from a single\n constant; advisory on receive. See "Protocol version" in the file header.',
     )
 
 
@@ -2224,8 +2398,16 @@ class TransactionResultItem(WireModel):
         None,
         description='Set if this specific item was denied (others may succeed). Every per-item\n denial is answered here, in a successful response, also when the request\n carried only this item: a denied one-item purchase is never a non-OK error.',
     )
+    entitlement_period: EntitlementPeriod | None = Field(
+        None,
+        description='Profile 1.1. As in Offer.entitlement_period, from the covering entitlement\n at purchase.',
+    )
     expires_at: AwareDatetime | None = Field(
         None, description='When retrieval_endpoint expires.'
+    )
+    license_ends_at: AwareDatetime | None = Field(
+        None,
+        description="Profile 1.1. When the rights this purchase grants end; absent when they\n never end. Every term grants rights for its Pricing.license_duration_months\n from the purchase, or forever when it sets none. One exception: rights from\n a gated term whose pricing model is not PRICING_MODEL_FLAT, bought under a\n covering entitlement that carries a period, end at that entitlement's\n fora_period_end when it comes first. The result states the end, so the\n agent never works it out.",
     )
     offer_id: str | None = Field('', description='The offer_id this result is for.')
     refusal: UpstreamRefusal | None = Field(
@@ -2247,11 +2429,12 @@ class TransactionResultItem(WireModel):
         description="Signed retrieval URL for this item. Bound to the requesting agent's identity\n via the parent TransactionResponse.agent_identity_hash (shared across all\n batch items) — on a BrokerTransactionResponse, the agent_identity_hash of\n the ExchangeOutcome for this item's Exchange; expires at expires_at. Absent if this item was denied or its\n delivery_method is not signed-URL-based.",
     )
     subscription_id: str | None = Field(
-        None, description='If under subscription, no per-request charge.'
+        None,
+        description='DEPRECATED in profile 1.1, and removed in 2.0. The 1.0 subscription the\n item was bought under. In 1.1 the item carries `entitlement_period`.',
     )
     subscription_unit_value: Cost | None = Field(
         None,
-        description='Computed per-unit cost for financial attribution on subscription transactions.\n Even when cost.amount="0" (subscription), this field carries the value\n of the access for accounting purposes (e.g., ASC 606 prepaid drawdown).',
+        description='DEPRECATED in profile 1.1, and removed in 2.0. A 1.0 accounting value for\n a zero-cost subscription item (for 1.1, see LicenseTerm.scopes).',
     )
     transaction_id: str | None = Field(
         '', description='Exchange-assigned transaction identifier.'
@@ -2266,11 +2449,11 @@ class BrokerTransactionResponse(WireModel):
     ext: dict[str, Any] | None = Field(None, description='Extension point')
     ext_critical: list[str] | None = Field(
         None,
-        description='Critical extension keys (COSE crit pattern, RFC 9052).\n Lists keys within ext that the consumer MUST understand.\n Unknown keys in this list → reject with UNKNOWN_CRITICAL_EXTENSION.\n Empty (default) → all ext keys are safe to ignore.',
+        description='Critical extension keys (COSE crit pattern, RFC 9052): see "Critical\n extensions" in the file header.',
     )
     items: list[TransactionResultItem] | None = Field(
         None,
-        description="One per request item, in request order. A purchase that succeeded, or that\n its Exchange denied per item (denial_reason), is that Exchange's\n TransactionResultItem unchanged. An item whose Exchange refused the whole\n sub-request, or did not answer it, carries that refusal in `refusal`, with\n offer_id set and no other result field. When the Broker itself does not\n understand a key the agent's request lists in ext_critical, every item is\n the Broker's denial, DENIAL_REASON_UNKNOWN_CRITICAL_EXTENSION, and no\n Exchange was contacted.",
+        description='One per request item, in request order. A purchase that succeeded, or that\n its Exchange denied per item (denial_reason), is that Exchange\'s\n TransactionResultItem unchanged. An item whose Exchange refused the whole\n sub-request, or did not answer it, carries that refusal in `refusal`, with\n offer_id set and no other result field. For a key the agent\'s request lists\n in ext_critical that the Broker itself does not understand, see "Critical\n extensions" in the file header.',
     )
     totals: list[Cost] | None = Field(
         None,
@@ -2278,19 +2461,19 @@ class BrokerTransactionResponse(WireModel):
     )
     ver: str | None = Field(
         '',
-        description='FORA protocol version — "1.0". Stamped by the sender from a single\n constant; advisory on receive. See "Protocol version" in the file header.',
+        description='FORA protocol version — "1.1". Stamped by the sender from a single\n constant; advisory on receive. See "Protocol version" in the file header.',
     )
 
 
 class TransactionResponse(WireModel):
     agent_identity_hash: str | None = Field(
         '',
-        description='Identity that a delivered retrieval_endpoint is bound to: the RFC 7638 JWK\n Thumbprint of the agent\'s Ed25519 request-signing key (see "Retrieval-URL\n identity binding" above). On a sub-request a Broker re-packaged, the request\n signer is the Broker, and this is the thumbprint of the agent key the\n AgentAcceptances verify under instead. Shared across the request; set once.',
+        description='Identity that a delivered retrieval_endpoint is bound to: the RFC 7638 JWK\n Thumbprint of the agent\'s Ed25519 request-signing key (for the binding, see\n "Retrieval-URL Identity Binding" on the authentication page). On a\n sub-request a Broker re-packaged, the request\n signer is the Broker, and this is the thumbprint of the agent key the\n AgentAcceptances verify under instead. Shared across the request; set once.',
     )
     ext: dict[str, Any] | None = Field(None, description='Extension point')
     ext_critical: list[str] | None = Field(
         None,
-        description='Critical extension keys (COSE crit pattern, RFC 9052).\n Lists keys within ext that the consumer MUST understand.\n Unknown keys in this list → reject with UNKNOWN_CRITICAL_EXTENSION.\n Empty (default) → all ext keys are safe to ignore.',
+        description='Critical extension keys (COSE crit pattern, RFC 9052): see "Critical\n extensions" in the file header.',
     )
     items: list[TransactionResultItem] | None = Field(
         None,
@@ -2298,7 +2481,7 @@ class TransactionResponse(WireModel):
     )
     subscription_quota: list[SubscriptionQuotaInfo] | None = Field(
         None,
-        description='Post-transaction quota state. Tells the agent how much quota remains\n after this transaction. Enables proactive throttling ("1 access left").\n Multiple entries for multi-dimensional quotas.',
+        description='DEPRECATED in profile 1.1 with SubscriptionQuotaInfo, and removed in 2.0.',
     )
     total_cost: Cost | None = Field(
         None,
@@ -2306,5 +2489,5 @@ class TransactionResponse(WireModel):
     )
     ver: str | None = Field(
         '',
-        description='FORA protocol version — "1.0". Stamped by the sender from a single\n constant; advisory on receive. See "Protocol version" in the file header.',
+        description='FORA protocol version — "1.1". Stamped by the sender from a single\n constant; advisory on receive. See "Protocol version" in the file header.',
     )

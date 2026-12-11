@@ -1,0 +1,71 @@
+{
+  "$defs": {
+    "fora.v1.JsonWebKey": {
+      "additionalProperties": false,
+      "description": "FORA v1.0 supports Ed25519 only: kty=\"OKP\", crv=\"Ed25519\", alg=\"EdDSA\".\n Additional curves are a later concern. `alg` is the JOSE name RFC 7517 §4.4\n defines, which is what WG-01 §5.5.1 requires of a JWK alg member. A verifier\n selects a key by its keyid, kty, crv and validity window and does not\n read `alg`, so a directory that writes the HTTP Message Signatures name\n (`ed25519`) or no alg at all still verifies. The RFC 9421 signature\n parameter `alg` in Signature-Input is a different field (see \"Every\n signature: the WG-01 base\" on the authentication page).\n\n In an entitlement key directory, a key that carries a private key member,\n such as `d`, is never valid.\n\n Time bounds are RFC3339 strings (sortable, ops-debuggable, avoids the\n JWT nbf/exp collision). At least one key in the served key set (WBAFile.keys)\n MUST have `not_before <= now < not_after`. Verification MUST reject\n signatures whose key falls outside its window. A key that lacks either bound,\n or whose bound is not an RFC3339 timestamp, is never valid. WG-01 defines\n no such members, so this is a deliberate departure: a directory written to\n WG-01 alone must add them before a FORA verifier uses its keys.\n\n For the RFC 9421 keyid that selects a key, see \"Every signature: the WG-01\n base\" on the authentication page. A `kid` that could differ from the\n thumbprint was a drift surface and was removed in 1.0; profile 1.1 brings it\n back under the rule on `kid`, which keeps it from drifting.",
+      "properties": {
+        "alg": {
+          "default": "",
+          "description": "Signing algorithm. FORA v1.0: MUST be \"EdDSA\".",
+          "type": "string"
+        },
+        "crv": {
+          "default": "",
+          "description": "Curve. FORA v1.0: MUST be \"Ed25519\".",
+          "type": "string"
+        },
+        "kid": {
+          "description": "The key's RFC 7638 thumbprint (RFC 7517 §4.5). In an entitlement key\n directory it is REQUIRED, and a key whose `kid` is absent or is not its\n thumbprint is never valid. In a WBA directory\n it is absent, and a verifier that finds one ignores it.",
+          "type": "string"
+        },
+        "kty": {
+          "default": "",
+          "description": "Key type. FORA v1.0: MUST be \"OKP\".",
+          "type": "string"
+        },
+        "not_after": {
+          "default": "",
+          "description": "REQUIRED. RFC3339 timestamp. Key is invalid at and after this instant\n (strict upper bound).",
+          "type": "string"
+        },
+        "not_before": {
+          "default": "",
+          "description": "REQUIRED. RFC3339 timestamp. Key is invalid before this instant.",
+          "type": "string"
+        },
+        "use": {
+          "default": "",
+          "description": "Intended key use. FORA v1.0: MUST be \"sig\".",
+          "type": "string"
+        },
+        "x": {
+          "default": "",
+          "description": "base64url-encoded 32-byte Ed25519 public key.",
+          "type": "string"
+        }
+      },
+      "title": "JsonWebKey — Inline RFC 7517 JWK object.",
+      "type": "object"
+    }
+  },
+  "$id": "fora.v1.EntitlementKeyDirectory.schema.strict.json",
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "additionalProperties": false,
+  "description": "EntitlementKeyDirectory — an issuer's entitlement keys (profile 1.1). Where\n an issuer serves it, how it differs from a WBA directory, how a verifier\n fetches and keeps it, and what is a discovery failure: see \"Entitlement key\n directory\" on the authentication page.",
+  "properties": {
+    "keys": {
+      "description": "The issuer's entitlement-signing keys (see JsonWebKey).",
+      "items": {
+        "$ref": "#/$defs/fora.v1.JsonWebKey"
+      },
+      "type": "array"
+    },
+    "revocation_url": {
+      "default": "",
+      "description": "REQUIRED, and a directory without it is a discovery failure. The revocation\n list of these keys (see \"Emergency Revocation\" on the authentication page);\n one list may serve both of an issuer's directories, because thumbprints are\n unique.",
+      "type": "string"
+    }
+  },
+  "title": "Entitlement Key Directory",
+  "type": "object"
+}

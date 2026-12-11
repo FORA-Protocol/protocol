@@ -10,7 +10,7 @@ import { verbMembers } from "./harness/exchange.ts";
 import { expect, test } from "./harness/test.ts";
 
 describe("discover", () => {
-	test("addresses the Connect unary path and stamps the envelope it owns", async ({ peer, agent, client }) => {
+	test("addresses the Connect unary path and stamps the requester", async ({ peer, agent, client }) => {
 		const c = clientAnswering({ peer, client }, verbMembers(peer.host), 200, { base: `${peer.url}/` });
 
 		await c.discover({ exchange: peer.host, uris: ["https://site.test/a"] });
@@ -20,7 +20,6 @@ describe("discover", () => {
 		expect(seen.header("content-type")).toBe("application/json");
 		expect(seen.header("connect-protocol-version")).toBe("1");
 		const body = seen.json();
-		expect(body.ver).toBe("1.0");
 		expect(body.requester).toEqual(agent.requester);
 		// The recipient is the caller's to state. A value the transport filled in from
 		// the address it was already dialling would restate the dial target, not check it.

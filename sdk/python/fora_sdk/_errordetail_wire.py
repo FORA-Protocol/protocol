@@ -151,6 +151,8 @@ ENUMS: Mapping[str, Mapping[int, str]] = MappingProxyType(
             "ACCOUNT_NOT_REGISTERED",
             "RELAY_NOT_ACCEPTED",
             "UNKNOWN_CRITICAL_EXTENSION",
+            "ENTITLEMENT_INVALID",
+            "ENTITLEMENT_UNAVAILABLE",
         ),
         "fora.v1.RestrictionKind": _names(
             "RESTRICTION_KIND", "UNSPECIFIED", "FUNCTION", "GEOGRAPHY", "USER_TYPE", "OTHER"

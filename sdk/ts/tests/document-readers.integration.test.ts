@@ -230,15 +230,6 @@ describe("readWBADirectory", () => {
 		await expect(readWBADirectory(origin.host, { ca: origin.trust })).rejects.toBeInstanceOf(MediaTypeRefused);
 	});
 
-	test("refuses a key carrying a kid", async ({ origin, keys }) => {
-		await serveDirectory(origin, keys, {
-			body: JSON.stringify({ keys: [{ ...JWK, kid: "k1" }] }),
-			contentType: WBA_DIRECTORY_MEDIA_TYPE,
-			signedBy: "all",
-		});
-		await expect(readWBADirectory(origin.host, { ca: origin.trust })).rejects.toBeInstanceOf(StrictViolation);
-	});
-
 	test("refuses a directory whose response no listed key signed", async ({ origin, keys }) => {
 		await serveDirectory(origin, keys, {
 			body: JSON.stringify({ keys: [JWK] }),

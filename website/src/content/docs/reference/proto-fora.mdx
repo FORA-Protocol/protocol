@@ -1,13 +1,13 @@
 ---
 title: "Proto: FORA v1"
-description: "FORA v1.0 protobuf reference -- ExchangeService, CatalogService, and all message types"
+description: "FORA v1 protobuf reference -- ExchangeService, CatalogService, and all message types"
 ---
 
 
 Source: [`proto/fora/v1/fora.proto`](https://github.com/FORA-Protocol/protocol/blob/main/proto/fora/v1/fora.proto)
 
 :::note[Envelope and correlation]
-Every RPC request/response carries `ver` (field 1, FORA protocol version). Its value is `"1.0"`, and senders MUST stamp it from a single constant rather than a literal: the value is written once, as the `(fora.v1.protocol_version)` option of `fora.proto`, buf generates it for every language, and the SDK re-exports it as `ProtocolVersion`, so a protocol bump is a single edit. On receive `ver` is **advisory**: it is not an authenticity or authorization control and MUST NOT be used as one, a receiver is not required to check it, and one that does check it MAY reject an unrecognised **major** version but MUST NOT reject an unrecognised **minor** version. Version negotiation, where it is needed, happens out of band — an Exchange publishes `WellKnownManifest.protocol_versions_supported` and a Broker filters on it before sending — which is why the in-band field need not be a rejection gate. It carries no protovalidate rule. `WellKnownManifest.ver` is a separate namespace: it versions the `/.well-known/fora.json` document's layout, is written once as the `(fora.v1.well_known_manifest_version)` option and stamped from `WellKnownManifestVersion`, the constant generated from it, rather than from `ProtocolVersion`, and is gated by consumers on its major version — a recognised major is accepted whatever the minor, and an unrecognised major, a malformed value or an absent `ver` is refused. The coupling runs one way: a manifest layout change bumps both numbers, a protocol change that leaves the manifest untouched bumps only the envelope's. The external-contract messages (domain verification, catalog push) also carry `ext` (field 15) and `ext_critical` (field 90, COSE `crit`, RFC 9052).
+Every RPC request/response carries `ver` (field 1, FORA protocol version). Its rules are the "Protocol version" section of the [`fora.proto`](https://github.com/FORA-Protocol/protocol/blob/main/proto/fora/v1/fora.proto) file header, and the manifest's own `ver` is `WellKnownManifest.ver`. For `ext` and `ext_critical`, see "Critical extensions" in the same file header.
 
 Request correlation is **not** carried in the proto body. It rides on the `X-Request-ID` HTTP header, and cross-system tracing uses W3C Trace Context (`traceparent` / `tracestate`). The former `request_id` fields have been removed from every message.
 :::
@@ -42,13 +42,13 @@ Optional RPC for providers/CMS/third-party intelligence providers to push conten
 
 ### BrokerService
 
-The Broker entry point. It has two methods.
-
-`Resolve(DiscoveryRequest) → DiscoveryResponse` is discovery-only: a client sends the URIs/query it wants resolved and receives `offer_groups` (one `OfferGroup` per URI, each carrying the full signed `Offer`) or a typed `absence_reason` with empty `offer_groups` when nothing licensable was found. "No result" is a successful answer; malformed requests, auth failures, and internal faults are non-OK transport errors carrying an `ErrorDetail`. Resolve may apply the agent's budget (`RequestConstraints`) as a filter. How the budget is computed is the Broker's own behaviour; the protocol fixes how its effect is reported: a URI left with no offer is answered with `OFFER_ABSENCE_REASON_BUDGET_EXCEEDED`, never `NOT_AUTHORIZED` and never an error such as `RESOURCE_EXHAUSTED`. Resolve never charges. Resolve does **not** deliver inline. The per-transaction result (transaction id, billing id, retrieval endpoint, …) comes from the separate execute path, which the agent takes either directly, with `ExchangeService.ExecuteTransaction` at each offer's `Offer.exchange`, or through the Broker.
-
-`ExecuteTransaction(TransactionRequest) → BrokerTransactionResponse` buys offers from any number of Exchanges in one call. The Broker verifies the agent's request, groups the items by each signed offer's `exchange`, and sends one `ExchangeService.ExecuteTransaction` per Exchange, signed with **its own** key. The agent's per-item `AgentAcceptance` and its `AgentRequestAcceptance` travel in each sub-request body, so every Exchange still verifies the agent's consent. The Broker combines the answers in request order. Re-packaging is safe because each item is atomic and its integrity is per resource: the offer carries its Exchange's signature, the acceptance binds the agent to that one offer, and the result comes from the Exchange that owns the resource. The Broker's own refusals (a bad agent signature, a `requester.domain` that is not the agent's signing directory, a malformed request, an Exchange it cannot route to or does not approve) are non-OK errors and buy nothing. An Exchange's per-item denial, including `DENIAL_REASON_RELAY_NOT_ACCEPTED` (decided per item by each offer's provider), is that Exchange's result item unchanged. An Exchange's refusal of its whole sub-request is never turned into a Broker error: it rides in the body, on each affected item's `refusal`. The purchase is the agent's, billed to and owned by the agent's account at each Exchange, and the agent's `idempotency_key` is scoped to the agent whatever the route (see [Accounts](/protocol/authentication/#accounts)).
-
 ::proto-service{name=BrokerService}
+
+### EntitlementService
+
+See [Subscription entitlements](/protocol/authentication/#subscription-entitlements).
+
+::proto-service{name=EntitlementService}
 
 ## Messages -- Supply Discovery
 
@@ -80,31 +80,19 @@ Rate limit status modeled after IETF RateLimit header fields.
 
 ### Requester
 
-Identity and entitlements only — who is asking and what they're entitled to. What they're asking for (`uris`) and the limits they'll accept (`acceptable_restrictions`) live on the ask (`ResourceQuery` / `DiscoveryRequest`), not here. Used in `ResourceQuery`, `DiscoveryRequest` and `TransactionRequest`.
-
-`id` and `domain` are both required. `domain` is the host of the requester's key directory and is never a free label: on a direct request a verifier resolves the agent's keys from the covered `Signature-Agent` header and requires `domain` to name that same directory, refusing a mismatch as `unauthenticated` with `request_auth_failure` `SIGNATURE_INVALID`; on a purchase relayed through `BrokerService.ExecuteTransaction`, the Exchange verifies the agent's acceptances against the directory `domain` names, because the request signature there is the Broker's. `id` is a free label the agent chooses for attribution, such as which sub-agent or end customer is asking; it is never identity, never used to find keys, never selects an account, and never trusted. See [Requester domain and the key directory](/protocol/authentication/#requester-domain-and-the-key-directory) and [Accounts](/protocol/authentication/#accounts).
-
-`scopes` is the requester's own statement, which the Exchange does not verify, and decides which terms are presented; an Exchange may also require a verified delegation before it presents a scoped term. It hides existence: a requester never learns about a resource outside its scopes. When the scopes leave no presentable offer for a resource, the Exchange answers with no offers and no absence reason, exactly as for any resource with nothing to offer, and an offer it presented is honoured until it expires. See [Existence hiding](/protocol/authentication/#existence-hiding).
+See [Direct and relayed requests](/protocol/authentication/#direct-and-relayed-requests) and [Accounts](/protocol/authentication/#accounts).
 
 ::proto-message{name=Requester}
 
 ### Delegation
 
-Scoped, time-limited credential. The credential is carried in `token`, at most 32768 bytes, and `token_format` selects how to interpret it: `"jwt"` (the default and sole format; the field stays open for a future one). The format is never encoded as a prefix inside the token bytes. The token is a **holder-bound JWT chain** nested in one compact JWS: each child carries its complete signed parent in the `fora_parent` claim and its own Ed25519 public key in the protected `jwk` header, that key hashes to the parent's `cnf.jkt` (RFC 7800 `cnf.jkt` = RFC 7638 thumbprint), each child narrows its parent, and the holder proves possession of the key the last `cnf.jkt` names by signing the request (RFC 9421). The root is verified with a key the Exchange has configured for its `iss`; no key is ever fetched. The complete profile, with the required protected header (`typ: fora-delegation+jwt`, `alg: EdDSA` or `Ed25519`), the required claims (`iss`, `aud`, `cnf.jkt`, `exp`), the clock leeway and the limits, is the [Delegation](/protocol/authentication/#delegation) section of the authentication page.
+See [Subscription entitlements](/protocol/authentication/#subscription-entitlements) and, for the deprecated 1.0 chain, [Delegation](/protocol/authentication/#delegation).
 
 ::proto-message{name=Delegation}
 
-**Delegation claims.** The claim vocabulary carried inside the token is **not re-listed here** — the authoritative registry is the [Delegation-Claims Profile](/protocol/authentication/#delegation-claims-profile) table in `authentication.mdx`. Two points are worth restating. Every token **MUST** carry `iss`, `aud`, a finite `exp` and the **holder binding** (`cnf.jkt` = the RFC 7638 thumbprint of the holder key): the key the request proves possession of MUST hash to the last token's `cnf.jkt`, or the chain is rejected; without it the token would be bearer-usable. On a purchase a Broker re-packaged (`BrokerService.ExecuteTransaction`), the request reaching the Exchange is signed by the Broker, so the Exchange checks `cnf.jkt` against the key each item's `AgentAcceptance` verifies under instead of the request signer. And a claim the profile does not list is rejected, never ignored. The plaintext fields of this message mirror the chain (`issuer` and `principal_domain` mirror the root's `iss`) and establish nothing.
-
-**Narrowing example**: An agent can further restrict (but never widen) a delegation by issuing a child token:
-- Root: `scope: credit:* dist:*`, `exp` in two hours
-- Child: `scope: credit:read dist:US:*`, `exp` in one hour, signed by the key the root's `cnf.jkt` names, with the root inside `fora_parent`
-
 ### Multi-hop forwarding (no message — HTTP layer)
 
-There is no in-message hop chain. Request authentication is carried in **RFC 9421 HTTP Message Signatures** in the headers: each party signs the request it sends with one labeled signature. A Broker originates its own discovery queries and re-packages execute requests, signing each alone; on a purchase the agent's identity and consent are `AgentAcceptance` in the body. Only where a party forwards a request unchanged and covers the signature before it do the signatures form a tamper-evident chain, and FORA's Broker never does (see [Multi-hop forwarding](/protocol/authentication/#multi-hop-forwarding)). The Exchange counts the signatures against `WellKnownManifest.max_intermediary_hops` before it verifies any, then resolves each `keyid` (an RFC 7638 thumbprint) in the directory the signer's own `Signature-Agent` member names, at `{origin}/.well-known/http-message-signatures-directory`. `RequestConstraints.max_hops` never reaches an Exchange: it rides only on `DiscoveryRequest`, and no party enforces it in this version. Each request is answered to the party that sent it, and delivery needs no relay, because the signed `retrieval_endpoint` is bound to the agent (`agent_identity_hash`).
-
-`BrokerService.ExecuteTransaction` terminates at the Broker, which authors and signs one new request per Exchange. The agent's consent travels in the body as `AgentAcceptance` and `AgentRequestAcceptance`, not as a request signature.
+See [Multi-hop forwarding](/protocol/authentication/#multi-hop-forwarding).
 
 ## Messages -- Offers and Pricing
 
@@ -154,8 +142,6 @@ Layered content identification for cross-exchange dedup and integrity verificati
 
 ### SubscriptionQuotaInfo
 
-Quota status for a subscription within the current billing period. Appears on `Offer` (field 17) as a pre-commit snapshot and on `TransactionResponse` (field 17) as the post-transaction remaining quota. The field is `repeated` to support multi-dimensional quotas (e.g. access count + spend cap).
-
 ::proto-message{name=SubscriptionQuotaInfo}
 
 ### Preview
@@ -188,31 +174,21 @@ A single offer commitment within a batch transaction.
 
 ### AgentAcceptance
 
-The agent's detached acceptance signature over an accepted Offer. It travels in the execute body alongside the reflected Offer and is independent of the transport (RFC 9421) request signature, so it survives any number of broker relays. The Exchange verifies it against an Ed25519 key in the WBA directory `requester.domain` names and binds the delivery URL to that key (RFC 7638 thumbprint). On a purchase relayed through a Broker it is the only agent signature the Exchange sees, so it must name a requester: its canonical bytes carry a non-empty `requester_id` and `requester_domain`, a signer refuses to sign bytes that name an empty requester, and a verifier refuses an acceptance whose bytes name one, even when the signature verifies. `signature` is a hex-encoded detached Ed25519 signature over the JCS-canonicalized (RFC 8785) proto-JSON of [`AgentAcceptancePayload`](#agentacceptancepayload) — the same canonical signing form `Offer.signature` defines, reduced here to `JCS(protojson(payload))` because the payload carries no signature fields to clear; `signature_algorithm` is `EdDSA`.
-
 ::proto-message{name=AgentAcceptance}
 
 ### AgentRequestAcceptance
-
-The agent's detached authorization of one complete ordered execute set. Its payload travels with the signature so a Broker can forward the same proof unchanged on every per-Exchange projection. A receiving Exchange verifies the agent signature and requires its subrequest to equal the complete in-order projection of signed items addressed to that Exchange before creating or serving request-level idempotency state. A subrequest whose items are not exactly that projection (an item dropped, added or reordered) is refused per item, in the body: every item is denied with `DENIAL_REASON_SIGNATURE_INVALID`, because the agent's signature does not cover what arrived. It is not an `invalid_argument` error.
 
 ::proto-message{name=AgentRequestAcceptance}
 
 ### AgentRequestAcceptancePayload
 
-The signed field set: ordered [`AgentRequestAcceptanceItem`](#agentrequestacceptanceitem) references plus the requester identity and idempotency key. `requester_id` and `requester_domain` are never empty, under the same rule as [`AgentAcceptance`](#agentacceptance). Canonical bytes use the same RFC 8785 JCS over canonical proto-JSON rule as Offer and AgentAcceptance signatures.
-
 ::proto-message{name=AgentRequestAcceptancePayload}
 
 ### AgentRequestAcceptanceItem
 
-A signed request-set reference containing `offer_sig` and `exchange`. The offer signature binds the complete Offer; the explicit issuing Exchange lets each fan-out recipient derive the exact subset it must receive without copying every full Offer into every subrequest.
-
 ::proto-message{name=AgentRequestAcceptanceItem}
 
 ### AgentAcceptancePayload
-
-The canonical signing structure for [`AgentAcceptance`](#agentacceptance). It is **never sent on the wire** — this message fixes the *field set*, and the *byte layout* is the canonical signing form defined on `Offer.signature`: RFC 8785 JCS over canonical proto-JSON with a pinned option set. Both halves are normative, so signer and verifier derive byte-identical signed bytes in any language without a protobuf binary codec, and the contract cannot drift between implementations. `offer_sig` is the accepted `Offer.signature` (which transitively binds pricing, terms, and expiry); `requester_id`, `requester_domain`, and `idempotency_key` come from the enclosing `TransactionRequest`, and the two requester fields are never empty.
 
 ::proto-message{name=AgentAcceptancePayload}
 
@@ -326,8 +302,6 @@ Exchange returns the minted `billing_ref` — the opaque, long-lived, per-Exchan
 
 ### GetAccountStatusRequest
 
-Read-only check of whether the calling agent's account is active. Deliberately carries no identifying field — the agent always sends it itself, and the Exchange resolves the account from the verified request signature (see [Accounts](/protocol/authentication/#accounts)).
-
 ::proto-message{name=GetAccountStatusRequest}
 
 ### GetAccountStatusResponse
@@ -335,6 +309,48 @@ Read-only check of whether the calling agent's account is active. Deliberately c
 The account's current state. An agent the Exchange knows, its request signature verified, but that holds no account at this Exchange is answered with the Connect code `not_found` instead, so an OK answer always carries `billing_ref`; a receiver reads an empty `billing_ref` from an Exchange built before that rule as the same answer. `balances` `balances` lists what the account can spend now, one entry per currency. An empty `balances` list means the Exchange does not report balances, not a zero balance.
 
 ::proto-message{name=GetAccountStatusResponse}
+
+## Messages -- Entitlement issuance
+
+### IssueEntitlementsRequest
+
+::proto-message{name=IssueEntitlementsRequest}
+
+### IssueEntitlementsResponse
+
+::proto-message{name=IssueEntitlementsResponse}
+
+### IssuanceStatus
+
+::proto-enum{name=IssuanceStatus numbers}
+
+### ScopeLabel
+
+::proto-message{name=ScopeLabel}
+
+### Enrollment
+
+::proto-message{name=Enrollment}
+
+### GetSubscriptionStatusRequest
+
+::proto-message{name=GetSubscriptionStatusRequest}
+
+### GetSubscriptionStatusResponse
+
+::proto-message{name=GetSubscriptionStatusResponse}
+
+### Subscription
+
+::proto-message{name=Subscription}
+
+### SubscriptionStatus
+
+::proto-enum{name=SubscriptionStatus numbers}
+
+### EntitlementPeriod
+
+::proto-message{name=EntitlementPeriod}
 
 ## Messages -- Discovery
 
@@ -358,24 +374,25 @@ How to open an account at an Exchange, published as the optional `account_regist
 
 ### WBAFile
 
-The pure WBA directory, served at `/.well-known/http-message-signatures-directory` (`Content-Type: application/http-message-signatures-directory+json`). Holds each participant's inline signing keys and an optional emergency-revocation pointer. Keys are identified by their RFC 7638 thumbprint (the RFC 9421 `keyid`). Each key carries `alg` `EdDSA`, the JOSE name RFC 7517 defines, which WG-01 §5.5.1 requires of a JWK `alg` member (see [Key Directory](/protocol/authentication/#key-directory)). The two directory rules where FORA departs from WG-01, the signed response and each key's `not_before` and `not_after`, are listed in [Where FORA departs from WG-01](/protocol/authentication/#where-fora-departs-from-wg-01).
+See [Key Directory](/protocol/authentication/#key-directory).
 
-| Field | Type | Number | Description |
-|---|---|---|---|
-| `keys` | repeated JsonWebKey | 1 | Signature-verification keys; ≥1 valid at serve time |
-| `revocation_url` | optional string | 2 | Emergency key-revocation list URL (`KeyRevocationList`), on the directory's own host and port or a subdomain of it; see [Emergency Revocation](/protocol/authentication/#emergency-revocation) |
+::proto-message{name=WBAFile}
 
 ### JsonWebKey
-
-Inline RFC 7517 JWK. FORA v1.0 supports Ed25519 only. Time bounds are RFC3339 strings; the validity window is half-open `[not_before, not_after)`. Keys carry no `kid` label — a key is identified by its RFC 7638 thumbprint (the RFC 9421 `keyid`).
 
 ::proto-message{name=JsonWebKey}
 
 ### KeyRevocationList
 
-Body served at `WBAFile.revocation_url`. Snapshot semantics: `revoked` is the complete set of revoked key thumbprints at `as_of`; consumers replace their local revocation set on each successful poll.
+See [Emergency Revocation](/protocol/authentication/#emergency-revocation).
 
 ::proto-message{name=KeyRevocationList}
+
+### EntitlementKeyDirectory
+
+See [Entitlement key directory](/protocol/authentication/#entitlement-key-directory).
+
+::proto-message{name=EntitlementKeyDirectory}
 
 ### CatalogContributor
 
@@ -551,8 +568,6 @@ Exactly one typed reason block is set, selected by the failing method. The `reas
 
 ### TransactionDenial
 
-ExecuteTransaction refused the **whole** request and decided no item, for a reason about the requester that would deny every item alike (for example `DENIAL_REASON_ACCOUNT_NOT_REGISTERED` or `DENIAL_REASON_REPORTING_OVERDUE`). On a purchase a Broker relayed, the requester is the agent and the account is the agent's, never the Broker's. Reuses the `DenialReason` vocabulary. A denial of an item is never carried here: it is that item's `TransactionResultItem.denial_reason`, in a successful response, whatever the item count. `restriction_mismatches` and `offer_id` are deprecated and never set.
-
 ::proto-message{name=TransactionDenial}
 
 ### CatalogRejection
@@ -639,11 +654,9 @@ Deliberately coarse: each value names what the caller does next (sign the reques
 
 ### PricingModel
 
-The charging **structure** only (a closed set). The open-ended metering basis ("per what") is NOT enumerated here — it lives in `Pricing.unit` as a registry-governed vocabulary. `UNSPECIFIED` is rejected on `Pricing.model` (omission cannot default to FREE).
+The charging **structure** only (a closed set). The open-ended metering basis ("per what") is NOT enumerated here — it lives in `Pricing.unit` as a registry-governed vocabulary. `UNSPECIFIED` is rejected on `Pricing.model` (omission cannot default to FREE). For subscriptions, see [Scope-Based Access](/protocol/authentication/#scope-based-access); attribution and contribution are `Obligation.kind`s; revenue-share settlement is off-protocol.
 
 ::proto-enum{name=PricingModel numbers}
-
-The metering basis ("per what") is the `Pricing.unit` vocabulary, not a model; a subscription is `FREE` + `scopes`; attribution and contribution are `Obligation.kind`s; revenue-share settlement is off-protocol.
 
 **Registered `Pricing.unit` tokens** (the metering basis — rendered from the proto, any `vendor:namespaced` token also accepted):
 
@@ -706,8 +719,6 @@ When an `Obligation` activates.
 
 ### DenialReason
 
-Why a purchase was refused. No value refuses a purchase for scope: an offer the Exchange presented is honoured until it expires. The value the table marks deprecated is never sent, and a receiver treats it as unknown.
-
 ::proto-enum{name=DenialReason numbers}
 
 ### DisputeReason
@@ -734,7 +745,7 @@ How the citation is presented to the user.
 
 ### OfferAbsenceReason
 
-Why no offers are available for a requested URI. No value reports a scope shortfall: a resource outside the requester's scopes comes back with no offers and no absence reason. The value the table marks deprecated is never sent, and a receiver treats it as unknown.
+See [`LicenseTerm`](#licenseterm) for the existence-hiding rule.
 
 ::proto-enum{name=OfferAbsenceReason numbers}
 

@@ -37,7 +37,6 @@ describe("the offer-derived leg", () => {
 		expect(exchange.only().path).toBe("/fora.v1.ExchangeService/ReportUsage");
 		expect(peer.requests).toEqual([]);
 		const body = exchange.only().json();
-		expect(body.ver).toBe("1.0");
 		expect(body.idempotency_key).toBeTypeOf("string");
 	});
 

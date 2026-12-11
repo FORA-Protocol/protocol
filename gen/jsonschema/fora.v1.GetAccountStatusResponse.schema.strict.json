@@ -53,7 +53,7 @@
       "type": "object"
     },
     "ext_critical": {
-      "description": "Critical extension keys (COSE crit pattern, RFC 9052).\n Lists keys within ext that the consumer MUST understand.\n Unknown keys in this list → reject with UNKNOWN_CRITICAL_EXTENSION.\n Empty (default) → all ext keys are safe to ignore.",
+      "description": "Critical extension keys (COSE crit pattern, RFC 9052): see \"Critical\n extensions\" in the file header.",
       "items": {
         "type": "string"
       },
@@ -67,7 +67,7 @@
     },
     "ver": {
       "default": "",
-      "description": "FORA protocol version — \"1.0\". Stamped by the sender from a single\n constant; advisory on receive. See \"Protocol version\" in the file header.",
+      "description": "FORA protocol version — \"1.1\". Stamped by the sender from a single\n constant; advisory on receive. See \"Protocol version\" in the file header.",
       "type": "string"
     }
   },

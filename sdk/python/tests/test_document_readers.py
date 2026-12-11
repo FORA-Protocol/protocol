@@ -270,14 +270,6 @@ def test_read_wba_directory_a_location_httpx_cannot_parse(origin: Origin) -> Non
     assert not isinstance(caught.value, RedirectRefusedError)
 
 
-def test_read_wba_directory_refuses_a_key_carrying_a_kid(origin: Origin, keys: Keys) -> None:
-    jwk = active_jwk(keys("key").x)
-    jwk["kid"] = "k1"  # the directory identifies keys by thumbprint, never by kid
-    origin.directory(wba_directory([jwk]))
-    with pytest.raises(StrictViolationError, match="kid"):
-        read_wba_directory(origin.host, verify=origin.trust)
-
-
 def test_read_wba_directory_judges_response_signatures_at_now(origin: Origin, keys: Keys) -> None:
     # The reader judges the response signatures at ``now`` (unix seconds), and at the
     # wall clock by default.

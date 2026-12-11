@@ -123,73 +123,31 @@ The `Requester` message is the identity envelope on every `ResourceQuery` and `T
 | `id` | Your agent's unique identifier | `"research-bot-42"` |
 | `domain` | Domain where your public key is published | `"agents.thistlecomb.example"` |
 | `type` | What kind of entity you are (see below) | `REQUESTER_TYPE_AGENT` |
-| `scopes` | What you can access | `["academic:*", "credit:read"]` |
 
-The `Requester` carries **no** signature field. The SDK signs every request with your Ed25519 private key as an RFC 9421 HTTP Message Signature (in the HTTP headers, covering the whole request). The Exchange verifies it against the public key published in your WBA directory (the JWK Set at `{domain}/.well-known/http-message-signatures-directory`), identified by its RFC 7638 thumbprint (the RFC 9421 `keyid`).
+The SDK signs every request with your key. What the Exchange checks: see [Signature Verification](/protocol/authentication/#signature-verification).
 
 ### RequesterType
 
-Choose the type that matches your agent's operating mode:
+Set `Requester.type` to the kind of entity your agent is. See [`RequesterType`](/reference/proto-fora/#requestertype).
 
-| Type | When to Use |
-|---|---|
-| `REQUESTER_TYPE_AGENT` | Autonomous AI agents — LLMs, RAG systems, research bots |
-| `REQUESTER_TYPE_HUMAN_TOOL` | Human using an AI-powered copilot or assistant |
-| `REQUESTER_TYPE_SERVICE` | Enterprise service accounts — automated pipelines, cron jobs |
-| `REQUESTER_TYPE_DELEGATED` | Agent acting on behalf of another agent or user (sub-agent) |
-| `REQUESTER_TYPE_RESEARCH` | Research pipelines — batch data collection, model training |
+### Subscriptions
 
-### Scopes
+- **Hold an entitlement for a gated term.** See [Subscription entitlements](/protocol/authentication/#subscription-entitlements).
+- **Present it to the recipient you call.** See [Addressing](/protocol/authentication/#addressing).
+- **Know which terms you will see.** See [Scope-Based Access](/protocol/authentication/#scope-based-access).
+- **Know when your rights end.** See [Periods, quotas, and the end of the rights](/protocol/authentication/#periods-quotas-and-the-end-of-the-rights).
 
-Scopes state what your agent is entitled to. The Exchange presents the terms your stated scopes cover, and terms outside them are not returned. The scopes are your own statement, signed and attributable to your account, and the Exchange does not verify them, so state only what you hold. An Exchange may also require a verified delegation before it presents a scoped term.
+For the deprecated profile 1.0 delegation chain, see [Delegation](/protocol/authentication/#delegation).
 
-| Scope Pattern | Meaning |
-|---|---|
-| `"subscription:marketdata-2026"` | Active MarketData subscription |
-| `"credit:read"` | Can access credit reports (read-only) |
-| `"academic:*"` | Full access to academic resources |
-| `"*"` | Unrestricted (public Exchange default) |
-| `[]` (empty) | Exchange applies its default access policy |
+### Denial reasons
 
-### Delegation for Sub-Agent Scenarios
+What each reason means, and when an Exchange returns it, is on [`DenialReason`](/reference/proto-fora/#denialreason). Where a denial arrives, on the item or as an error of the whole request, is on [`TransactionResponse`](/reference/proto-fora/#transactionresponse).
 
-If your agent delegates to sub-agents, delegation JWTs enable safe permission narrowing without round-tripping to the original issuer. Your agent issues a child delegation JWT (narrowing) from its own token — restricting scopes, lowering spend caps, shortening expiry — and hands the narrowed token to the sub-agent. The sub-agent cannot widen permissions; this is cryptographically enforced.
+What to do about three common ones:
 
-The child delegation JWT is carried in the `Requester.delegation` field. Set `type` to `REQUESTER_TYPE_DELEGATED` on the sub-agent's requests.
-
-For the full delegation model — the JWT chain, child delegation JWT examples, and enterprise IAM integration — see [Authentication](/protocol/authentication/).
-
-### Subscription Quota
-
-When your agent holds a subscription, offers and transaction responses include `SubscriptionQuotaInfo` entries showing remaining quota for the current period. This lets you check remaining allowance proactively — before committing to a transaction — and track burn-down without a separate API call.
-
-```go
-// After a transaction, check remaining quota
-resp, err := client.Execute(ctx, offer)
-if err != nil {
-    return err
-}
-for _, q := range resp.GetSubscriptionQuota() {
-    resets := "not stated"
-    if t := q.GetResetsAt(); t != nil {
-        resets = t.AsTime().Format(time.RFC3339)
-    }
-    fmt.Printf("Subscription %s: %d of %d %s remaining (resets %s)\n",
-        q.GetSubscriptionId(), q.GetQuotaRemaining(), q.GetQuotaLimit(), q.GetUnit(), resets)
-}
-```
-
-### Denial Reasons You May Encounter
-
-When an item is denied, the Exchange returns a specific `DenialReason` so your agent knows what went wrong and can respond appropriately. A denial of an item rides in the response body, on that item's `denial_reason`, also when you bought a single offer. Only a refusal of the whole request — for example no account at that Exchange (`DENIAL_REASON_ACCOUNT_NOT_REGISTERED`) — is an error carrying `ErrorDetail.transaction_denial`.
-
-| Denial Reason | Meaning | What to Do |
-|---|---|---|
-| `DENIAL_REASON_QUOTA_EXCEEDED` | Subscription access count exhausted for this period | Wait for quota reset or upgrade subscription |
-| `DENIAL_REASON_DELEGATION_INVALID` | On a purchase item: your delegation is missing, or the Exchange refused the chain (malformed, chain linkage, issuer or signature, expired or not yet valid by the signed chain, addressed to another Exchange, holder binding, a child that widens its parent, or scopes or caps that do not cover the request). A token over 32768 bytes is refused as an invalid request instead, and at discovery a refused delegation hides the gated terms with no reason. See [Verification](/protocol/authentication/#verification) | Obtain a fresh delegation from the principal, bound to the key you sign with |
-| `DENIAL_REASON_INSUFFICIENT_BALANCE` | Requester's balance too low for this transaction | Add funds or reduce request scope |
-| `DENIAL_REASON_SIGNATURE_INVALID` | A signature the item depends on did not verify: the offer's, or your request acceptance, including when the items that arrived are not the set you signed | Check your signing key configuration, and that the request carries exactly the offers you signed, in order |
-| `DENIAL_REASON_RELAY_NOT_ACCEPTED` | The provider of this offer does not accept purchases relayed by a Broker | Buy this offer directly at its Exchange |
+- `DENIAL_REASON_INSUFFICIENT_BALANCE`: add funds, or buy less.
+- `DENIAL_REASON_QUOTA_EXCEEDED`: wait for the term's quota window to reset.
+- `DENIAL_REASON_SIGNATURE_INVALID`: check your signing key configuration, and that the request carries exactly the offers you signed, in order.
 
 ## What It Costs
 

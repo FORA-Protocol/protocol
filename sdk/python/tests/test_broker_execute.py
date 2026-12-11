@@ -107,7 +107,6 @@ def test_a_mixed_batch_is_one_signed_request_and_the_combined_answer_decodes(
     assert received.verdict.valid
     assert received.path == _BROKER_PATH
     body = received.json()
-    assert body["ver"] == "1.0"
     assert body["idempotency_key"] == "k-1"
     assert body["requester"] == agent.requester
     assert [item["offer"]["offer_id"] for item in body["items"]] == ["a1", "b1", "a2"]

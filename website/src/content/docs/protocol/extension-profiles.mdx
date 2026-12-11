@@ -86,7 +86,7 @@ The agent declares profiles to the Broker. The Broker uses this for:
 
 ## Critical Extension Signaling (`ext_critical`)
 
-Every FORA message that carries an `ext` field also carries `ext_critical` (field 90) -- a list of ext keys that the consumer **MUST** understand. If a consumer encounters a key in `ext_critical` that it does not recognize, it **MUST** reject the message.
+Every FORA message that carries an `ext` field also carries `ext_critical` (field 90), a list of ext keys. What its consumer must do with it, who the consumer is, and what each RPC answers for a key its receiver does not understand are stated once, in the "Critical extensions" section of the [`fora.proto`](https://github.com/FORA-Protocol/protocol/blob/main/proto/fora/v1/fora.proto) file header.
 
 ### The COSE `crit` Pattern
 
@@ -100,22 +100,6 @@ This design follows the `crit` header parameter from [RFC 9052 (COSE)](https://w
 | **CoAP** (RFC 7252) | Odd/even option numbers | Option number parity determines criticality |
 
 FORA adopts the COSE enumeration approach: the sender lists which ext keys are critical in a given message, rather than marking criticality on the key definition itself.
-
-### Behavior
-
-- **Regular ext keys** (not listed in `ext_critical`): safely ignored per the robustness principle. A consumer that does not recognize `analytics.view_count` simply skips it.
-- **Keys listed in `ext_critical`**: the consumer **MUST** understand the key's semantics or not act on the message.
-
-Who the consumer is depends on the message:
-
-- **A request's `ext_critical` is for the party that receives that request.** A receiver that does not understand a listed key does not act on the request and answers with the `UNKNOWN_CRITICAL_EXTENSION` reason of its RPC:
-  - Discovery and `Resolve` answer OK with no offers and `OFFER_ABSENCE_REASON_UNKNOWN_CRITICAL_EXTENSION`.
-  - A purchase, at an Exchange or through a Broker, answers OK with every item denied as `DENIAL_REASON_UNKNOWN_CRITICAL_EXTENSION`. A Broker that does not understand a key the agent's request lists contacts no Exchange.
-  - A catalog push is refused with `CATALOG_REJECTION_REASON_UNKNOWN_CRITICAL_EXTENSION`.
-  - A usage report, a dispute, a registration (a repeat included) and both domain-verification calls are refused with `invalid_argument` and `USAGE_REPORT_REJECTION_REASON_UNKNOWN_CRITICAL_EXTENSION`, `DISPUTE_FAILURE_REASON_UNKNOWN_CRITICAL_EXTENSION`, `REGISTRATION_FAILURE_REASON_UNKNOWN_CRITICAL_EXTENSION` or `DOMAIN_VERIFICATION_FAILURE_REASON_UNKNOWN_CRITICAL_EXTENSION`.
-  - `GetAccountStatus` is refused with `invalid_argument` and no typed reason.
-- **A Broker never copies the agent's request-level `ext` or `ext_critical`** onto a request it authors: those keys were addressed to the Broker. A message the Broker carries unchanged, such as the agent's `Requester` or an `Offer`, keeps its own.
-- **`ResourceEntry.ext_critical` is for the agent.** The Exchange carries it onto `Offer.ext_critical`, with the `ext` keys it names, and does not consume it, so a key the Exchange does not understand there never refuses the push. An agent that does not understand a key an offer lists does not use that offer.
 
 ### Example
 

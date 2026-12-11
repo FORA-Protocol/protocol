@@ -3,9 +3,11 @@
 Mirrors the sdk/ts sibling sdk/ts/tests/scope-match.parity.test.ts.
 
 ``fora_sdk.scopes.scope_covers``/``scopes_cover``/``scopes_subset`` MUST give the
-verdicts in sdk/go/helpers/testdata/scope-match-vectors.json, which is written
-by hand from the protocol's segment-wise scope-matching rule (Requester.scopes),
-not emitted by an implementation:
+verdicts in sdk/go/helpers/testdata/scope-match-vectors.json, which is written by
+hand from the protocol's segment-wise scope-matching rule ("Scope Matching" on the
+authentication page), not emitted by an implementation. The covers rows pin that
+single-scope rule; the cover_sets rows pin the helpers' every-scope set rule, not
+the profile 1.1 term rule:
   - covers:     {granted:str, required:str, expected:bool}
   - cover_sets: {granted:[str], required:[str], expected:bool}; the same row
                 also pins scopes_subset(required, granted).

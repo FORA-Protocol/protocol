@@ -1,0 +1,17 @@
+{
+  "$id": "fora.v1.EntitlementPeriod.schema.json",
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "description": "EntitlementPeriod — a paid period, `start` inclusive and `end` exclusive.",
+  "properties": {
+    "end": {
+      "format": "date-time",
+      "type": "string"
+    },
+    "start": {
+      "format": "date-time",
+      "type": "string"
+    }
+  },
+  "title": "Entitlement Period",
+  "type": "object"
+}

@@ -7,18 +7,9 @@ import (
 	forav1 "github.com/FORA-Protocol/protocol/gen/go/fora/v1"
 )
 
-// Scopes / entitlements (reference-implementation ADR-020 §5).
-// The subscriptions/entitlements a requester holds are a SUPPLIED credential:
-// the application hands the SDK what it holds and the SDK plumbs it into the
-// request (Requester.scopes / Delegation.scopes). The caller never constructs an
-// entitlement proof by hand. Today the Exchange trusts what is supplied; when
-// JWT/biscuit issuance lands, only the verification under the surface changes —
-// these helpers do not move (the change is additive).
-//
-// NOTE: the api-doc's WithSubscription has no request-side field in the current
-// proto — subscription selection happens by choosing an Offer that carries a
-// subscription_id, not by a requester-supplied request field. This is plumbed at
-// offer-selection time, not here. Only scope plumbing is an L1 concern today.
+// Scopes. These helpers normalize and match scope strings under the protocol's
+// scope-matching rule ("Scope Matching" on the authentication page); they do not
+// build a presentation. Each helper's own doc states what it checks.
 
 // NormalizeScopes returns scopes with empty entries dropped, duplicates removed,
 // and a stable (sorted) order — so two callers supplying the same set produce
@@ -46,8 +37,8 @@ func NormalizeScopes(scopes []string) []string {
 	return out
 }
 
-// ApplyScopes sets the requester's held scopes (normalized). It is how the caller
-// supplies the entitlements it holds for a discover/resolve call.
+// ApplyScopes sets Requester.scopes (normalized). Profile 1.1 deprecates that
+// field: the Exchange ignores it.
 func ApplyScopes(r *forav1.Requester, scopes ...string) {
 	if r == nil {
 		return
@@ -56,8 +47,7 @@ func ApplyScopes(r *forav1.Requester, scopes ...string) {
 }
 
 // ScopeCovers reports whether one granted scope covers one required scope under
-// the protocol's scope-matching rule (the rule stated on Requester.scopes, which
-// LicenseTerm.scopes and delegation attenuation share):
+// the protocol's scope-matching rule ("Scope Matching" on the authentication page):
 //
 //   - both scopes are split on ":" into segments;
 //   - each granted segment must equal the required segment at the same position
@@ -91,8 +81,9 @@ func ScopeCovers(granted, required string) bool {
 }
 
 // ScopesCover reports whether every scope in required is covered (ScopeCovers)
-// by at least one scope in granted. An empty required list is always covered;
-// an empty granted list covers nothing but an empty required list.
+// by at least one scope in granted, the profile 1.0 rule for terms. An empty
+// required list is always covered; an empty granted list covers nothing but an
+// empty required list.
 func ScopesCover(granted, required []string) bool {
 	for _, req := range required {
 		covered := false

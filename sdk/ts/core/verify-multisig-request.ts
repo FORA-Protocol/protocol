@@ -55,9 +55,7 @@ export type MultisigKeyResolver = RequestKeyResolver;
 
 /**
  * The request headers a multisig server-verify reads. Read exactly as the single-sig
- * sibling reads them: case-insensitively, joining repeated spellings of one name. When
- * the entitlement-token header is present, EVERY signature's covered set must commit to
- * it (Go runs enforceEntitlementCoverage inside verifySingleSignature, per signature).
+ * sibling reads them: case-insensitively, joining repeated spellings of one name.
  */
 export type MultisigVerifyHeaders = VerifyRequestHeaders;
 

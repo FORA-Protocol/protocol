@@ -23,14 +23,13 @@ import {
 	checkSignOptions,
 	contentDigest,
 	ed25519Sign,
-	rpcCovered,
 	rpcParams,
 	rpcSignatureBase,
 	type SignedRequest,
 	type SignRequestOptions,
 	signatureInputInner,
 } from "./sign-parts.ts";
-import { signatureAgentMember } from "./wba.ts";
+import { rpcCovered, signatureAgentMember } from "./wba.ts";
 
 export type { PriorSignatures } from "./sign-append.ts";
 export { appendSignature, coverEarlier } from "./sign-append.ts";

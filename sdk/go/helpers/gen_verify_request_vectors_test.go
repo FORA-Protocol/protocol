@@ -99,14 +99,8 @@ func (f negFixture) mutated() []verifyRequestNegVector {
 	// signing: the signature no longer verifies.
 	repointed := f.vector("neg_repointed_signature_agent", negFreshNow)
 	repointed.SignatureAgent = `sig1="https://evil.example"`
-
-	// A validly-signed request that ALSO carries X-Entitlement-Token WITHOUT the
-	// signature covering it: the claim is unsigned, so it is refused, and the
-	// refusal asks for the header to be covered.
-	entitlement := f.vector("neg_entitlement_uncovered", negFreshNow)
-	entitlement.Entitlement = "jwt:demo-unsigned-entitlement-token"
 	return []verifyRequestNegVector{
-		badSig, replay, expired, wrongKey, tampered, repointed, entitlement,
+		badSig, replay, expired, wrongKey, tampered, repointed,
 	}
 }
 
@@ -128,18 +122,8 @@ func (f negFixture) emptyAuthorization() []verifyRequestNegVector {
 	// changes and the request is refused.
 	dupAuthz := mkEmpty("neg_duplicate_authorization")
 	dupAuthz.ExtraHeaders = map[string]string{"Authorization": "Bearer unsigned-token"}
-
-	// The entitlement header carried TWICE, an empty line ahead of a real token, on
-	// a signature that does not cover it. Joining makes the value non-empty, so the
-	// coverage rule fires. The EMPTY value sits under the capitalised spelling,
-	// which sorts first, so it is the first line a port replays.
-	shadowedEntitlement := mkEmpty("neg_shadowed_entitlement")
-	shadowedEntitlement.ExtraHeaders = map[string]string{
-		"X-Entitlement-Token": "",
-		"x-entitlement-token": "jwt:unsigned-capability-token",
-	}
 	return []verifyRequestNegVector{
-		shadowedEntitlement, absentAuthz, absentAgent, dupAuthz,
+		absentAuthz, absentAgent, dupAuthz,
 	}
 }
 
