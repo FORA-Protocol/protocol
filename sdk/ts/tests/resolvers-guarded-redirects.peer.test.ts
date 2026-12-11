@@ -21,7 +21,7 @@ import { createWellKnownKeyResolver } from "../resolvers/index.ts";
 import { RefusalError, refusalReason } from "../src/refusal.ts";
 import { Answer } from "./harness/answers.ts";
 import { type Settled, settle } from "./harness/client.ts";
-import { ACCEPTED, cases, expectedOutcome, refusalOutcome } from "./harness/corpus.ts";
+import { ACCEPTED, callOutcome, cases, expectedOutcome, refusalOutcome } from "./harness/corpus.ts";
 import {
 	expectReservedRefusal,
 	REDIRECT_CAP,
@@ -63,12 +63,10 @@ describe("createGuardedFetch follows or refuses each chain of the shared redirec
 		for (const relative of [false, true]) {
 			test(`ssrf-redirect#${v.name} (relative: ${relative})`, async ({ peer }) => {
 				peer.answer(chain(relative, peer));
-				const answer = createGuardedFetch({ ca: peer.trust })(`${peer.url}/${v.hops}`);
-				const err = await answer.then(
-					async (resp) => expect(await resp.text(), "the chain ends at the terminal 200").toBe("terminal"),
-					(e: unknown) => e,
-				);
-				expect(refusalOutcome(err)).toBe(v.outcome);
+				const fetchFn = createGuardedFetch({ ca: peer.trust });
+				const { outcome, value: resp } = await callOutcome(() => fetchFn(`${peer.url}/${v.hops}`));
+				expect(outcome).toBe(v.outcome);
+				if (resp !== undefined) expect(await resp.text(), "the chain ends at the terminal 200").toBe("terminal");
 				expect(pathsOf(peer), "each hop is its own request").toHaveLength(Math.min(v.hops, REDIRECT_CAP) + 1);
 			});
 		}

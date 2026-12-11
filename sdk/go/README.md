@@ -9,7 +9,7 @@ directly with no `replace` directive.
 | **L0** | `gen/go/fora/v1`, `gen/go/vocab/*` | generated wire types (consumed, never rebuilt) |
 | **L1** | **`sdk/go/helpers`** | stateless, **IO-free** protocol helpers — RFC 9421/7638 crypto, offer/acceptance verify, static key resolution, validation |
 | L2 · I/O | **`sdk/go/resolvers`** | the network-fetching tier: well-known JWKS / WBA directory / `fora.json` endpoint / offer-key resolvers, the uncached registration-requirements reader, + the SSRF-guarded HTTP client. Runs on a maintained `net/http` client behind the SSRF guard; composes L1, never the reverse |
-| L2 · transport | `sdk/go/core` (transport-neutral: Verifier, {verified,rejected}, `DiscoveryResult` per-URI groups, VerifiedOffer guard, signing RoundTripper, ReplayStore — zero Connect) · `sdk/go/connect` (Connect **client** binding: `NewClient` + `NewBrokerClient` + `NewCatalogClient` + `NewAdminClient`; the agent verbs **`Discover` · `Resolve` · `Execute` · `ExecuteBatch` · `ReportUsage` · `Dispute` · `Fetch`**, the Broker purchase **`BrokerClient.Execute`** (offers from several Exchanges in one call), the account-setup verbs **`Register` · `GetAccountStatus`** and the publisher verbs **`PushResources` · `RemoveResources` · `RefreshCatalog`**, the operator verbs **`SetTenantFeeRate` · `SetReportingPolicy` · `RequestDomainVerification` · `ConfirmDomainVerification`** + client options + the `CallError` taxonomy + `ErrorDetailFrom`) · `sdk/go/connectserver` (Connect **server** binding: `NewExchangeServiceHandler` + `NewBrokerServiceHandler` + `NewCatalogServiceHandler` + server options + `AsConnectError` + `AttachErrorDetail`/`AttachDetail` + the reject answer **`RejectCode` · `IsBodyTooLarge` · `WriteReject`**, the one place the 413/429/401 split and the error-envelope body are decided) | transport-neutral core + Connect client/server bindings (state injected) |
+| L2 · transport | `sdk/go/core` (transport-neutral: Verifier, {verified,rejected}, `DiscoveryResult` per-URI groups, VerifiedOffer guard, signing RoundTripper, ReplayStore — zero Connect) · `sdk/go/connect` (Connect **client** binding: `NewClient` + `NewBrokerClient` + `NewIdentifiedBrokerClient` + `NewCatalogClient` + `NewAdminClient` + `NewEntitlementClient`; the agent verbs **`Discover` · `Resolve` · `Execute` · `ExecuteBatch` · `ReportUsage` · `Dispute` · `Fetch`**, the Broker purchase **`BrokerClient.Execute`** (offers from several Exchanges in one call), the account-setup verbs **`Register` · `GetAccountStatus`** and the publisher verbs **`PushResources` · `RemoveResources` · `RefreshCatalog`**, the operator verbs **`SetTenantFeeRate` · `SetReportingPolicy` · `RequestDomainVerification` · `ConfirmDomainVerification`**, the entitlement verbs **`IssueEntitlements` · `GetSubscriptionStatus`** and the **`Renewer`** (`NewRenewer`) that keeps an agent's entitlements current + client options + the `CallError` taxonomy + `ErrorDetailFrom`) · `sdk/go/connectserver` (Connect **server** binding: `NewExchangeServiceHandler` + `NewBrokerServiceHandler` + `NewCatalogServiceHandler` + `NewEntitlementServiceHandler` + server options + `AsConnectError` + `AttachErrorDetail`/`AttachDetail` + the reject answer **`RejectCode` · `IsBodyTooLarge` · `WriteReject`**, the one place the 413/429/401 split and the error-envelope body are decided) | transport-neutral core + Connect client/server bindings (state injected) |
 | L3 | separate packages | framework adapters (convert, never replace) — later |
 
 The `L2` tier is split by kind: the **I/O** package (`resolvers`) is the only tier
@@ -148,13 +148,16 @@ _, err := helpers.VerifyAgentBinding(r.Method, rawRequestURL, r.Header, agentID,
 var refused *helpers.PoPError // Reason is the shared token; AcceptSignature answers the 401
 ```
 
-**Routing predicates** — the two pure checks that precede a signed call to an
-address a network party named (a manifest may point at itself or a subdomain of
-itself, and nothing else):
+**Host predicates** — two pure structural checks of an address a network party
+named: whether a value is exactly a host, and whether an endpoint is anchored to
+the host that advertised it (a manifest may point at itself or a subdomain of
+itself, and nothing else). The client's routed calls read an Exchange's host with
+`helpers.ParseHost`, which also holds it to the wire's shape (below), and check the
+endpoint its manifest advertises with `HostAnchored`:
 
 ```go
-bare, _ := helpers.IsBareHost(offer.GetExchange())      // no scheme/path/query
-ok, _ := helpers.HostAnchored(exchangeDomain, endpoint) // label-boundary match
+host, err := helpers.ParseHost(offer.GetExchange()) // the host as the wire carries one
+ok, _ := helpers.HostAnchored(host.String(), endpoint) // label-boundary match
 ```
 
 **Audience check** — the other direction: a request arrived, does it name THIS
@@ -198,8 +201,25 @@ the endpoint rule above, where a manifest MAY advertise a subdomain of itself. T
 shape both sides admit is `helpers.IsBareDomain`, whose `BareDomainPattern` is byte
 for byte the protovalidate pattern the contract's recipient-addressing fields carry,
 held there by a conformance guard. Reach for it wherever you vet a domain that
-arrived in a message; note that the client's own send path still vets with the wider
-`IsBareHost`, so passing that one is not yet evidence the wire will accept a value.
+arrived in a message. The client's own send path reads the Exchange's host with
+`ParseHost`, which applies it; the wider `IsBareHost` accepts values the wire refuses,
+so passing that one is not evidence the wire will accept a value.
+
+**Profile 1.1 entitlements** — `helpers.Host` is the one host comparison rule. Only
+`ParseHost` (a bare host as sent), `HostFromOrigin` (an https origin) and `ParseHTTPSURL`
+(the host of an https URL) make one: parsing validates the value as sent, then lowercases
+it and counts an absent port as 443, and two hosts name the same party when they are
+equal. `MintEntitlement` signs a `fora-entitlement+jwt` and `PackPresentation` a
+`fora-presentation+jwt` in a `Delegation`, each with any Ed25519 `crypto.Signer`.
+`VerifyPresentation` runs the Exchange's checks and reports the delegation and each
+entitlement apart, with the covering entitlement, visibility and denial per term
+(`TermCovered` is the term rule). `CheckPresentationAtBroker`, `CheckExecutionHolder` and
+`CheckReceivedEntitlement` are the Broker's, the execution's and the receiving agent's
+checks, and `MayIssueFor` is the issuer rule. `IssuerEndpoint` returns a site's
+`entitlement_endpoint` when its host is the publisher or a listed contributor, and
+`OnOrigin` tells whether an `enroll_uri` or a `manage_uri` is on that endpoint's origin.
+A refusal carries a `CheckReason` token. These helpers ship in Go first; the Python and
+TypeScript helpers, and the shared entitlement corpus, follow.
 
 **Registration schema** — an Exchange MAY publish a JSON Schema for the
 `registration_data` it expects. Both ends of a registration validate against it, so
@@ -272,11 +292,24 @@ import "github.com/FORA-Protocol/protocol/sdk/go/resolvers"
 
 - **Key resolvers** — `NewWellKnownKeyResolver` (well-known JWKS, TTL cache),
   `NewWBAKeyResolver` (WBA directory, revocation/expiry-aware, with a `Run` poller). A
-  WBA directory is fetched with no redirect, must be served as
-  `application/http-message-signatures-directory+json`, and only the keys that signed
-  its response (`helpers.VerifyDirectoryResponse`) are handed out. A directory that
+  WBA directory is fetched with no redirect and must be served as
+  `application/http-message-signatures-directory+json`; its response signature,
+  present or not, is not read, so every key it lists is used. A directory that
   answers 404 is also `ErrDocumentNotFound`, and one that answers with any 3xx
   `ErrRedirectRefused`, each wrapped with `ErrDirectoryUnavailable`.
+- **Entitlement keys and issuer discovery** — `NewEntitlementKeyResolver` is a
+  `helpers.KeySource` over each issuer's entitlement key directory at
+  `/.well-known/fora-entitlement-keys`, read on the WBA resolver's code: served as
+  `application/jwk-set+json`, naming a `revocation_url`, and every key with a `kid` that
+  is its thumbprint, as the authentication page's "Entitlement key directory" section
+  states. As for every key directory, no response signature is checked. A key that breaks
+  a rule is never valid and is logged.
+  `Prefetch` reads a publisher's and its contributors' directories ahead of use.
+  `WBAKeyResolver.Key` serves agent and Broker keys by host the same way, and
+  `WBAKeyResolver.ActiveKey` returns a host's key that verifies now. `DiscoverIssuer`
+  takes the publisher from a content URL, reads its `/.well-known/fora.json` with no
+  redirect, and returns the `entitlement_endpoint` only when `helpers.IssuerEndpoint`
+  finds it on the publisher or a listed contributor.
 - **Endpoint resolver** — `NewWellKnownEndpointResolver` discovers an Exchange's
   own service endpoint (`WellKnownManifest.endpoint`) from `/.well-known/fora.json`,
   host-keyed and cached per host. Three sentinels, and the difference decides whether
@@ -310,11 +343,10 @@ import "github.com/FORA-Protocol/protocol/sdk/go/resolvers"
   an identity's window-active key by document order; the `…Screened` variants fold in
   a revoked-thumbprint screen. `NewCachedOfferKeyResolver` caches the selected offer
   key with an expiry clamped to the key's `not_after`. It reads the exchange's directory
-  itself, over https, with no redirect and only the keys that signed the response, and
-  screens it against that exchange's own revocation list; an anchored list it cannot read
-  is `ErrRevocationUnevaluated`. Its `Now` clock judges the directory's response
-  signatures and the key selection at one time, and its `TTL` can only be shortened from
-  five minutes.
+  itself, over https, with no redirect, uses every key it lists, and screens them against
+  that exchange's own revocation list; a list it cannot read, or one off the directory's
+  origin, is `ErrRevocationUnevaluated`. Its `Now` clock judges cache freshness and the
+  key selection, and its `TTL` can only be shortened from five minutes.
 - **SSRF-guarded client** — `NewGuardedTransport` is the one guard composition
   every leg the SDK builds for a third-party-influenceable fetch dials through: the
   content fetch and the offer-derived connect legs compose it over their base transport,
@@ -328,15 +360,18 @@ import "github.com/FORA-Protocol/protocol/sdk/go/resolvers"
   (so this tier holds no key material). Bounded body, bounded error body, media
   type reported rather than sniffed, and a typed `FetchError` class.
 
-**Redirects: the guarded client follows, a signed leg and a key directory refuse.**
-Following five hops is right for a revocation list or a `fora.json` manifest — the
-address is re-pinned and the scheme re-vetted on each. It is wrong for anything
-carrying a credential, so the content fetch and the RPC legs take the guarded
-transport, not the guarded client, and install their own refusal, whichever transport
-dials: following a redirect either replays a
-proof bound to the old URL, or hands a fresh proof of possession of the agent's key to
-whatever host the first hop named. A key directory refuses a redirect too: its address
-is the origin the signer committed to in its covered `Signature-Agent` member.
+**Redirects: the guarded client follows; a signed leg, a key directory, a revocation
+list and `/.well-known/fora.json` refuse.** The guarded client follows up to five hops, re-pinning the address and
+re-vetting the scheme on each, and two reads use that: a license document read and
+`WellKnownKeyResolver`'s read of its JWK Set. Following is wrong for anything carrying
+a credential, so the content fetch and the RPC legs take the guarded transport, not the
+guarded client, and install their own refusal, whichever transport dials: following a
+redirect either replays a proof bound to the old URL, or hands a fresh proof of
+possession of the agent's key to whatever host the first hop named. A key directory
+refuses a redirect too: its address is the origin the signer committed to in its
+covered `Signature-Agent` member. Profile 1.1 reads a revocation list and a
+`/.well-known/fora.json` the same way, with no redirect, and refuses any 3xx as
+`ErrRedirectRefused`.
 
 The guard has no switch: nothing, the environment included, turns off the address
 pin or permits plaintext http. Every leg also takes your own client or transport, and
@@ -349,10 +384,11 @@ responsibility, and on the offer-derived RPC legs and the content fetch the http
 stays above it; the protocol [changelog entry on the SSRF guard](https://github.com/FORA-Protocol/protocol/blob/main/proto/CHANGELOG.md) states both rules.
 `WithGuardedBaseTransport` and `ContentFetchOptions.BaseTransport` are different: they
 carry your transport settings under the guard, and a supplied transport wins when both are
-set. A document read through a client you supply still requires https on the first URL
-and on every hop and follows at most five hops: the address check and TLS trust are the
-only checks that become yours, and TLS verification stays on whatever base transport
-settings you pass. Every leg that signs refuses a plaintext address, the home Exchange,
+set. A document read through a client you supply still requires https on the first URL,
+and the read keeps its redirect rule: a license document read and `WellKnownKeyResolver`'s
+JWK Set read follow at most five hops, each over https, and every other document read
+follows none. The address check and TLS trust are the only checks that become yours, and
+TLS verification stays on whatever base transport settings you pass. Every leg that signs refuses a plaintext address, the home Exchange,
 Broker, catalog and operator plane included. The transport caps redirect depth at 5, caps
 well-known/JWKS bodies at 1 MiB, and fails closed if **any** resolved address of a
 host is reserved. The address/scheme decisions are corpus-locked
@@ -379,6 +415,35 @@ variable (`HTTPS_PROXY` and the like); Go's system pool itself consults
 `SSL_CERT_FILE` and `SSL_CERT_DIR` on Unix systems other than macOS. Those transports
 start from settings the SDK writes out, not from `http.DefaultTransport`, so a change
 another package makes to that global does not reach them.
+
+## L2 · transport — entitlements
+
+- **`connect.NewEntitlementClient`** calls an issuer's `EntitlementService`
+  (`IssueEntitlements`, `GetSubscriptionStatus`) at the `helpers.EntitlementEndpoint`
+  that `resolvers.DiscoverIssuer` returns, signed with the agent's key and over the leg
+  an offer-derived call takes (`WithPeerTransport` substitutes it, and of `WithHTTPClient`
+  only its `Timeout` reaches it, in place of `DefaultCallTimeout`). It refuses an
+  `enroll_uri` off the endpoint's origin and drops such a `manage_uri`.
+- **`connect.NewRenewer`** builds a `Renewer`, which keeps an agent's entitlements
+  current in a `connect.EntitlementStore` (in memory by default,
+  `connect.NewMemoryEntitlementStore`). Each renewal reads the site's `fora.json` again
+  over that same leg, keeps the entitlements that pass
+  `helpers.CheckReceivedEntitlement`, and records when to renew next. The store holds
+  one record per `connect.SiteIssuer`, the endpoint's host and the site's publisher, so
+  two sites that share an issuer keep their entitlements apart. The agent's own host,
+  which each entitlement it keeps must name, is the host of the directory its
+  `WithSignatureAgent` names, and `NewRenewer` refuses to build a `Renewer` without one,
+  or without `RenewerConfig.EntitlementKeys`, the key source it checks entitlements with.
+- **`connect.NewIdentifiedBrokerClient`** builds a Broker client from the Broker's
+  identity host and its endpoint, and refuses to unless the identity host's WBA
+  directory lists a key that verifies now. `BrokerClient.Identity` is the `aud` of a
+  presentation sent through it. **`connect.WithCallRequester`** sets the requester of one
+  purchase or discovery, so each carries a fresh delegation.
+- **`connectserver.NewEntitlementServiceHandler`** serves `EntitlementService` for an
+  issuer's `connectserver.EntitlementIssuer`. It verifies the request signature, refuses
+  a request addressed to another issuer, and passes the issuer the agent the outermost
+  signature identifies. It takes the agents' `helpers.DirectoryKeyResolver` as its one key
+  source, and is not built without one or with a second one.
 
 ## Testing services through the client
 
@@ -433,11 +498,11 @@ bytes with `core.NewSigningTransport` over its own HTTP client and decodes the a
   the guarded client unless `ReadOptions.Client` replaces it, and return a `Document`
   (the parsed message, URL, bytes and media type) or a `LicenseDocument` verified
   against `uri_digest`. A failure wraps `helpers.ErrInvalidHost`, `ErrDirectoryUnavailable`
-  (with `ErrDocumentNotFound` for a 404, and `ErrRedirectRefused` for a key directory that
-  answers with any 3xx), `ErrMediaTypeRefused`, `ErrManifestVersionRefused`,
-  `helpers.ErrStrictViolation`, `helpers.ErrDirectoryResponseUnsigned` or
-  `ErrDigestMismatch`. `ReadOptions.Now` is the instant `ReadWBADirectory` judges a
-  directory's response signatures at; zero is the wall clock.
+  (with `ErrDocumentNotFound` for a 404, and `ErrRedirectRefused` for a manifest, a key
+  directory or a revocation list that answers with any 3xx), `ErrMediaTypeRefused`,
+  `ErrManifestVersionRefused`, `helpers.ErrStrictViolation` or `ErrDigestMismatch`.
+  `ReadWBADirectory` does not read a directory's response signature, and
+  `ReadOptions.Now`, which no reader reads, is deprecated.
 - **`helpers.CheckStrict(name, payload)`** checks proto-JSON against the strict
   contract: no unknown field, proto field names only, no 32-bit number or bool written
   as a string, and protovalidate. `helpers.CheckStrictMessage` is the same check on a

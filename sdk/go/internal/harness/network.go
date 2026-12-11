@@ -7,6 +7,7 @@ import (
 	"os"
 	"path/filepath"
 	"runtime"
+	"testing"
 )
 
 // peerNetwork is sdk/parity/peer-network.json, the names of the peer network written once
@@ -20,6 +21,25 @@ type peerNetwork struct {
 		KeyID       string `json:"keyid"`
 		RequesterID string `json:"requester_id"`
 	} `json:"agent"`
+	// Reserved are the names the run's hosts file maps to a reserved address, where no
+	// peer listens.
+	Reserved []struct {
+		Name string `json:"name"`
+	} `json:"reserved"`
+}
+
+// ReservedHost is the host of the reserved name name, such as "metadata": the run's
+// hosts file maps it to a reserved address, so the SDK's SSRF guard refuses it at the
+// dial, and no peer is there. It fails tb when the file lists no such name.
+func ReservedHost(tb testing.TB, name string) string {
+	tb.Helper()
+	for _, r := range network.Reserved {
+		if r.Name == name {
+			return name + "." + network.Domain
+		}
+	}
+	tb.Fatalf("harness: sdk/parity/peer-network.json lists no reserved name %q", name)
+	return ""
 }
 
 // network is the file, read when the package loads. The file sits in the source tree beside

@@ -119,7 +119,7 @@ class WellKnownRequirementsReader:
         the call site because they are properties of building this URL and of this
         deployment's policy, not of any one caller's plans.
 
-        The SHAPE predicate is the contract's ``is_bare_domain``, not the routing tier's
+        The SHAPE predicate is the contract's ``is_bare_domain``, not the structural
         ``is_bare_host``. The two are kept apart deliberately and this leg is where the
         difference bites: nothing upstream has run the contract's rule, and the URL
         below is built by concatenation, so a value carrying a path or userinfo would

@@ -26,6 +26,7 @@ import pytest
 from harness.exchange import EXCHANGE_HOST
 from harness.origin import manifest
 
+from fora_sdk import refusal_reason
 from fora_sdk.hosts import host_anchored, host_of
 from fora_sdk.resolvers import (
     DirectoryUnavailableError,
@@ -106,8 +107,8 @@ def test_a_well_formed_credential_still_gets_the_rules_own_message(origin: Origi
 
 # The SERVING HOST, not the advertised endpoint. Every case above feeds the
 # credential in as the endpoint, and no arrangement of them reaches this branch: a
-# host carrying userinfo PARSES, so is_bare_host answers False instead of raising,
-# and the refusal that names it is the resolver's own. That value is
+# host carrying userinfo is not a bare domain, so is_bare_domain answers False, and
+# the refusal that names it is the resolver's own. That value is
 # network-supplied in the real flow — it is the exchange domain an offer named.
 @pytest.mark.parametrize(
     "host",
@@ -118,7 +119,7 @@ def test_a_credential_in_the_serving_host_is_not_echoed(host: str, peer: Peer) -
     with pytest.raises(ValueError) as caught:
         r.resolve_endpoint(host)
     assert _CANARY not in str(caught.value)
-    assert "not a bare host" in str(caught.value)
+    assert refusal_reason(caught.value) == "invalid_host"
     assert peer.requests == [], "refused before the network, so the peer is never reached"
     # The control: a bare host is fetched from this peer, so the empty list above is the
     # refusal's doing and not a peer that records nothing.

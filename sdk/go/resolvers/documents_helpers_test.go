@@ -1,10 +1,10 @@
 package resolvers_test
 
 import (
-	"net/http"
 	"testing"
 
 	"github.com/FORA-Protocol/protocol/sdk/go/internal/harness"
+	"github.com/FORA-Protocol/protocol/sdk/go/internal/harness/stack"
 	"github.com/FORA-Protocol/protocol/sdk/go/internal/vectorio"
 	"github.com/FORA-Protocol/protocol/sdk/go/resolvers"
 )
@@ -16,7 +16,7 @@ type served struct {
 	contentType string // "" sends no Content-Type
 	status      int
 	// signed answers as a key directory: signed by every listed key a test
-	// registered, under the profile's media type (writeSignedDirectory).
+	// registered, under the profile's media type (stack.DirectorySigned).
 	signed bool
 }
 
@@ -27,9 +27,7 @@ func documentOrigin(t *testing.T, docs map[string]served) *harness.Peer {
 	peer := harness.NewPeer(t)
 	for path, doc := range docs {
 		if doc.signed {
-			peer.Handle(path, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-				writeSignedDirectory(w, r, []byte(doc.body))
-			}))
+			peer.Route(path, stack.DirectoryAnswer(t, peer.Host, []byte(doc.body), stack.DirectorySigned, wbaAnchor))
 			continue
 		}
 		answer := harness.Bytes([]byte(doc.body))
@@ -57,5 +55,5 @@ const readerJWK = `{"kty":"OKP","crv":"Ed25519","use":"sig","alg":"EdDSA",` +
 func init() {
 	// The private half of readerJWK, the RFC 8037 Appendix A test key.
 	priv, _ := harness.KeyFromSeedBytes(harness.SeedBytes(vectorio.RFC8037SeedHex)).Pair()
-	registerDirectoryKey(priv)
+	stack.RegisterDirectoryKey(priv)
 }

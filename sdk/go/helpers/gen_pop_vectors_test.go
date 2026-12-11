@@ -10,6 +10,7 @@ package helpers
 import (
 	"context"
 	"crypto/ed25519"
+	"crypto/sha256"
 	"encoding/base64"
 	"encoding/hex"
 	"errors"
@@ -35,15 +36,15 @@ type popSpec struct {
 	nonce          string
 	signatureAgent string // header value; "" means sig1=<member>, "-" none
 	// member is a hand-signed proof's member value, parameters included; "" means "<directory>".
-	member    string
-	covered   []CoveredComponent // nil means the shipped signer
-	tag       string
-	lifetime  int64             // the proof's window, expires − created; 0 means the emitter's
-	alg       sigAlg            // the alg of a proof signed by hand
-	presented ed25519.PublicKey // nil means the signing key's public half
-	unsigned  bool              // no Signature-Input, Signature or Signature-Agent at all
-	now       int64
-	valid     bool
+	member   string
+	covered  []CoveredComponent // nil means the shipped signer
+	tag      string
+	lifetime int64  // the proof's window, expires − created; 0 means the emitter's
+	alg      sigAlg // the alg of a proof signed by hand
+	lowOrder bool   // presents harness.LowOrderKey() with the forgery it verifies
+	unsigned bool   // no Signature-Input, Signature or Signature-Agent at all
+	now      int64
+	valid    bool
 }
 
 // signEdgePoP produces a positive PoP proof through the SHIPPED signer, so the
@@ -71,11 +72,44 @@ func signEdgePoP(t *testing.T, priv ed25519.PrivateKey, sp popSpec, created, exp
 // fetcher would actually put on the wire, which is what the edge verifier has to
 // reject (or, for the legacy String form, accept).
 func signEdgePoPByHand(priv ed25519.PrivateKey, sp popSpec, created, expires int64) (sigInput, sig string) {
+	inner, base := handPoPBase(sp, priv.Public().(ed25519.PublicKey), created, expires)
+	return popSignatureHeaders(inner, ed25519.Sign(priv, []byte(base)))
+}
+
+// forgedLowOrderPoP builds the proof a fetcher that holds no key sends: it presents the
+// identity point, a key of low order, and carries the signature R = the identity point's
+// encoding, S = 0, which that key verifies whatever the base, because [S]B and R + [k]A are
+// both the identity point. crypto/ed25519.Verify, which does not refuse a key of low order,
+// is asked to accept it.
+func forgedLowOrderPoP(t *testing.T, sp popSpec, created, expires int64) (sigInput, sig string) {
+	t.Helper()
+	presented := harness.LowOrderKey()
+	inner, base := handPoPBase(sp, presented, created, expires)
+	forged := make([]byte, ed25519.SignatureSize)
+	copy(forged, presented) // R, the identity point's encoding; S stays zero
+	if !ed25519.Verify(presented, []byte(base), forged) {
+		t.Fatalf("%s: the forgery does not verify under the identity point", vectorio.PopPointer(sp.name))
+	}
+	return popSignatureHeaders(inner, forged)
+}
+
+// lowOrderThumbprint is the RFC 7638 thumbprint of harness.LowOrderKey(), the SHA-256 of
+// its canonical JWK, written here because helpers.Thumbprint and go-jose refuse to compute
+// one for a key of low order.
+func lowOrderThumbprint() string {
+	canonical := `{"crv":"Ed25519","kty":"OKP","x":"` + b64urlNoPad(harness.LowOrderKey()) + `"}`
+	sum := sha256.Sum256([]byte(canonical))
+	return base64.RawURLEncoding.EncodeToString(sum[:])
+}
+
+// handPoPBase is the Signature-Input inner list and the signature base of a proof signed
+// by hand over sp's covered set, presenting presented.
+func handPoPBase(sp popSpec, presented ed25519.PublicKey, created, expires int64) (inner, base string) {
 	p := sigParams{
 		Covered: sp.covered, KeyID: sp.keyID,
 		Created: created, Expires: expires, Nonce: sp.nonce, Tag: sp.tag,
 	}
-	inner := innerWithAlg(p, sp.alg)
+	inner = innerWithAlg(p, sp.alg)
 	lines := make([]string, 0, len(sp.covered)+1)
 	for _, c := range sp.covered {
 		switch {
@@ -86,15 +120,18 @@ func signEdgePoPByHand(priv ed25519.PrivateKey, sp popSpec, created, expires int
 		case c.Name == "@authority":
 			lines = append(lines, `"@authority": cdn.example`)
 		case c.Name == "x-fora-agent-key":
-			lines = append(lines, `"x-fora-agent-key": `+b64urlNoPad(priv.Public().(ed25519.PublicKey)))
+			lines = append(lines, `"x-fora-agent-key": `+b64urlNoPad(presented))
 		case len(c.Params) == 0:
 			lines = append(lines, `"signature-agent": `+sp.signatureAgent)
 		default:
 			lines = append(lines, renderComponent(c)+": "+sp.memberValue())
 		}
 	}
-	base := strings.Join(append(lines, `"@signature-params": `+inner), "\n")
-	raw := ed25519.Sign(priv, []byte(base))
+	return inner, strings.Join(append(lines, `"@signature-params": `+inner), "\n")
+}
+
+// popSignatureHeaders are the Signature-Input and Signature values of one proof.
+func popSignatureHeaders(inner string, raw []byte) (sigInput, sig string) {
 	return popLabel + "=" + inner, popLabel + "=:" + base64.StdEncoding.EncodeToString(raw) + ":"
 }
 
@@ -139,7 +176,7 @@ func buildPopVectors(t *testing.T) []popVector {
 	// The agent_id lives in the URL query (agent_id=<thumbprint>); the edge
 	// @target-uri is the full URL including that param, so the signer signs the
 	// same string the verifier reconstructs.
-	url := "https://cdn.example/doc?agent_id=" + agentTP
+	url := popURL(agentTP)
 	member := signatureAgentComponent(popLabel)
 	wbaCovered := []CoveredComponent{{Name: "@method"}, {Name: "@target-uri"}, member}
 	base := popSpec{url: url, seed: agentSeed, keyID: agentTP, directory: directory, nonce: nonce, now: freshNow}
@@ -153,6 +190,11 @@ func buildPopVectors(t *testing.T) []popVector {
 		out = append(out, emitPopVector(t, sp, created, expires))
 	}
 	return out
+}
+
+// popURL is the delivery URL a proof bound to agentID fetches.
+func popURL(agentID string) string {
+	return "https://cdn.example/doc?agent_id=" + agentID
 }
 
 // popProfileSpecs are the delivery proofs that pin the Web Bot Auth profile: the
@@ -178,6 +220,16 @@ func popProfileSpecs(base popSpec, wbaCovered []CoveredComponent, staleNow int64
 			sp.seed = fixedSeed(0x44)
 			sp.covered = wbaCovered
 			sp.tag = WBATag
+		}),
+		// A proof whose presented key is of low order, and whose agent_id, keyid and URL
+		// name that key's own RFC 7638 thumbprint, carries a signature the key verifies,
+		// which anyone can forge. Its one fault is the key's low order: a verifier that
+		// computed the thumbprint of such a key would accept it. The SDKs compute none, so
+		// the key matches no agent_id.
+		with("low_order_presented_key", func(sp *popSpec) {
+			tp := lowOrderThumbprint()
+			sp.keyID, sp.url = tp, popURL(tp)
+			sp.covered, sp.tag, sp.lowOrder = wbaCovered, WBATag, true
 		}),
 		// The covered set the v1.0.8 proof signed, @method and @target-uri only, with
 		// the Web Bot Auth tag: the one fault is the uncovered "signature-agent";key=
@@ -276,14 +328,16 @@ func emitPopVector(t *testing.T, sp popSpec, created, expires int64) popVector {
 	if sp.lifetime != 0 {
 		expires = created + sp.lifetime
 	}
-	presented := sp.presented
-	if presented == nil {
-		presented = priv.Public().(ed25519.PublicKey)
-	}
+	presented, seedHex := priv.Public().(ed25519.PublicKey), hex.EncodeToString(sp.seed)
 	var sigInput, sig, agentHeader string
 	switch {
 	case sp.unsigned:
 		// Nothing but the presented key.
+	case sp.lowOrder:
+		// No key signs the forgery, so the row names no signer's seed.
+		presented, seedHex = harness.LowOrderKey(), ""
+		sigInput, sig = forgedLowOrderPoP(t, sp, created, expires)
+		agentHeader = sp.handSignedAgentHeader()
 	case sp.covered == nil:
 		b := signEdgePoP(t, priv, sp, created, expires)
 		sigInput, sig, agentHeader = b.SignatureInput, b.Signature, b.SignatureAgent
@@ -293,7 +347,7 @@ func emitPopVector(t *testing.T, sp popSpec, created, expires int64) popVector {
 	}
 	v := popVector{
 		Name: sp.name, Method: http.MethodGet, URL: sp.url, AgentID: sp.keyID,
-		PresentedKeyB64URL: b64urlNoPad(presented), SignerSeedHex: hex.EncodeToString(sp.seed),
+		PresentedKeyB64URL: b64urlNoPad(presented), SignerSeedHex: seedHex,
 		AgentDirectory: sp.directory, Nonce: sp.nonce, SignatureAgent: agentHeader,
 		SignatureInput: sigInput, Signature: sig, NowUnix: sp.now,
 	}
@@ -326,7 +380,7 @@ func popOracle(t *testing.T, v popVector) (outcome, accept, keyDirectory string)
 	if !errors.As(err, &perr) {
 		t.Fatalf("%s: not a PoPError: %v", vectorio.PopPointer(v.Name), err)
 	}
-	return corpusOutcome(t, vectorio.PopPointer(v.Name), err), perr.AcceptSignature, ""
+	return vectorio.OutcomeOf(t, vectorio.PopPointer(v.Name), err, RefusalReason), perr.AcceptSignature, ""
 }
 
 // wba01PopSpecs are the WG-01 Signature-Agent cases of a delivery proof, each

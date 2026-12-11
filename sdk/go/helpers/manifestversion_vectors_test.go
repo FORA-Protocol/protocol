@@ -47,7 +47,7 @@ func requireManifestVersionVerdict(t *testing.T, c manifestVersionVector) {
 		ver = "" // an absent member arrives as the zero value in Go
 	}
 	err := CheckWellKnownManifestVersion(ver)
-	if got := vectorio.Outcome(RefusalReason(err)); got != c.Outcome {
+	if got := vectorio.OutcomeOf(t, c.Name, err, RefusalReason); got != c.Outcome {
 		t.Errorf("%s: ver=%q present=%v: outcome %s (%v), corpus says %s", c.Name, c.Ver, c.Present, got, err, c.Outcome)
 	}
 	if c.Outcome != vectorio.Accepted && !errors.Is(err, ErrManifestVersionRefused) {

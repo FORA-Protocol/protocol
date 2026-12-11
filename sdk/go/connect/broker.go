@@ -3,11 +3,13 @@ package connect
 import (
 	"context"
 	"errors"
+	"fmt"
 
 	forav1 "github.com/FORA-Protocol/protocol/gen/go/fora/v1"
 	"github.com/FORA-Protocol/protocol/gen/go/fora/v1/forav1connect"
 	"github.com/FORA-Protocol/protocol/sdk/go/core"
 	"github.com/FORA-Protocol/protocol/sdk/go/helpers"
+	"github.com/FORA-Protocol/protocol/sdk/go/resolvers"
 )
 
 // BrokerClient is the Connect client for BrokerService.
@@ -25,9 +27,8 @@ import (
 type BrokerClient struct {
 	rpc      forav1connect.BrokerServiceClient
 	verifier core.Verifier
-	// requester is the agent identity a Broker resolves the caller from. Held
-	// here rather than demanded on every request for the same reason the exchange
-	// client holds it: one client speaks for one agent.
+	// requester is the agent identity a Broker resolves the caller from: the
+	// default of every call that names none of its own (WithCallRequester).
 	requester *forav1.Requester
 	// signer signs the detached acceptances a relayed purchase carries — the same
 	// key that signs the transport, because the protocol carries one agent identity.
@@ -35,6 +36,9 @@ type BrokerClient struct {
 	// signatureAgent is the WBA directory this client signs as. A Broker requires
 	// requester.domain to name it, so Execute checks the two agree before sending.
 	signatureAgent string
+	// identity is the Broker's identity host (NewIdentifiedBrokerClient), the zero
+	// Host when the client was built without one.
+	identity helpers.Host
 }
 
 // NewBrokerClient builds a BrokerClient against a Broker's base URL. It accepts
@@ -46,9 +50,10 @@ type BrokerClient struct {
 //     Exchanges, so every other Exchange's offer lands in Rejected. Inject
 //     WithKeyResolver instead — the resolvers tier ships one that resolves each
 //     issuing Exchange's own key.
-//   - WithRequester is REQUIRED, not optional: a Broker resolves the calling agent
-//     from it and declines a request that names none, so Resolve and Execute refuse
-//     locally rather than spending a round trip to be told.
+//   - A requester is REQUIRED: WithRequester, or WithCallRequester on each call. A
+//     Broker resolves the calling agent from it and declines a request that names
+//     none, so Resolve and Execute refuse a call that has neither locally rather
+//     than spending a round trip to be told.
 //   - WithSigner and WithSignatureAgent are required by Execute: a relayed purchase
 //     carries acceptances signed with the agent's key, and a Broker refuses a
 //     requester.domain that does not name the directory the request is signed from.
@@ -74,6 +79,43 @@ func NewBrokerClient(baseURL string, opts ...ClientOption) *BrokerClient {
 	}
 }
 
+// NewIdentifiedBrokerClient builds a BrokerClient for the Broker whose identity host is
+// identity and whose BrokerService is at endpoint. The identity is what a presentation
+// the agent sends through this Broker names in aud, and it can differ from the
+// endpoint's host. Before it returns, it reads the WBA directory at identity and
+// requires it to answer 200 with at least one key that verifies now, under the rules a
+// verifier applies (resolvers.WBAKeyResolver.ActiveKey): Ed25519 and not of low order,
+// inside its validity window, and not revoked, with the directory's revocation list
+// read when it names one. Otherwise it returns no client, and a CallError that wraps
+// the resolver's error: CallNotSent when the directory lists no key that verifies now,
+// CallUnreachable when it or its revocation list cannot be read.
+//
+// The identity host is the operator's, as the Broker's endpoint is, so the read takes
+// the Broker calls' own leg: WithHTTPClient's client, with its Timeout, over its
+// transport, used as given, or a transport with no proxy that trusts WithRootCAs's
+// pool. The other options are NewBrokerClient's.
+func NewIdentifiedBrokerClient(
+	ctx context.Context, identity helpers.Host, endpoint string, opts ...ClientOption,
+) (*BrokerClient, error) {
+	const op = "new identified broker client"
+	if identity.IsZero() {
+		return nil, malformed(op, errors.New("no identity host"))
+	}
+	cfg := resolvedConfig(opts...)
+	keys := resolvers.NewWBAKeyResolver(resolvers.WBAKeyResolverOptions{HTTP: cfg.homeReadClient()})
+	if _, _, err := keys.ActiveKey(ctx, identity); err != nil {
+		return nil, readFailure(op, fmt.Errorf("the identity host %s: %w", identity, err),
+			helpers.ErrUnknownKey, helpers.ErrKeyOutsideWindow)
+	}
+	b := NewBrokerClient(endpoint, opts...)
+	b.identity = identity
+	return b, nil
+}
+
+// Identity returns the Broker's identity host, the aud of a presentation the agent
+// sends through it, or the zero Host for a client NewBrokerClient built.
+func (b *BrokerClient) Identity() helpers.Host { return b.identity }
+
 // Resolve runs discovery through the Broker, which fans out to the Exchanges it
 // knows and returns one group per requested URI.
 //
@@ -93,19 +135,20 @@ func NewBrokerClient(baseURL string, opts ...ClientOption) *BrokerClient {
 //
 // The request is CLONED before ver and the requester are filled in, so the message
 // the caller built stays untouched. Both are filled only when EMPTY: a value the
-// caller set is theirs. A discovery must name its requester and a Broker refuses
+// caller set is theirs. The requester filled in is the call's (WithCallRequester),
+// else the client's. A discovery must name its requester and a Broker refuses
 // one that names none, so leaving it to every caller to remember
 // would make the identity the client already holds useless exactly where it is
 // needed.
 func (b *BrokerClient) Resolve(
 	ctx context.Context,
 	req *forav1.DiscoveryRequest,
-	_ ...CallOption,
+	opts ...CallOption,
 ) (core.DiscoveryResult, error) {
 	const op = "resolve"
 	msg, err := sendConfigured(ctx, configuredCall[forav1.DiscoveryRequest, forav1.DiscoveryResponse]{
 		verb: newVerb(op, func(sent *forav1.DiscoveryRequest) error {
-			stampDiscovery(&sent.Ver, &sent.Requester, b.requester)
+			stampDiscovery(&sent.Ver, &sent.Requester, requesterFor(opts, b.requester))
 			// Refused locally rather than sent: a Broker resolves the calling agent
 			// from the requester and declines a request that names none, so this is a
 			// verdict the client already knows, and naming the remedy beats relaying
@@ -139,7 +182,8 @@ func (b *BrokerClient) discoveryResult(ctx context.Context, msg *forav1.Discover
 //
 // The client builds the same TransactionRequest a direct purchase sends — every
 // item with the agent's detached AgentAcceptance, and one AgentRequestAcceptance
-// over the complete ordered set — and stamps ver and the configured requester.
+// over the complete ordered set — and stamps ver and the requester: the call's
+// (WithCallRequester), else the client's (WithRequester).
 // The Broker re-packages it: it groups the items by each offer's exchange, sends
 // one sub-request per Exchange signed with its own key, and combines the answers.
 // The acceptances travel in each sub-request body, so every Exchange still

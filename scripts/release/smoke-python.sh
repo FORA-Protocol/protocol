@@ -52,8 +52,9 @@ from fora_sdk.thumbprint import thumbprint
 from wire.models import Offer
 from vocab import pricingunits
 from wire import schemas
-got = thumbprint(bytes(32))
-assert got == "ogRZbCR5KTrPFCAfuYmCMwj0w7Yuk3Lr6YWQWfpkbf0", got
+# the RFC 8032 test-vector public key; an all-zero key is of low order and refused
+got = thumbprint(bytes.fromhex("d75a980182b10ab7d54bfed3c964073a0ee172f3daa62325af021a68f707511a"))
+assert got == "kPrK_qmxVWaYVA9wwBF6Iuo3vVzz7TxHCTwXBygrS4k", got
 assert pricingunits.is_registered("fetches")
 assert "exchange" in Offer.model_fields
 # the published JSON Schemas ship as package data in both variants

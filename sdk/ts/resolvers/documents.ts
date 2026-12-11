@@ -19,11 +19,12 @@
 //   verify. They call the lenient functions below, which skip the strict check: a reader
 //   that must accept a newer protocol version cannot refuse a field it does not know.
 //
-// A key directory is read under the Web Bot Auth profile by both faces: it is fetched
-// with no redirect, must be served as application/http-message-signatures-directory+json,
-// and its response must be signed by the keys it lists (verifyDirectoryResponse). A key
-// the response carries no valid signature by is never handed out. A revocation list and
-// the manifest may follow up to five redirects.
+// A key directory is read under the Web Bot Auth profile by both faces: it is fetched with
+// no redirect and must be served as application/http-message-signatures-directory+json. Its
+// response signature, present or not, is not read: every key it lists is used. A revocation
+// list and the manifest may follow up to five redirects here, though profile 1.1 reads both
+// with no redirect, as the Go SDK does; this SDK's expected failures of the document-fetch
+// corpus record the difference.
 //
 // Every fetch goes through the transport the caller passes as `fetch`. This module is
 // edge-safe and has no default: the edge entry (resolvers/edge.ts) exports these readers
@@ -47,22 +48,19 @@ import {
 	WBAFileSchema,
 	WellKnownManifestSchema,
 } from "../../../gen/ts/wire/schemas.ts";
-import { verifyDirectoryResponse } from "../core/directory-response.ts";
-import { requestAuthority } from "../core/sign-parts.ts";
 import { invalidHost } from "../src/host-ref.ts";
-import { isBareHost } from "../src/hosts.ts";
-import { RefusalError } from "../src/refusal.ts";
+import { isBareDomain } from "../src/hosts.ts";
 import { checkStrictOf, StrictViolation } from "../src/strict-core.ts";
-import { thumbprint } from "../src/thumbprint.ts";
 import { manifestVersionRefusal, WellKnownPath } from "../src/wire.ts";
-import type { DirectoryReadOptions, Document, DocumentKind, LicenseDocument } from "./documents-types.ts";
-import { DirectoryResponseUnsigned, DirectoryUnavailable, ManifestVersionRefused, MediaTypeRefused } from "./errors.ts";
+import type { Document, DocumentKind, LicenseDocument, WBAFile } from "./documents-types.ts";
+import { DirectoryUnavailable, documentUnavailable, ManifestVersionRefused, MediaTypeRefused } from "./errors.ts";
 import { decodeUtf8, type Fetched, type FetchLike, fetchDocument } from "./fetch.ts";
+import { splitKeySet } from "./jwks.ts";
 import { verifyDigest } from "./license-digest.ts";
 import type { ReadDocumentOptions } from "./read-options.ts";
-import { wbaPublicKey } from "./wba-keys.ts";
+import { decodeJwk } from "./wba-keys.ts";
 
-export type { DirectoryReadOptions, Document, DocumentKind, LicenseDocument } from "./documents-types.ts";
+export type { Document, DocumentKind, LicenseDocument } from "./documents-types.ts";
 export { verifyDigest } from "./license-digest.ts";
 export type { ReadDocumentOptions } from "./read-options.ts";
 
@@ -92,7 +90,7 @@ export function wbaDirectoryURL(scheme: string, host: string): string {
 
 export type WellKnownManifest = ReturnType<typeof WellKnownManifestSchema.parse>;
 
-export type WBAFile = ReturnType<typeof WBAFileSchema.parse>;
+export type { WBAFile } from "./documents-types.ts";
 
 export type KeyRevocationList = ReturnType<typeof KeyRevocationListSchema.parse>;
 
@@ -118,56 +116,38 @@ export async function fetchManifest(fetchFn: FetchLike, url: string): Promise<{ 
 	}
 }
 
-/** GET `url`, with no redirect, and decode the body as a WBAFile, leniently: an unknown
- * member is a newer minor version, not a reason to stop verifying. The media type must be
- * WBA_DIRECTORY_MEDIA_TYPE. The file returned lists only the keys that signed the
- * response (signedDirectoryKeys), so no caller can hand out a key the directory did not
- * sign for. `opts` carries the clock the response signatures' windows are judged against.
- * The one read of a directory the WBA key resolver and the offer-directory
- * fetch share, so the two never drift. Every failure throws DirectoryUnavailable: a 404
- * as its subclass DocumentNotFound, and any 3xx as its subclass RedirectRefused. */
-export async function fetchWBAFile(fetchFn: FetchLike, url: string, opts: DirectoryReadOptions = {}): Promise<WBAFile> {
+/** GET `url`, with no redirect, and decode the body as a key set (wbaFileOf). The media type
+ * must be WBA_DIRECTORY_MEDIA_TYPE. The file returned lists every key the directory lists that
+ * the one JWK decoder accepts: a response signature, present or not, is not read. The one read
+ * of a directory the WBA key resolver and the offer-directory fetch share, so the two never
+ * drift. Every failure throws DirectoryUnavailable: a 404 as its subclass DocumentNotFound,
+ * and any 3xx as its subclass RedirectRefused. */
+export async function fetchWBAFile(fetchFn: FetchLike, url: string): Promise<WBAFile> {
 	const fetched = await fetchDocument(fetchFn, url, { noRedirect: true });
 	if (fetched.mediaType !== WBA_DIRECTORY_MEDIA_TYPE) {
 		throw new DirectoryUnavailable(`wba directory ${url}`, {
 			cause: new MediaTypeRefused(`${url} was served with ${JSON.stringify(fetched.mediaType ?? "")}`),
 		});
 	}
-	const file = lenient(fetched, WBAFileSchema, "wba directory decode");
-	try {
-		return await signedDirectoryKeys(fetched, file, opts.now ?? Date.now());
-	} catch (err) {
-		throw new DirectoryUnavailable(`wba directory signature ${url}`, { cause: err });
-	}
+	return wbaFileOf(fetched);
 }
 
-/**
- * signedDirectoryKeys returns a copy of `file` listing only the keys whose response
- * signature verifies, checked against the authority `fetched` was read from. A key that
- * is not an Ed25519 key cannot sign and is dropped with the rest. It throws for a
- * response listing keys that cannot be checked at all: a Content-Digest that does not
- * match the body, or no response signature. A directory listing no key has nothing to
- * sign and is returned as it is.
- */
-export async function signedDirectoryKeys(fetched: Fetched, file: WBAFile, now: number): Promise<WBAFile> {
-	const keys = file.keys ?? [];
-	if (keys.length === 0) return file;
-	const pubs = keys.map(wbaPublicKey);
-	const verified = await verifyDirectoryResponse(
-		{
-			authority: requestAuthority(fetched.url),
-			headers: { get: (name) => fetched.header?.(name) ?? null },
-			body: fetched.body as Uint8Array<ArrayBuffer>,
-		},
-		pubs.filter((p): p is Uint8Array<ArrayBuffer> => p !== undefined),
-		Math.floor(now / 1000),
-	);
-	const signed: typeof keys = [];
-	for (const [i, key] of keys.entries()) {
-		const pub = pubs[i];
-		if (pub !== undefined && verified.has(await thumbprint(pub))) signed.push(key);
+/** A WBA directory decoded as a key set (splitKeySet): its members other than `keys` as
+ * WBAFileSchema decodes them under the wire policy, leniently (an unknown member is a newer
+ * minor version), and each key on its own through the one JWK decoder (decodeJwk). A key that
+ * does not parse, such as one whose `x` is not a string, or that the decoder refuses is left
+ * out, and the directory's other keys still count. A body that is not a key set, or whose
+ * other members do not decode, is documentUnavailable, so none of its keys counts. */
+function wbaFileOf(fetched: Fetched): WBAFile {
+	const { members, keys } = splitKeySet(decodeUtf8(fetched.body), fetched.url);
+	let parsed: ReturnType<typeof parseWire<WBAFile>>;
+	try {
+		parsed = parseWire<WBAFile>(WBAFileSchema, members);
+	} catch (err) {
+		throw documentUnavailable(`wba directory decode ${fetched.url}`, err);
 	}
-	return { ...file, keys: signed };
+	if (!parsed.success) throw documentUnavailable(`wba directory decode ${fetched.url}`);
+	return { ...parsed.data, keys: keys.flatMap((entry) => decodeJwk(entry)?.key ?? []) };
 }
 
 /** GET `url` and decode the body as a KeyRevocationList, leniently. Every failure throws
@@ -228,9 +208,7 @@ export function accept<T>(kind: DocumentKind<T>, fetched: Fetched): Document<T> 
 	try {
 		payload = JSON.parse(UTF8.decode(fetched.body));
 	} catch (err) {
-		throw new DirectoryUnavailable(`decode ${fetched.url}`, {
-			cause: new RefusalError("document_unavailable", `decode: ${String(err)}`, { cause: err }),
-		});
+		throw documentUnavailable(`decode ${fetched.url}`, err);
 	}
 	if (kind.versionGate) {
 		const ver = typeof payload === "object" && payload !== null ? (payload as { ver?: unknown }).ver : undefined;
@@ -257,58 +235,40 @@ export function accept<T>(kind: DocumentKind<T>, fetched: Fetched): Document<T> 
  * cross-field rules. The body is read only when served as this document, and other
  * members only under a recognised `ver`, which decides what they mean.
  *
- * Throws an Error when `domain` is not a bare host (a port is allowed), before anything
- * is dialled; DirectoryUnavailable when the fetch fails or the body is not JSON (its
- * subclass DocumentNotFound for a 404); MediaTypeRefused; ManifestVersionRefused; and
- * StrictViolation.
+ * Throws an invalid_host RefusalError when `domain` is not a host as the wire carries one
+ * (isBareDomain; a port is allowed), before anything is dialled; DirectoryUnavailable when
+ * the fetch fails or the body is not JSON (its subclass DocumentNotFound for a 404);
+ * MediaTypeRefused; ManifestVersionRefused; and StrictViolation.
  */
 export async function readManifest(domain: string, opts: ReadDocumentOptions): Promise<Document<WellKnownManifest>> {
-	if (!isBareHost(domain)) throw invalidHost(domain, "not a bare host");
+	if (!isBareDomain(domain)) throw invalidHost(domain, "not a bare domain");
 	const fetched = await fetchDocument(opts.fetch, manifestURL(domain));
 	return accept(MANIFEST, fetched);
 }
 
 /**
  * readWBADirectory fetches and checks a WBA key directory. `urlOrDomain` is the
- * directory's full URL, or a bare host whose directory is read from
+ * directory's full URL, or a bare host, a host as the wire carries one (isBareDomain, a port
+ * allowed, the rule Go's ParseHost applies), whose directory is read from
  * https://host/.well-known/http-message-signatures-directory.
  *
  * The directory is fetched with no redirect: a redirect fails the fetch. The media type
- * must be application/http-message-signatures-directory+json, the body must pass the
- * strict WBAFile schema and the cross-field rules, and the response must carry a valid
- * response signature by every key it lists, judged at `opts.now`, or the wall clock. Key validity windows and
- * revocation are not evaluated: that is the WBA key resolver's job, and a directory
- * listing an expired key is still a well-formed directory. Throws an Error for a value
- * that is neither a URL nor a bare host; DirectoryUnavailable (its subclasses
- * DocumentNotFound for a 404 and RedirectRefused for any 3xx); MediaTypeRefused;
- * StrictViolation; and DirectoryResponseUnsigned.
- *
- * It checks what a party publishes, so every listed key must have signed. A verifier
- * reads a directory through createWBAKeyResolver or createCachedOfferKeyResolver instead,
- * which use only the keys whose response signature verifies, as WBAFile.keys requires.
+ * must be application/http-message-signatures-directory+json and the body must pass the
+ * strict WBAFile schema and the cross-field rules. A response signature, present or not,
+ * is not read. Key validity windows and revocation are not evaluated: that is the WBA key
+ * resolver's job, and a directory listing an expired key is still a well-formed directory.
+ * Throws an Error for a value that is neither a URL nor a bare host; DirectoryUnavailable
+ * (its subclasses DocumentNotFound for a 404 and RedirectRefused for any 3xx);
+ * MediaTypeRefused; and StrictViolation.
  */
 export async function readWBADirectory(urlOrDomain: string, opts: ReadDocumentOptions): Promise<Document<WBAFile>> {
 	let url = urlOrDomain;
 	if (!urlOrDomain.includes("://")) {
-		if (!isBareHost(urlOrDomain)) throw invalidHost(urlOrDomain, "neither a URL nor a bare host");
+		if (!isBareDomain(urlOrDomain)) throw invalidHost(urlOrDomain, "neither a URL nor a bare host");
 		url = wbaDirectoryURL("", urlOrDomain);
 	}
 	const fetched = await fetchDocument(opts.fetch, url, { noRedirect: true });
-	const doc = accept(WBA_DIRECTORY, fetched);
-	const at = opts.now?.() ?? Date.now();
-	let signed: WBAFile;
-	try {
-		signed = await signedDirectoryKeys(fetched, doc.message, at);
-	} catch (err) {
-		throw new DirectoryResponseUnsigned(`${url}: ${(err as Error).message}`, { cause: err });
-	}
-	const listed = doc.message.keys?.length ?? 0;
-	if ((signed.keys?.length ?? 0) !== listed) {
-		throw new DirectoryResponseUnsigned(
-			`${signed.keys?.length ?? 0} of ${listed} listed keys signed the response at ${url}`,
-		);
-	}
-	return doc;
+	return accept(WBA_DIRECTORY, fetched);
 }
 
 /**

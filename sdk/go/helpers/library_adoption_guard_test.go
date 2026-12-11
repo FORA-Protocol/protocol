@@ -44,11 +44,10 @@ func TestLibraryAdoptionGuard_ThumbprintUsesGoJose(t *testing.T) {
 	}.Check(t)
 }
 
-// TestLibraryAdoptionGuard_KeyResolverUsesGoJoseJWKS moved to sdk/go/resolvers
-// with the well-known key/endpoint resolvers (the fetching I/O layer, extracted
-// from helpers per the L1/L2 SSRF-hardening split). It pins the same go-jose
-// JWKS-decode adoption, now against wellknownkeyresolver.go + endpointresolver.go.
-// See sdk/go/resolvers/library_adoption_guard_test.go.
+// The well-known key resolver's JWK Set decode moved to sdk/go/resolvers with the
+// fetching resolvers (the L1/L2 SSRF-hardening split). Its guard,
+// sdk/go/resolvers/wellknown_jwk_decoder_guard_test.go, pins that each key goes through
+// the one JWK decoder.
 
 // TestLibraryAdoptionGuard_VerifyUsesHTTPSFVParser pins that siginput.go, the parser of the
 // signature headers verify.go reads, no longer

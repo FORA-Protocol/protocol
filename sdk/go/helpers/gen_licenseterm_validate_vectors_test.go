@@ -11,6 +11,7 @@ import (
 	"github.com/FORA-Protocol/protocol/gen/go/vocab/functiontokens"
 	"github.com/FORA-Protocol/protocol/gen/go/vocab/geographytokens"
 	"github.com/FORA-Protocol/protocol/gen/go/vocab/usertypes"
+	"github.com/FORA-Protocol/protocol/sdk/go/internal/vectorio"
 	"google.golang.org/protobuf/proto"
 )
 
@@ -45,7 +46,7 @@ func buildLTValidateVectors(t *testing.T) []ltValidateVector {
 		warnings, err := ValidateLicenseTerm(c.term) // REAL face
 		v := ltValidateVector{
 			Name: c.name, Term: ltProtoJSON(t, c.term), Warnings: ltWarningsOf(warnings),
-			Outcome: corpusOutcome(t, "licenseterm.validate#"+c.name, err),
+			Outcome: vectorio.OutcomeOf(t, "licenseterm.validate#"+c.name, err, RefusalReason),
 		}
 		if err != nil {
 			var rv *RuleViolation

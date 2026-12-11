@@ -6,6 +6,7 @@ package connect_test
 
 import (
 	"context"
+	"crypto/ed25519"
 	"net/http"
 	"sync"
 	"testing"
@@ -15,6 +16,7 @@ import (
 
 	forav1 "github.com/FORA-Protocol/protocol/gen/go/fora/v1"
 	"github.com/FORA-Protocol/protocol/gen/go/fora/v1/forav1connect"
+	foraconnect "github.com/FORA-Protocol/protocol/sdk/go/connect"
 	foraserver "github.com/FORA-Protocol/protocol/sdk/go/connectserver"
 	"github.com/FORA-Protocol/protocol/sdk/go/core"
 	"github.com/FORA-Protocol/protocol/sdk/go/helpers"
@@ -137,6 +139,14 @@ type stubExchange struct {
 	// calls, or a run under -race, is enough to lose that.
 	mu         sync.Mutex
 	gotExecute *forav1.TransactionRequest
+	gotQuery   *forav1.ResourceQuery
+}
+
+// lastQuery returns the last query the origin observed.
+func (s *stubExchange) lastQuery() *forav1.ResourceQuery {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.gotQuery
 }
 
 // lastExecute returns the last request the origin observed.
@@ -147,8 +157,11 @@ func (s *stubExchange) lastExecute() *forav1.TransactionRequest {
 }
 
 func (s *stubExchange) DiscoverResources(
-	ctx context.Context, _ *connectrpc.Request[forav1.ResourceQuery],
+	ctx context.Context, req *connectrpc.Request[forav1.ResourceQuery],
 ) (*connectrpc.Response[forav1.ResourceResponse], error) {
+	s.mu.Lock()
+	s.gotQuery = req.Msg
+	s.mu.Unlock()
 	if _, err := stack.RequireVerified(ctx); err != nil {
 		return nil, err
 	}
@@ -194,4 +207,25 @@ func newVerifyingServerStub(
 	t.Helper()
 	origin := &stubExchange{offers: offers}
 	return serveExchange(t, sig, origin, foraserver.WithReplayStore(replay)), origin
+}
+
+// servedVerifiedOffer starts a verifying Exchange stub that offers one good offer, and
+// returns the agent's client of it, the offer discovered and verified through it, the
+// stub, which records the purchase, and the agent's public key, which signs the
+// purchase's acceptances. Discover sends the caller's query unmodified,
+// so the query it sends is stamped with the version from the constant, as the contract
+// requires of a sender.
+func servedVerifiedOffer(t *testing.T) (*foraconnect.Client, core.VerifiedOffer, *stubExchange, ed25519.PublicKey) {
+	t.Helper()
+	sig := newSigningFixture(t)
+	off := newOfferFixture(t)
+	srv, origin := newVerifyingServerStub(t, sig, harness.NewReplayStore(), []*forav1.Offer{off.good})
+	client := sig.agentClient(srv, foraconnect.WithOfferKey(vectorio.ExchangeHost, off.exchangePub))
+	query := stack.ValidQuery()
+	query.Ver = helpers.ProtocolVersion
+	res, err := client.Discover(context.Background(), query)
+	if err != nil || len(res.Verified()) != 1 {
+		t.Fatalf("Discover: %v, %d verified; want one", err, len(res.Verified()))
+	}
+	return client, res.Verified()[0], origin, sig.pub
 }

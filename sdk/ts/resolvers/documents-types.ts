@@ -1,6 +1,11 @@
 // The types of the document readers (see documents.ts).
 
+import type { WBAFileSchema } from "../../../gen/ts/wire/schemas.ts";
 import type { StrictMessage } from "../src/strict-core.ts";
+
+/** A WBA key directory as the generated schema decodes it. Defined here, with the readers'
+ * other types, so the key selection (wba-keys.ts) names it without importing the readers. */
+export type WBAFile = ReturnType<typeof WBAFileSchema.parse>;
 
 /** One document a reader fetched and accepted. */
 export interface Document<T> {
@@ -29,13 +34,6 @@ export interface LicenseDocument {
 	mediaType: string | undefined;
 	/** The URL that was fetched. */
 	url: string;
-}
-
-/** How the resolvers' lenient directory read checks a response. */
-export interface DirectoryReadOptions {
-	/** The epoch-ms clock the response signatures' windows are judged against. Defaults
-	 * to Date.now(). */
-	now?: number | undefined;
 }
 
 // --- the shared reads: one fetch-and-decode per document --------------------------------

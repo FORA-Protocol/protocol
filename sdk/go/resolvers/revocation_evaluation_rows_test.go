@@ -5,7 +5,8 @@ package resolvers_test
 // no test (ADR-003 rule 5).
 
 import (
-	"context"
+	"crypto/ed25519"
+	"errors"
 	"testing"
 	"time"
 
@@ -13,7 +14,7 @@ import (
 
 	"github.com/FORA-Protocol/protocol/sdk/go/helpers"
 	"github.com/FORA-Protocol/protocol/sdk/go/internal/harness"
-	"github.com/FORA-Protocol/protocol/sdk/go/internal/vectorio"
+	"github.com/FORA-Protocol/protocol/sdk/go/internal/harness/stack"
 )
 
 // revocationEvaluationVector is one directory that names a revocation channel, or none, and
@@ -25,73 +26,107 @@ type revocationEvaluationVector struct {
 	// offer-signing key.
 	Face string `json:"face"`
 	// RevocationURL is what the directory declares: none, a revocation_url on the
-	// directory's own host (anchored), or one on another host (unanchored), which names no
-	// channel.
+	// directory's own origin (anchored), or one on another host (unanchored), which profile
+	// 1.1 makes a discovery failure of the directory.
 	RevocationURL string `json:"revocation_url"`
 	// List says whether the list the revocation_url names can be read: served, or
-	// unreadable (the host answers 404).
+	// unreadable (the host answers 404); or one list followed by another, which the
+	// resolver reads when it reads the directory again two hours on. as_of is optional, and
+	// the second list replaces the first whenever either carries none:
+	// replaced_without_as_of serves a list with as_of that names the key, then one without
+	// as_of that names nothing; as_of_after_none serves a list without as_of that names the
+	// key, then one with as_of that names nothing. Either way the key resolves.
 	List string `json:"list"`
-	// Outcome is accepted, the key resolves, or refused:<token>: an anchored list that
-	// cannot be read leaves revocation unevaluated, and no key is handed out.
+	// Outcome is accepted, the key resolves, or refused:<token>: a list that cannot be read,
+	// or that sits off the directory's origin, leaves revocation unevaluated, and no key is
+	// handed out.
 	Outcome string `json:"outcome"`
 }
 
+func (v revocationEvaluationVector) rowName() string    { return v.Name }
+func (v revocationEvaluationVector) rowOutcome() string { return v.Outcome }
+
 const (
-	faceWBAKey    = "wba_key_resolver"
-	faceOfferKey  = "offer_key_resolver"
 	urlNone       = "none"
 	urlAnchored   = "anchored"
 	urlUnanchored = "unanchored"
 	listServed    = "served"
 	listMissing   = "unreadable"
+	listReplaced  = "replaced_without_as_of"
+	listAsOfAdded = "as_of_after_none"
 )
 
 // resolveUnderRevocation serves the directory v describes and resolves its key through
-// v's face, and returns the outcome in the corpus format.
+// v's face, and returns the outcome in the corpus format. The key stays valid long after
+// wbaAnchor, so a row that reads the directory again later still finds it active.
 func resolveUnderRevocation(t *testing.T, v revocationEvaluationVector) string {
 	t.Helper()
-	pub, jwk := activeWindowJWK("revocation-evaluation")
+	priv, jwk := newSigningKey("revocation-evaluation", wbaAnchor.Add(-time.Hour), wbaAnchor.Add(1000*time.Hour))
+	pub := priv.Public().(ed25519.PublicKey)
 	origin := serveRevocationVector(t, v, jwk)
-
-	ctx := context.Background()
-	now := wbaAnchor
-	var err error
-	switch v.Face {
-	case faceWBAKey:
-		_, err = wbaResolver(origin.Trust).Resolve(helpers.WithSignatureAgent(ctx, origin.url), mustThumbprint(t, pub))
-	case faceOfferKey:
-		_, err = offerKeyResolver(origin.Trust, time.Minute, &now).Resolve(ctx, origin.Host)
+	tp := mustThumbprint(t, pub)
+	var lists [2][]byte
+	switch v.List {
+	case listReplaced:
+		lists = [2][]byte{marshalRevocation(wbaAnchor, tp), harness.ProtoJSON(&forav1.KeyRevocationList{})}
+	case listAsOfAdded:
+		lists = [2][]byte{harness.ProtoJSON(&forav1.KeyRevocationList{Revoked: []string{tp}}), marshalRevocation(wbaAnchor)}
 	default:
-		t.Fatalf("%s: face %q is neither resolver", v.Name, v.Face)
+		return faceOutcome(t, v.Name, v.Face, origin.Peer, pub)
 	}
-	if err == nil {
-		return vectorio.Accepted
+	origin.Revocations(lists[0])
+	now := wbaAnchor
+	resolve := faceResolver(t, v.Face, origin.Peer, pub, &now)
+	if _, err := resolve(); !errors.Is(err, revokedVerdict[v.Face]) {
+		t.Fatalf("%s: the first list names the key, so the resolver must refuse it: %v, want %v",
+			v.Name, err, revokedVerdict[v.Face])
 	}
-	if helpers.RefusalReason(err) == "" {
-		t.Fatalf("%s: the resolver failed with no refusal token: %v", v.Name, err)
+	requireListReads(t, v.Name, origin, 1)
+	origin.Revocations(lists[1])
+	// Past every resolver's cache lifetime, so the next resolve reads the directory and
+	// its list again.
+	now = wbaAnchor.Add(2 * time.Hour)
+	got, err := resolve()
+	requireListReads(t, v.Name, origin, 2)
+	return faceVerdict(t, v.Name, pub, got, err)
+}
+
+// revokedVerdict is what each face answers for a key its directory's list revokes: the
+// WBA key resolver refuses the key it was asked for as revoked, and the offer-key
+// resolver, whose selector screens the revoked key out, finds a key listed but none it
+// may select.
+var revokedVerdict = map[string]error{faceWBAKey: helpers.ErrKeyRevoked, faceOfferKey: helpers.ErrKeyOutsideWindow}
+
+// requireListReads fails the row unless origin's revocation list has been read want
+// times: the list a step depends on was read.
+func requireListReads(t *testing.T, name string, origin *stack.Origin, want int64) {
+	t.Helper()
+	if n := origin.RevocationHits(); n != want {
+		t.Fatalf("%s: the revocation list was read %d times, want %d", name, n, want)
 	}
-	return vectorio.Outcome(helpers.RefusalReason(err))
 }
 
 // serveRevocationVector serves the directory v describes, with the revocation list it
-// names on the origin's own host or another, and returns the directory's origin.
-func serveRevocationVector(t *testing.T, v revocationEvaluationVector, jwk *forav1.JsonWebKey) *wbaOrigin {
+// names on the origin's own host or another, and returns the directory's origin. Both
+// serve on port 443, where profile 1.1 keeps a revocation list, so the test that calls
+// it runs alone (harness.OnPort443).
+func serveRevocationVector(t *testing.T, v revocationEvaluationVector, jwk *forav1.JsonWebKey) *stack.Origin {
 	t.Helper()
-	origin := newWBAOrigin(t)
+	origin := stack.NewOrigin(t, harness.OnPort443())
 	listHost := origin
 	switch v.RevocationURL {
 	case urlNone:
-		origin.setWBA(marshalWBA(jwk))
+		origin.Directory(marshalWBA(jwk))
 	case urlAnchored, urlUnanchored:
 		if v.RevocationURL == urlUnanchored {
-			listHost = newWBAOrigin(t, harness.Named("exchange"))
+			listHost = stack.NewOrigin(t, harness.Named("exchange"), harness.OnPort443())
 		}
-		origin.setWBA(marshalWBAWithRevocation(jwk, listHost.revocationURL()))
+		origin.Directory(marshalWBAWithRevocation(jwk, listHost.RevocationURL()))
 	default:
 		t.Fatalf("%s: revocation_url %q is none, anchored or unanchored", v.Name, v.RevocationURL)
 	}
 	if v.List == listServed {
-		listHost.setRevocation(marshalRevocation(wbaAnchor))
+		listHost.Revocations(marshalRevocation(wbaAnchor))
 	}
 	return origin
 }

@@ -36,7 +36,7 @@ func TestVerifyAgentBinding_ReplaysSharedVectors(t *testing.T) {
 		t.Run(vectorio.PopPointer(v.Name), func(t *testing.T) {
 			got, err := helpers.VerifyAgentBinding(v.Method, v.URL, popHeaders(v), v.AgentID,
 				helpers.PoPVerifyOptions{Now: time.Unix(v.NowUnix, 0)})
-			if outcome := helpers.CorpusOutcomeForTest(t, vectorio.PopPointer(v.Name), err); outcome != v.Outcome {
+			if outcome := vectorio.OutcomeOf(t, vectorio.PopPointer(v.Name), err, helpers.RefusalReason); outcome != v.Outcome {
 				t.Fatalf("outcome = %q, want %q (err=%v)", outcome, v.Outcome, err)
 			}
 			if err == nil {

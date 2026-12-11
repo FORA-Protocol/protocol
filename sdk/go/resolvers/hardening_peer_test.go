@@ -8,8 +8,10 @@ package resolvers_test
 import (
 	"context"
 	"crypto/tls"
+	"strings"
 	"testing"
 
+	forav1 "github.com/FORA-Protocol/protocol/gen/go/fora/v1"
 	"github.com/FORA-Protocol/protocol/sdk/go/helpers"
 	"github.com/FORA-Protocol/protocol/sdk/go/internal/harness"
 	"github.com/FORA-Protocol/protocol/sdk/go/resolvers"
@@ -65,13 +67,13 @@ func TestPeerAReadThroughASuppliedClientRefusesAPlaintextURL(t *testing.T) {
 	}
 }
 
-// A redirect on a supplied client meets the document reads' own rules: a hop to plaintext
-// http is refused, and a chain of more than five is cut, though the client's own policy
-// follows ten.
+// A redirect on a supplied client meets the license document read's own rules, the one
+// read that follows redirects: a hop to plaintext http is refused, and a chain of more
+// than five is cut, though the client's own policy follows ten.
 func TestPeerAReadThroughASuppliedClientVetsEveryHop(t *testing.T) {
 	t.Run("a hop to plaintext", func(t *testing.T) {
-		peer := harness.AnsweringPeer(t, harness.Redirect("http://plain.example/revocations"))
-		_, err := resolvers.ReadRevocationList(context.Background(), peer.URL+"/revocations",
+		peer := harness.AnsweringPeer(t, harness.Redirect("http://plain.example/license"))
+		_, err := resolvers.ReadLicenseDocument(context.Background(), licenseAt(peer.URL+"/license"),
 			resolvers.ReadOptions{Client: harness.OwnClient(t, peer.Target)})
 		if got := helpers.RefusalReason(err); got != "scheme_refused" {
 			t.Fatalf("err = %v (reason %q), want scheme_refused", err, got)
@@ -82,7 +84,7 @@ func TestPeerAReadThroughASuppliedClientVetsEveryHop(t *testing.T) {
 		peer.AnswerFunc(func(harness.Request) harness.Answer { return harness.Redirect(peer.URL + "/again") })
 		client := harness.OwnClient(t, peer.Target)
 		client.CheckRedirect = nil // net/http's own policy, ten hops
-		_, err := resolvers.ReadRevocationList(context.Background(), peer.URL+"/revocations",
+		_, err := resolvers.ReadLicenseDocument(context.Background(), licenseAt(peer.URL+"/license"),
 			resolvers.ReadOptions{Client: client})
 		if got := helpers.RefusalReason(err); got != "redirect_refused" {
 			t.Fatalf("err = %v (reason %q), want redirect_refused", err, got)
@@ -113,7 +115,7 @@ func TestPeerTheKeyResolverGuardsARedirectOffItsOrigin(t *testing.T) {
 	t.Run("to the configured origin", func(t *testing.T) {
 		origin := harness.NewPeer(t)
 		origin.Route("/start", harness.Redirect(origin.URL+"/jwks.json"))
-		origin.Route("/jwks.json", jwksAnswer(nil))
+		origin.Route("/jwks.json", jwksAnswer())
 		r := resolvers.NewWellKnownKeyResolver(origin.URL+"/start", resolvers.WellKnownOptions{RootCAs: origin.Trust})
 		if _, err := r.Resolve(context.Background(), "kid"); err == nil || helpers.RefusalReason(err) != "" {
 			t.Fatalf("err = %v: a redirect within the origin must be followed, ending in an unknown key", err)
@@ -122,4 +124,10 @@ func TestPeerTheKeyResolverGuardsARedirectOffItsOrigin(t *testing.T) {
 			t.Fatalf("the origin saw %d requests, want the start and the redirect's target", n)
 		}
 	})
+}
+
+// licenseAt is a license whose document is at uri, with a well-formed digest.
+func licenseAt(uri string) *forav1.License {
+	digest := "sha256:" + strings.Repeat("0", 64)
+	return &forav1.License{Uri: &uri, UriDigest: &digest}
 }

@@ -5,10 +5,15 @@
 // verb set — Register and GetAccountStatus — and the publisher verb set —
 // PushResources, RemoveResources and RefreshCatalog — and the operator verb set —
 // SetTenantFeeRate, SetReportingPolicy, RequestDomainVerification and
-// ConfirmDomainVerification — across four constructors: NewClient for an
-// Exchange, NewBrokerClient for a Broker, NewCatalogClient for an Exchange's
-// CatalogService and NewAdminClient for the operator plane, which are different
-// parties or different addresses and so cannot share one base URL.
+// ConfirmDomainVerification — and the entitlement verb set — IssueEntitlements and
+// GetSubscriptionStatus — across six client constructors: NewClient for an
+// Exchange, NewBrokerClient for a Broker, NewIdentifiedBrokerClient for a Broker
+// whose identity host it checks first and names as a presentation's aud,
+// NewCatalogClient for an Exchange's CatalogService, NewAdminClient for the
+// operator plane and NewEntitlementClient for an issuer's EntitlementService,
+// which are different parties or different addresses and so cannot share one base
+// URL. A seventh constructor, NewRenewer, builds a Renewer, which keeps an agent's
+// entitlements current in an EntitlementStore through the entitlement calls.
 //
 // A purchase returns its delivery URLs as the Exchange issued them; verifying one
 // is the delivery edge's job when Fetch presents it. The client carries what a
@@ -17,7 +22,7 @@
 // (CallError.Code), and the status and header fields of every refusal
 // (CallError.Status, CallError.Header).
 //
-// The account verbs sit on NewClient rather than on a fourth constructor because
+// The account verbs sit on NewClient rather than on a constructor of their own because
 // they are the same party holding the same key: an account is per-Exchange and
 // which Exchange is the agent's choice per call, so they route off the request's
 // own exchange field exactly as a usage report does, rather than against a
@@ -37,10 +42,12 @@
 //
 // It depends one-directionally on core (Verifier, DiscoveryResult, VerifiedOffer
 // guard, signing transport, ReplayStore) and on resolvers for the one thing this
-// package must not do itself — dial. The content fetch and the offer-derived RPC
-// leg both run on the resolvers tier's guarded transport, or on the caller's own
-// (WithPeerTransport) under the https check, one rule for both legs
-// (internal/peerleg); core and helpers stay Connect-free.
+// package must not do itself — dial. Every leg that dials an address another party
+// named runs on the resolvers tier's guarded transport, or on the caller's own
+// (WithPeerTransport) under the https check, one rule for every such leg
+// (internal/peerleg): the content fetch, the offer-derived RPC leg, the
+// EntitlementClient calls and a Renewer's fora.json read. core and helpers stay
+// Connect-free.
 //
 // The SERVER binding is a SEPARATE package, sdk/go/connectserver
 // (NewExchangeServiceHandler + the verify http-seam + AsConnectError / reject→code).

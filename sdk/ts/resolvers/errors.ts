@@ -38,6 +38,15 @@ export class DirectoryUnavailable extends ResolverError {
 	}
 }
 
+/** The failure of a document that could not be read: the server answered a status that has
+ * no narrower verdict, or the body is not the document's shape. A DirectoryUnavailable caused
+ * by the document_unavailable refusal, which is in turn caused by `cause` when there is one:
+ * the one place that failure is built, as Go builds it in documentUnavailable. */
+export function documentUnavailable(detail: string, cause?: unknown): DirectoryUnavailable {
+	const refusal = new RefusalError("document_unavailable", detail, cause === undefined ? undefined : { cause });
+	return new DirectoryUnavailable(detail, { cause: refusal });
+}
+
 /** The server answered a document read with 404 Not Found: it serves no document at
  * that address. Every document read throws it: the key directory, the manifest, the
  * revocation list and the license document alike. Extends DirectoryUnavailable, so a
@@ -233,11 +242,11 @@ export class DigestMismatch extends ResolverError {
 	}
 }
 
-/** A key directory whose response is not signed by every key it lists: no response
- * signature at all, a Content-Digest that does not match the body, or a listed key with
- * no valid signature of its own. Thrown by readWBADirectory, which checks what a party
- * publishes; the WBA key resolver instead hands out only the keys that did sign. A
- * VERDICT, never retried. Peer of Go `ErrDirectoryResponseUnsigned`. */
+/** A key directory whose response is not signed by every key it lists. No reader throws
+ * it: a FORA verifier does not check a directory's response signature, so readWBADirectory
+ * no longer does. It is kept so code that catches it still compiles. Peer of Go
+ * `ErrDirectoryResponseUnsigned`.
+ * @deprecated No reader throws it: a key directory's response signature is not checked. */
 export class DirectoryResponseUnsigned extends ResolverError {
 	constructor(message: string, options?: { cause?: unknown }) {
 		super(message, options);

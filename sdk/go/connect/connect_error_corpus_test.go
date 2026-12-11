@@ -108,7 +108,7 @@ func assertDetail(t *testing.T, v connectErrorVector, detail *forav1.ErrorDetail
 	}
 	// The whole detail, not only the projection: a nested member lost on the way
 	// (field_errors, a metadata entry) fails here.
-	if got := protoJSONOf(detail); !reflect.DeepEqual(got, v.Expect.Detail) {
+	if got := harness.ProtoJSONValue(detail); !reflect.DeepEqual(got, v.Expect.Detail) {
 		t.Errorf("detail = %v, want %v", got, v.Expect.Detail)
 	}
 }
@@ -178,7 +178,7 @@ func assertStrictRead(t *testing.T, v connectErrorVector, lenient *foraconnect.C
 		t.Fatalf("strict: has-detail = %v, want %v", hasDetail, v.Expect.HasDetail)
 	}
 	if hasDetail {
-		if got := protoJSONOf(detail); !reflect.DeepEqual(got, v.Expect.Detail) {
+		if got := harness.ProtoJSONValue(detail); !reflect.DeepEqual(got, v.Expect.Detail) {
 			t.Errorf("strict: detail = %v, want %v", got, v.Expect.Detail)
 		}
 	}

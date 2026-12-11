@@ -3,9 +3,6 @@ package helpers
 import (
 	"errors"
 	"fmt"
-	"strings"
-
-	"github.com/FORA-Protocol/protocol/sdk/go/internal/urlref"
 )
 
 // The audience check: does a request that arrived here actually name this
@@ -119,8 +116,9 @@ func (v AudienceVerdict) String() string {
 // there the question is which addresses one Exchange may be reached at, here it
 // is who the Exchange IS.
 //
-// Two spellings of the same identity still match: case is folded, and a port of
-// 443 written out is the same as leaving it off, since a schemeless domain is
+// The comparison is the protocol's one host comparison rule, the Host type: two
+// spellings of the same identity still match, because case is folded and a port
+// of 443 written out is the same as leaving it off, since a schemeless domain is
 // read as https throughout this SDK. Port 80 is NOT folded here: it is not the
 // default of the scheme a bare domain implies. Elsewhere in the package
 // canonicalPort does fold it, because there the caller supplies a scheme and 80
@@ -140,54 +138,15 @@ func CheckAudience(self string, claimed ...string) (AudienceVerdict, error) {
 	if len(claimed) == 0 {
 		return AudienceEmpty, nil
 	}
-	want := normalizeDomain(self)
 	for _, c := range claimed {
 		switch {
 		case c == "":
 			return AudienceEmpty, nil
 		case !IsBareDomain(c):
 			return AudienceMalformed, nil
-		case normalizeDomain(c) != want:
+		case !sameHost(self, c):
 			return AudienceMismatch, nil
 		}
 	}
 	return AudienceAccepted, nil
-}
-
-// normalizeDomain renders the two spellings of one identity as one string. It
-// runs only on values IsBareDomain has already accepted, so the input is ASCII
-// and holds at most one colon followed by digits — which is what lets it split
-// on that colon rather than parse a URL, and is why the ports can reproduce it
-// exactly.
-//
-// This is the second place in the package that folds a default port; canonicalPort
-// is the other, and the two MUST keep agreeing that 443 written out and 443 left
-// off are one port, so both read the port from urlref. The two functions are not
-// merged, deliberately: canonicalPort answers the
-// question scheme-relatively for values that may be full URLs, which is why it
-// takes a scheme at all, while both operands here are already regex-gated bare
-// domains that name no scheme. Reusing it would mean passing a scheme this path
-// does not have and cannot learn — a literal "https" invented at the call site to
-// satisfy a parameter, which is a worse dependency than the six lines below. On
-// the schemeless values this one sees, the two agree exactly, 443 folded and 80
-// not, so the split costs no behaviour.
-//
-// The repo has been bitten by a duplicated host predicate before, so the cost of
-// the split is this comment and two separate test surfaces: the shared vectors pin
-// the fold here, and TestHostAnchored_ComparesThePort pins canonicalPort's. See
-// "The audience match is exact; the endpoint rule is not" in
-// docs/design-history.md for why the two rules differ at all.
-func normalizeDomain(v string) string {
-	host, port := v, ""
-	if i := strings.LastIndex(v, ":"); i >= 0 {
-		host, port = v[:i], v[i+1:]
-	}
-	host = strings.ToLower(host)
-	// A schemeless domain is read as https everywhere in this SDK, so 443 spelled
-	// out and 443 left implicit are the same port. Any other port is kept, 80
-	// included: folding it would be reading a scheme into a value that names none.
-	if port == "" || port == urlref.HTTPSPort {
-		return host
-	}
-	return host + ":" + port
 }

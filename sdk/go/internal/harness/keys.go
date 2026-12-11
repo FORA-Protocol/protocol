@@ -58,6 +58,15 @@ func SeedBytes(seedHex string) []byte {
 	return seed
 }
 
+// LowOrderKey returns the encoding of the Ed25519 identity point (y = 1, sign bit
+// clear), a point of low order: a public key no SDK accepts, with the reason
+// low_order_key.
+func LowOrderKey() ed25519.PublicKey {
+	k := make(ed25519.PublicKey, ed25519.PublicKeySize)
+	k[0] = 1
+	return k
+}
+
 func decodeSeed(seedHex string) ([]byte, error) {
 	seed, err := hex.DecodeString(seedHex)
 	if err != nil {

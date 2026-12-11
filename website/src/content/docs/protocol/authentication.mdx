@@ -31,7 +31,7 @@ The Exchange resolves a requester's public key from its key directory, the JWK S
 
 That URL comes from the **`Signature-Agent` header**, not from the `Requester` message and not from the `fora.json` manifest. Step 3 resolves the key from a member the signature covers, so the pointer the Exchange follows is one the signer committed to, and an attacker cannot repoint it under a valid signature. This is what makes the lookup meaningful: the `keyid` only names a key — proof that the signer holds it, not a claim about who they are — so it is the directory publishing that key that establishes whose key it is. A verifier therefore keys its lookup on the pair (directory URL, `keyid`), never on the `keyid` alone.
 
-This ties cryptographic identity to DNS ownership — if you control the domain, you control the key. The directory's format, media type and signed response are specified in [Key Directory](#key-directory), with a complete example response.
+This ties cryptographic identity to DNS ownership — if you control the domain, you control the key. The directory's format and media type are specified in [Key Directory](#key-directory), with a complete example response.
 
 ### Requester domain and the key directory
 
@@ -68,7 +68,7 @@ Conformance is a property FORA has to maintain on purpose. It does not follow fr
 - **FORA signatures verify as WBA.** Every signature a FORA participant creates is a conformant WG-01 signature, and its `Signature-Agent` member is the signer's key directory URL, `https://{host}/.well-known/http-message-signatures-directory`. A WBA verifier that knows nothing about FORA can fetch that URL, verify the signature, and attribute it to the signer's key directory.
 - **WBA signatures verify at FORA.** A FORA verifier accepts a signature made by any WBA library, with or without `alg`, provided the signature also covers the extra components FORA requires on that route, its `Signature-Agent` member names the signer's key directory as FORA reads it, its key is Ed25519, and the signer's directory meets the rules where FORA departs from WG-01. FORA advertises those components through WBA's `Accept-Signature` mechanism, so a WBA library that can add covered components can call FORA without FORA-specific code.
 
-The rules that make both true are in [The Web Bot Auth Profile](#the-web-bot-auth-profile). FORA departs from WG-01 in three places, one in what a `Signature-Agent` member may name and two in the key directory, each listed with its reason in [Where FORA departs from WG-01](#where-fora-departs-from-wg-01). None of them changes how a WBA verifier checks a FORA request signature.
+The rules that make both true are in [The Web Bot Auth Profile](#the-web-bot-auth-profile). FORA departs from WG-01 in two places, one in what a `Signature-Agent` member may name and one in the key directory, each listed with its reason in [Where FORA departs from WG-01](#where-fora-departs-from-wg-01). None of them changes how a WBA verifier checks a FORA request signature.
 
 WBA establishes identity: this bot is who it claims to be. FORA adds the transaction layer on top of that identity: this bot is authorised to access this content at this price.
 
@@ -80,10 +80,9 @@ The move from WG-00 to WG-01 is under way. The Go SDK reads and sends WG-01 `Sig
 
 #### Where FORA departs from WG-01
 
-FORA departs from WG-01 in three places:
+FORA departs from WG-01 in two places:
 
 - **A `Signature-Agent` member must name the signer's well-known key directory, and a bare origin is read as naming it.** WG-01 lets a member be any https URL that serves a JWK Set (WG-01 §5.5). A FORA verifier accepts exactly `https://{host}/.well-known/http-message-signatures-directory` and takes the signer's identity from its host, because FORA accounts, `requester.domain` and an Exchange's agent resolution are keyed by host, and WG-01 §5.5 itself notes that "An arbitrary path does not name the host's operator. The well-known URI is reserved, so that URL additionally names a domain." It refuses another path, a query and a fragment. It also accepts a member that is a bare https origin, with an empty path and no query or fragment, and reads it as that origin's well-known URL: a WG-01 verifier would fetch the origin itself. This keeps every agent that still sends the origin working, the SDKs released before WG-01 among them, and it does not widen whose key verifies, because the identity is the host in both readings. It is permanent, not a transition window. FORA signers always send the well-known URL.
-- **A signed directory response**, which WG-01 Appendix B.1 only RECOMMENDS ([Key Directory](#key-directory)), because a directory that is not signed cannot be registered with some widely deployed WBA verifiers.
 - **Key validity windows** on each key, which WG-01 does not define ([Key Validity Windows](#key-validity-windows)).
 
 Within what WG-01 permits, a FORA verifier also accepts only Ed25519 keys.
@@ -1074,11 +1073,13 @@ The WBA directory is a WG-01 key directory at the well-known URI (WG-01 §5.5, �
 | Transport | https only |
 | Status | `200`, served directly. A verifier treats any other status as a discovery failure, and a redirect as [Fetching directories, revocation lists and manifests](#fetching-directories-revocation-lists-and-manifests) states |
 | Media type | `Content-Type: application/http-message-signatures-directory+json` |
-| Body | A JWK Set (RFC 7517 §5): a `keys` array of `JsonWebKey` entries, plus FORA's optional `revocation_url` (`WBAFile`). The signature's [`keyid`](#every-signature-the-wg-01-base) selects the key |
-| Signed response | Signed once per listed key, as WG-01 Appendix B.1 describes: the signature covers `"@authority";req` and `content-digest`, carries `created`, `expires`, `keyid` and `alg`, and has `tag="http-message-signatures-directory"`. The response carries the matching `Content-Digest` header |
+| Body | A JWK Set (RFC 7517 §5): a `keys` array of `JsonWebKey` entries, plus FORA's optional `revocation_url` (`WBAFile`). The signature's [`keyid`](#every-signature-the-wg-01-base) selects the key. A key that is an encoding of a point of low order is never valid, because anyone can forge a signature that such a key verifies |
+| Signed response | Optional. WG-01 Appendix B.1 RECOMMENDS signing the response once per listed key: the signature covers `"@authority";req` and `content-digest`, carries `created`, `expires`, `keyid` and `alg`, and has `tag="http-message-signatures-directory"`, and the response carries the matching `Content-Digest` header. A FORA verifier uses every key the directory lists, whether or not the response is signed, and does not check a response signature that is present, so a stale or invalid one is not refused either |
 | Access | Reachable without a signature and without bot challenges, and cacheable with standard HTTP caching |
 
-A FORA verifier requires the signed response, one of the places FORA departs from WG-01 ([Where FORA departs from WG-01](#where-fora-departs-from-wg-01)). It checks the response signature with the key the directory lists, checks the `Content-Digest` against the body, and refuses a response signature whose `created` is in the future. It uses only the listed keys whose response signature verifies and covers exactly `"@authority";req` and `content-digest`. It accepts a response signature that carries no `alg`, as WG-01's own Appendix E.2.3 example does; one that carries `alg` must name `ed25519`.
+A verifier does not check the response signature, as the Signed response row states, because of the key holder's burden: a party that mints and holds its own key would otherwise have to sign the directory response again for every key it publishes, each time the directory changes. A directory may still sign its response, because some widely deployed WBA verifiers will not register a directory that is not signed. The checks on each listed key still apply, as the next paragraph states.
+
+A verifier decides each listed key on its own. A key whose members do not have the types `JsonWebKey` gives them, or that fails a rule on keys (those `JsonWebKey` states, the Body row's, its [validity window](#key-validity-windows), or [revocation](#emergency-revocation)), does not count, and the directory's other keys still do. A body that is not a key set is a discovery failure, and none of its keys counts: one that is not a JSON object, whose `keys` is not an array, or whose other members do not have their types.
 
 FORA adds two extension members to the JWK Set: `not_before` and `not_after` on each key (see [Key Validity Windows](#key-validity-windows)), and `revocation_url` on the set (see [Emergency Revocation](#emergency-revocation)). A generic WBA verifier ignores members it does not know, as RFC 7517 allows. A FORA verifier does not ignore the bounds ([Key Validity Windows](#key-validity-windows)).
 
@@ -1147,18 +1148,17 @@ Each key's validity window, its `not_before` and `not_after`, is stated on `Json
 
 ### Entitlement key directory
 
-Each issuer serves the keys it signs entitlements with at the fixed path `/.well-known/fora-entitlement-keys` on its own origin, `https://{iss}`, where `{iss}` is the entitlement's `iss`. The body is an `EntitlementKeyDirectory`: a JWK Set of `JsonWebKey` entries, with their [validity windows](#key-validity-windows). It is fetched as [Fetching directories, revocation lists and manifests](#fetching-directories-revocation-lists-and-manifests) states, and differs from the [WBA directory](#key-directory) in four ways:
+Each issuer serves the keys it signs entitlements with at the fixed path `/.well-known/fora-entitlement-keys` on its own origin, `https://{iss}`, where `{iss}` is the entitlement's `iss`. The body is an `EntitlementKeyDirectory`: a JWK Set of `JsonWebKey` entries, with their [validity windows](#key-validity-windows). It is fetched as [Fetching directories, revocation lists and manifests](#fetching-directories-revocation-lists-and-manifests) states, and differs from the [WBA directory](#key-directory) in three ways:
 
 | | Entitlement key directory |
 |---|---|
 | Media type | `application/jwk-set+json`; any other is a discovery failure |
-| Response signature | Not signed |
 | `kid` on each key | See `JsonWebKey.kid` |
 | `revocation_url` | See `EntitlementKeyDirectory.revocation_url` |
 
 Entitlement keys and request-signing keys use separate directories, because one key serves one purpose: a service that holds an issuer's entitlement keys cannot sign requests as that issuer.
 
-- Which keys are never valid: see `JsonWebKey` ([reference](/reference/proto-fora/#jsonwebkey)).
+- Which keys are never valid: see `JsonWebKey` ([reference](/reference/proto-fora/#jsonwebkey)) and the Body row of [Key Directory](#key-directory).
 - The Exchange fetches a directory only as the rules of [What the Exchange checks](#what-the-exchange-checks) allow, and keeps and refetches it as [Keeping and refetching key directories](#keeping-and-refetching-key-directories) states.
 - A **discovery failure** affects that issuer only, and the other issuers' entitlements still count. Besides the failures that [Fetching directories, revocation lists and manifests](#fetching-directories-revocation-lists-and-manifests) and [Emergency Revocation](#emergency-revocation) state, these are discovery failures: a status other than `200`, and a timeout (outcome: the existence-hiding rule on `LicenseTerm.scopes` at discovery, `DenialReason` at execution).
 - The protocol sets no size limit on a directory. Each verifier configures the largest body it fetches, to protect itself.

@@ -23,14 +23,13 @@ the resolver a directory or a revocation answer, so there is no test of one.
 
 from __future__ import annotations
 
-from datetime import UTC, datetime
 from typing import TYPE_CHECKING, Any
 
 import pytest
 from harness.answers import Answer
-from harness.clocks import ANCHOR, HOUR
+from harness.clocks import ANCHOR
 from harness.faces import run_async
-from harness.origin import active_jwk, revocations, wba_directory, wba_jwk
+from harness.origin import active_jwk, revocations, wba_directory
 
 from fora_sdk import refusal_reason
 from fora_sdk.resolvers import (
@@ -43,6 +42,7 @@ from fora_sdk.resolvers import (
 
 if TYPE_CHECKING:
     from collections.abc import Callable
+    from datetime import datetime
 
     from harness.blocked import Blocked
     from harness.clocks import Clock
@@ -86,7 +86,7 @@ def test_resolves_a_served_directory(
         ),
         ("json_but_not_a_directory", lambda o, _k: o.directory({"keys": "not a list"})),
         # The Web Bot Auth profile's own refusals: a directory served under another
-        # media type, one reached through a redirect, and one nobody signed.
+        # media type, and one reached through a redirect.
         (
             "jwk_set_media_type",
             lambda o, k: _serve_directory(o, k, content_type="application/jwk-set+json"),
@@ -94,14 +94,6 @@ def test_resolves_a_served_directory(
         (
             "redirected",
             lambda o, _k: o.route(WBA_DIRECTORY_PATH, Answer.redirect(o.url + "/elsewhere")),
-        ),
-        (
-            "unsigned",
-            lambda o, k: o.directory(
-                wba_directory(
-                    [wba_jwk(k.unsigned("offer-directory-unsigned").x, ANCHOR, ANCHOR + HOUR)]
-                )
-            ),
         ),
     ],
 )
@@ -118,8 +110,8 @@ def test_a_directory_that_cannot_be_read_is_refused_and_absent_from_a_prefetch(
 
     ``absent`` is the origin's 404. The two statuses cover the fail-closed halt
     fetch_strict makes of any non-200. The next two are the decode arm: a body that is not
-    JSON, and a body that is JSON and not a directory. The last three are the profile: the
-    wrong media type, a redirect, and a response no listed key signed.
+    JSON, and a body that is JSON and not a directory. The last two are the profile: the
+    wrong media type and a redirect.
     """
     arrange(origin, keys)
     resolver = _resolver(origin, own_client, clock)
@@ -236,34 +228,6 @@ def test_a_client_that_raises_leaves_the_exchange_absent_from_a_prefetch(
     with pytest.raises(RuntimeError):
         resolver.resolve("127.0.0.1:1")
     assert run_async(resolver.prefetch(["127.0.0.1:1"])) == {}
-
-
-# A response-signature window long before the wall clock, and an instant inside it.
-_CREATED = 1_000_000_000
-_EXPIRES = _CREATED + 60
-_IN_WINDOW = datetime.fromtimestamp(_CREATED + 30, tz=UTC)
-
-
-def test_judges_response_signatures_at_its_clock(
-    origin: Origin, own_client: Callable[..., Any], keys: Keys, clock: Clock
-) -> None:
-    """The read judges the directory's response signatures at ``now``, the clock the cache
-    selects keys with: a key is handed out inside the window the response was signed for,
-    and not before or after it."""
-    key = keys("offer-directory-window")
-    origin.directory(
-        wba_directory([wba_jwk(key.x, _IN_WINDOW - HOUR, _IN_WINDOW + HOUR)]),
-        window=(_CREATED, _EXPIRES),
-    )
-    # The wall clock is long past the window, and the clock starts before it.
-    assert CachedOfferKeyResolver(http=own_client(origin)).resolve(origin.host) is None
-    clock.set(_IN_WINDOW)
-    resolver = _resolver(origin, own_client, clock)
-    assert resolver.resolve(origin.host) == key.public
-    clock.set(datetime.fromtimestamp(_EXPIRES + 1, tz=UTC))
-    assert (
-        CachedOfferKeyResolver(http=own_client(origin), now=clock.now).resolve(origin.host) is None
-    )
 
 
 def test_a_clock_that_raises_leaves_the_exchange_absent_from_a_prefetch(

@@ -39,6 +39,10 @@ func NormalizeScopes(scopes []string) []string {
 
 // ApplyScopes sets Requester.scopes (normalized). Profile 1.1 deprecates that
 // field: the Exchange ignores it.
+//
+// Deprecated: Requester.scopes grants nothing in profile 1.1, and no helper
+// counts it toward a term's scopes. Pack the entitlements that grant the scopes
+// with PackPresentation.
 func ApplyScopes(r *forav1.Requester, scopes ...string) {
 	if r == nil {
 		return
@@ -80,10 +84,29 @@ func ScopeCovers(granted, required string) bool {
 	return len(g) == len(r)
 }
 
+// TermCovered reports whether the scopes one entitlement grants unlock a term
+// whose LicenseTerm.scopes are termScopes, under the profile 1.1 rule: a term
+// with no scopes is public and always covered, and a gated term is covered when
+// one granted scope covers (ScopeCovers) any one of its scopes. The term's
+// scopes are alternatives, never combined with AND.
+func TermCovered(granted, termScopes []string) bool {
+	if len(termScopes) == 0 {
+		return true
+	}
+	for _, req := range termScopes {
+		for _, g := range granted {
+			if ScopeCovers(g, req) {
+				return true
+			}
+		}
+	}
+	return false
+}
+
 // ScopesCover reports whether every scope in required is covered (ScopeCovers)
 // by at least one scope in granted, the profile 1.0 rule for terms. An empty
 // required list is always covered; an empty granted list covers nothing but an
-// empty required list.
+// empty required list. A 1.1 term check uses TermCovered.
 func ScopesCover(granted, required []string) bool {
 	for _, req := range required {
 		covered := false

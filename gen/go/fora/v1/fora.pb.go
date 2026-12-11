@@ -7881,7 +7881,8 @@ type JsonWebKey struct {
 	Use string `protobuf:"bytes,4,opt,name=use,proto3" json:"use,omitempty"`
 	// Signing algorithm. FORA v1.0: MUST be "EdDSA".
 	Alg string `protobuf:"bytes,5,opt,name=alg,proto3" json:"alg,omitempty"`
-	// base64url-encoded 32-byte Ed25519 public key.
+	// base64url-encoded 32-byte Ed25519 public key. A key that encodes a point of
+	// low order: see "Key Directory" on the authentication page.
 	X string `protobuf:"bytes,6,opt,name=x,proto3" json:"x,omitempty"`
 	// REQUIRED. RFC3339 timestamp. Key is invalid before this instant.
 	NotBefore string `protobuf:"bytes,7,opt,name=not_before,json=notBefore,proto3" json:"not_before,omitempty"`
@@ -8236,11 +8237,9 @@ type WellKnownManifest struct {
 	// to, or the terms_digest it echoes and its signature covers.
 	//
 	// It binds every consumer of this document rather than one use of it. In the
-	// SDK that is both manifest-reading faces, in all three languages — the
-	// endpoint resolver and the registration-requirements reader — each applying
-	// it at its own call site, pinned to one corpus. The key face is exempt
-	// because it reads a plain JWK Set, which carries no version of this document
-	// and never will.
+	// SDK, every face that reads this document applies it, in all three
+	// languages, pinned to one corpus. The key face is exempt because it reads a
+	// plain JWK Set, which carries no version of this document and never will.
 	Ver string `protobuf:"bytes,1,opt,name=ver,proto3" json:"ver,omitempty"`
 	// Role this manifest describes.
 	Role Role `protobuf:"varint,2,opt,name=role,proto3,enum=fora.v1.Role" json:"role,omitempty"`

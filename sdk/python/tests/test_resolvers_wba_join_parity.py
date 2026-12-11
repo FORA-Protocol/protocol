@@ -25,10 +25,10 @@ import pytest
 from harness.corpus import (
     ACCEPTED,
     GO_RESOLVERS_TESTDATA,
+    call_outcome,
     cases,
     expected_outcome,
     load_json,
-    refusal_outcome,
 )
 
 from fora_sdk.resolvers import CachedOfferKeyResolver, wba_directory_url
@@ -69,18 +69,16 @@ def test_the_read_dials_the_host_the_go_oracle_dials(
     client = own_client(peer, event_hooks={"request": [record]})
     want = expected_outcome(pointer, vec["outcome"])
 
-    failure: BaseException | None = None
-    try:
-        CachedOfferKeyResolver(http=client).resolve(vec["domain"])
-    except Exception as raised:  # the refusal is classified, not handled
-        failure = raised
+    outcome, _, failure = call_outcome(
+        lambda: CachedOfferKeyResolver(http=client).resolve(vec["domain"])
+    )
 
     if want != ACCEPTED:
         assert urls == [], (
             f"{pointer}: the row is {want} for domain={vec['domain']!r}, "
             f"so the read must dial nothing, but it dialled {urls}"
         )
-        assert refusal_outcome(failure) == want, repr(failure)
+        assert outcome == want, repr(failure)
         return
 
     expected_url = wba_directory_url("https", vec["expected_host"])

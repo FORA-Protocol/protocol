@@ -124,7 +124,7 @@ func (e offerVectorEmitter) emit(
 		ExchangePubB64URL: b64urlNoPad(e.pub),
 		OfferJSON:         offerCanonicalProtoJSON(t, offer),
 		NowUnix:           offerVectorNow,
-		Outcome:           corpusOutcome(t, "offer-verify#"+name, refusal),
+		Outcome:           vectorio.OutcomeOf(t, "offer-verify#"+name, refusal, RefusalReason),
 		ExchangeSeedHex:   hex.EncodeToString(e.seed),
 	}
 }

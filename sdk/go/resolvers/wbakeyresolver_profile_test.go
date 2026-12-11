@@ -1,9 +1,10 @@
 package resolvers_test
 
-// The key directory under the Web Bot Auth profile, through WBAKeyResolver: only
-// a key the response is signed by is handed out, the media type is the profile's,
-// a redirect fails the fetch, and a request carrying two signatures has each one
-// resolved in the directory its own Signature-Agent member names.
+// The key directory under the Web Bot Auth profile, through WBAKeyResolver: every
+// listed key is handed out whether or not the response is signed by it, the media
+// type is the profile's, a redirect fails the fetch, and a request carrying two
+// signatures has each one resolved in the directory its own Signature-Agent member
+// names.
 
 import (
 	"bytes"
@@ -12,19 +13,19 @@ import (
 	"encoding/base64"
 	"errors"
 	"net/http"
-	"strings"
 	"testing"
 	"time"
 
 	"github.com/FORA-Protocol/protocol/sdk/go/helpers"
 	"github.com/FORA-Protocol/protocol/sdk/go/internal/harness"
+	"github.com/FORA-Protocol/protocol/sdk/go/internal/harness/stack"
 	"github.com/FORA-Protocol/protocol/sdk/go/internal/vectorio"
 	"github.com/FORA-Protocol/protocol/sdk/go/resolvers"
 )
 
-// TestWBAKeyResolver_handsOutOnlyKeysThatSignedTheResponse: a listed key with no
-// valid response signature is never resolved.
-func TestWBAKeyResolver_handsOutOnlyKeysThatSignedTheResponse(t *testing.T) {
+// TestWBAKeyResolver_handsOutEveryListedKey: a listed key resolves whether or not it
+// signed the directory's response.
+func TestWBAKeyResolver_handsOutEveryListedKey(t *testing.T) {
 	t.Parallel()
 	signedPriv, signedJWK := newSigningKey("signed", wbaAnchor.Add(-time.Hour), wbaAnchor.Add(time.Hour))
 	// A key whose private half no test registered, so the origin cannot sign with it.
@@ -32,16 +33,17 @@ func TestWBAKeyResolver_handsOutOnlyKeysThatSignedTheResponse(t *testing.T) {
 	_, unsignedJWK := newSigningKey("unsigned-placeholder", wbaAnchor.Add(-time.Hour), wbaAnchor.Add(time.Hour))
 	unsignedJWK.X = jwkX(unsignedPub)
 
-	origin := newWBAOrigin(t)
-	origin.setWBA(marshalWBA(signedJWK, unsignedJWK))
+	origin := stack.NewOrigin(t)
+	body := marshalWBA(signedJWK, unsignedJWK)
+	origin.Directory(stack.DirectoryAnswer(t, origin.Host, body, stack.DirectorySigned, wbaAnchor))
 	r := wbaResolver(origin.Trust)
-	ctx := helpers.WithSignatureAgent(context.Background(), origin.url)
+	ctx := helpers.WithSignatureAgent(context.Background(), origin.URL)
 
 	if _, err := r.Resolve(ctx, mustThumbprint(t, signedPriv.Public().(ed25519.PublicKey))); err != nil {
 		t.Fatalf("the signing key: %v", err)
 	}
-	if _, err := r.Resolve(ctx, mustThumbprint(t, unsignedPub)); !errors.Is(err, helpers.ErrUnknownKey) {
-		t.Fatalf("a key that did not sign the response: err = %v, want ErrUnknownKey", err)
+	if key, err := r.Resolve(ctx, mustThumbprint(t, unsignedPub)); err != nil || !key.Equal(unsignedPub) {
+		t.Fatalf("a key that did not sign the response: key %x, err %v; want the key", key, err)
 	}
 }
 
@@ -55,24 +57,21 @@ func TestWBAKeyResolver_refusesTheWrongMediaTypeAndRedirects(t *testing.T) {
 	tp := mustThumbprint(t, priv.Public().(ed25519.PublicKey))
 	body := marshalWBA(jwk)
 	for name, tc := range map[string]struct {
-		handler http.HandlerFunc
-		also    error
+		serve func(t *testing.T, srv *harness.Peer)
+		also  error
 	}{
-		"the JWK Set media type": {
-			func(w http.ResponseWriter, r *http.Request) { writeDirectoryAsJWKSet(w, r, body) },
-			resolvers.ErrMediaTypeRefused,
-		},
-		"a redirect": {func(w http.ResponseWriter, r *http.Request) {
-			if strings.HasSuffix(r.URL.Path, "/moved") {
-				writeSignedDirectory(w, r, body)
-				return
-			}
-			http.Redirect(w, r, "/moved", http.StatusFound)
+		"the JWK Set media type": {func(t *testing.T, srv *harness.Peer) {
+			srv.Route(resolvers.WBADirectoryPath,
+				stack.DirectoryAnswer(t, srv.Host, body, stack.DirectoryJWKSetMediaType, wbaAnchor))
+		}, resolvers.ErrMediaTypeRefused},
+		"a redirect": {func(t *testing.T, srv *harness.Peer) {
+			srv.Route(resolvers.WBADirectoryPath, harness.Redirect("/moved"))
+			srv.Route("/moved", stack.DirectoryAnswer(t, srv.Host, body, stack.DirectorySigned, wbaAnchor))
 		}, resolvers.ErrRedirectRefused},
 	} {
 		t.Run(name, func(t *testing.T) {
 			srv := harness.NewPeer(t)
-			srv.Serve(tc.handler)
+			tc.serve(t, srv)
 			ctx := helpers.WithSignatureAgent(context.Background(), srv.URL)
 			_, err := wbaResolver(srv.Trust).Resolve(ctx, tp)
 			if !errors.Is(err, resolvers.ErrDirectoryUnavailable) || !errors.Is(err, tc.also) {
@@ -90,10 +89,10 @@ func TestWBAKeyResolver_eachSignatureInItsOwnDirectory(t *testing.T) {
 	t.Parallel()
 	agentPriv, agentJWK := newSigningKey("agent-dir", wbaAnchor.Add(-time.Hour), wbaAnchor.Add(time.Hour))
 	brokerPriv, brokerJWK := newSigningKey("broker-dir", wbaAnchor.Add(-time.Hour), wbaAnchor.Add(time.Hour))
-	agentOrigin, brokerOrigin := newWBAOrigin(t), newWBAOrigin(t, harness.Named("exchange"))
-	agentOrigin.setWBA(marshalWBA(agentJWK))
-	brokerOrigin.setWBA(marshalWBA(brokerJWK))
-	httpsOrigin := func(o *wbaOrigin) string { return o.url } // a TLS origin, as a member names it
+	agentOrigin, brokerOrigin := stack.NewOrigin(t), stack.NewOrigin(t, harness.Named("exchange"))
+	agentOrigin.Directory(marshalWBA(agentJWK))
+	brokerOrigin.Directory(marshalWBA(brokerJWK))
+	httpsOrigin := func(o *stack.Origin) string { return o.URL } // a TLS origin, as a member names it
 
 	signer := func(priv ed25519.PrivateKey) helpers.Signer {
 		s, err := helpers.NewEd25519Signer(mustThumbprint(t, priv.Public().(ed25519.PublicKey)), priv)
@@ -162,12 +161,12 @@ func TestWBAKeyResolver_fetchesOverHTTPSOnly(t *testing.T) {
 	t.Parallel()
 	priv, jwk := newSigningKey("plain-only", wbaAnchor.Add(-time.Hour), wbaAnchor.Add(time.Hour))
 	tp := mustThumbprint(t, priv.Public().(ed25519.PublicKey))
-	origin := newWBAOrigin(t)
-	origin.setWBA(marshalWBA(jwk))
+	origin := stack.NewOrigin(t)
+	origin.Directory(marshalWBA(jwk))
 
 	// The control: the https member resolves, so the directory is served and a read of
 	// it is possible.
-	https := helpers.WithSignatureAgent(context.Background(), origin.url)
+	https := helpers.WithSignatureAgent(context.Background(), origin.URL)
 	if _, err := wbaResolver(origin.Trust).Resolve(https, tp); err != nil {
 		t.Fatalf("the https member: %v", err)
 	}

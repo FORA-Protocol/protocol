@@ -10,6 +10,7 @@ import (
 	forav1 "github.com/FORA-Protocol/protocol/gen/go/fora/v1"
 	"github.com/FORA-Protocol/protocol/sdk/go/helpers"
 	"github.com/FORA-Protocol/protocol/sdk/go/internal/harness"
+	"github.com/FORA-Protocol/protocol/sdk/go/internal/harness/stack"
 	"github.com/FORA-Protocol/protocol/sdk/go/resolvers"
 )
 
@@ -24,14 +25,14 @@ type wbaFixture struct {
 	priv   ed25519.PrivateKey
 	jwk    *forav1.JsonWebKey
 	tp     string
-	origin *wbaOrigin
+	origin *stack.Origin
 }
 
-func newWBAFixture(t *testing.T, notBefore, notAfter time.Time) *wbaFixture {
+func newWBAFixture(t *testing.T, notBefore, notAfter time.Time, opts ...harness.Option) *wbaFixture {
 	t.Helper()
 	priv, jwk := newSigningKey("k1", notBefore, notAfter)
-	origin := newWBAOrigin(t)
-	origin.setWBA(marshalWBA(jwk))
+	origin := stack.NewOrigin(t, opts...)
+	origin.Directory(marshalWBA(jwk))
 	return &wbaFixture{
 		priv:   priv,
 		jwk:    jwk,
@@ -41,10 +42,11 @@ func newWBAFixture(t *testing.T, notBefore, notAfter time.Time) *wbaFixture {
 }
 
 // revoke makes the directory declare its revocation_url and publishes a
-// revocation snapshot of the given as_of naming revoked.
+// revocation snapshot of the given as_of naming revoked. The fixture's origin must
+// serve on port 443 (harness.OnPort443), where profile 1.1 keeps the list.
 func (f *wbaFixture) revoke(asOf time.Time, revoked ...string) {
-	f.origin.setWBA(marshalWBAWithRevocation(f.jwk, f.origin.revocationURL()))
-	f.origin.setRevocation(marshalRevocation(asOf, revoked...))
+	f.origin.Directory(marshalWBAWithRevocation(f.jwk, f.origin.RevocationURL()))
+	f.origin.Revocations(marshalRevocation(asOf, revoked...))
 }
 
 // revokedResolver revokes the key at wbaAnchor, builds a resolver whose clock reads
@@ -53,24 +55,25 @@ func (f *wbaFixture) revokedResolver(t *testing.T, now *time.Time) *resolvers.WB
 	t.Helper()
 	f.revoke(wbaAnchor, f.tp)
 	r := wbaResolverTTL(f.origin.Trust, time.Hour, func() time.Time { return *now })
-	if _, err := r.Resolve(f.ctx(), f.tp); !errors.Is(err, resolvers.ErrKeyRevoked) {
+	if _, err := r.Resolve(f.ctx(), f.tp); !errors.Is(err, helpers.ErrKeyRevoked) {
 		t.Fatalf("precondition: want ErrKeyRevoked, got %v", err)
 	}
 	return r
 }
 
-// revokeFromOtherHost points the directory's revocation_url at another host, whose
-// list revokes the key: a snapshot the resolver must not follow.
-func (f *wbaFixture) revokeFromOtherHost(t *testing.T) {
+// revokeFromOtherHost points the directory's revocation_url at another host on port
+// 443, whose list revokes the key: a list the resolver must not read, and returns it.
+func (f *wbaFixture) revokeFromOtherHost(t *testing.T) *stack.Origin {
 	t.Helper()
-	other := newWBAOrigin(t, harness.Named("exchange"))
-	other.setRevocation(marshalRevocation(wbaAnchor, f.tp))
-	f.origin.setWBA(marshalWBAWithRevocation(f.jwk, other.revocationURL()))
+	other := stack.NewOrigin(t, harness.Named("exchange"), harness.OnPort443())
+	other.Revocations(marshalRevocation(wbaAnchor, f.tp))
+	f.origin.Directory(marshalWBAWithRevocation(f.jwk, other.RevocationURL()))
+	return other
 }
 
 // ctx carries the origin as the Signature-Agent.
 func (f *wbaFixture) ctx() context.Context {
-	return helpers.WithSignatureAgent(context.Background(), f.origin.url)
+	return helpers.WithSignatureAgent(context.Background(), f.origin.URL)
 }
 
 // ── pollSignals ────────────────────────────────────────────────────────────

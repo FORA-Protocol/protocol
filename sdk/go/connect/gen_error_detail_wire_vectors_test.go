@@ -38,6 +38,7 @@ import (
 	"google.golang.org/protobuf/reflect/protoreflect"
 
 	forav1 "github.com/FORA-Protocol/protocol/gen/go/fora/v1"
+	"github.com/FORA-Protocol/protocol/sdk/go/internal/harness"
 	"github.com/FORA-Protocol/protocol/sdk/go/internal/vectorio"
 )
 
@@ -94,7 +95,7 @@ func TestGenerateErrorDetailWireVectors(t *testing.T) {
 // and requires the committed proto-JSON, so the corpus Go emits is one Go also reads.
 func TestErrorDetailWireCorpusReplay(t *testing.T) {
 	for _, v := range buildErrorDetailWireVectors(t) {
-		if got := protoJSONOf(decodeWireVector(t, v)); !reflect.DeepEqual(got, v.Detail) {
+		if got := harness.ProtoJSONValue(decodeWireVector(t, v)); !reflect.DeepEqual(got, v.Detail) {
 			t.Errorf("%s: detail = %v, want %v", v.Name, got, v.Detail)
 		}
 	}
@@ -159,7 +160,7 @@ func buildErrorDetailWireVectors(t *testing.T) []wireVector {
 		out = append(out, wireVector{
 			Outcome: vectorio.Accepted,
 
-			Name: name, Value: base64.RawStdEncoding.EncodeToString(raw), Detail: protoJSONOf(&detail),
+			Name: name, Value: base64.RawStdEncoding.EncodeToString(raw), Detail: harness.ProtoJSONValue(&detail),
 		})
 	}
 	for _, c := range everyFieldDetails() {

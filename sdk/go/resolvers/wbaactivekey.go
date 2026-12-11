@@ -1,13 +1,16 @@
 package resolvers
 
 import (
+	"context"
 	"crypto/ed25519"
 	"encoding/base64"
+	"encoding/json"
 	"fmt"
 	"log/slog"
-	"net/url"
 	"strings"
 	"time"
+
+	"google.golang.org/protobuf/encoding/protojson"
 
 	forav1 "github.com/FORA-Protocol/protocol/gen/go/fora/v1"
 	"github.com/FORA-Protocol/protocol/sdk/go/helpers"
@@ -40,8 +43,12 @@ func wbaThumbprint(k *forav1.JsonWebKey) (string, bool) {
 	return tp, err == nil
 }
 
-// wbaPublicKey decodes k's Ed25519 public key. Explicit post-unmarshal field
-// checks (kty/crv/x length) stand in for schema validation of the wire doc.
+// wbaPublicKey decodes k's Ed25519 public key, the one decoder every directory key
+// goes through: the resolvers, the entitlement key directory and the active-key
+// selectors. Explicit post-unmarshal field checks (kty/crv/x length) stand in for
+// schema validation of the wire doc, and a key that encodes a point of low order is
+// refused as helpers.ThumbprintBytes refuses it, with the reason low_order_key: such
+// a key is never valid, because anyone can forge a signature it verifies.
 func wbaPublicKey(k *forav1.JsonWebKey) (ed25519.PublicKey, error) {
 	if !strings.EqualFold(k.GetKty(), "OKP") || !strings.EqualFold(k.GetCrv(), "Ed25519") {
 		return nil, fmt.Errorf("resolvers: unsupported key type kty=%q crv=%q", k.GetKty(), k.GetCrv())
@@ -53,7 +60,26 @@ func wbaPublicKey(k *forav1.JsonWebKey) (ed25519.PublicKey, error) {
 	if len(raw) != ed25519.PublicKeySize {
 		return nil, fmt.Errorf("resolvers: jwk x length %d != %d", len(raw), ed25519.PublicKeySize)
 	}
+	if _, err := helpers.ThumbprintBytes(raw); err != nil {
+		return nil, fmt.Errorf("resolvers: jwk x: %w", err)
+	}
 	return ed25519.PublicKey(raw), nil
+}
+
+// decodeJWK decodes one key of a JWK Set as served, a raw JSON member, as the generated
+// message (unknown members ignored), and its public key through wbaPublicKey. A reader
+// that takes a set's keys one at a time decodes each through it, so one key that does
+// not decode, or that wbaPublicKey refuses, is that key's failure and not the set's.
+func decodeJWK(raw json.RawMessage) (*forav1.JsonWebKey, ed25519.PublicKey, error) {
+	var k forav1.JsonWebKey
+	if err := (protojson.UnmarshalOptions{DiscardUnknown: true}).Unmarshal(raw, &k); err != nil {
+		return nil, nil, fmt.Errorf("resolvers: decode jwk: %w", err)
+	}
+	pub, err := wbaPublicKey(&k)
+	if err != nil {
+		return nil, nil, err
+	}
+	return &k, pub, nil
 }
 
 // ActiveKeyScanOptions tunes the document-order scan the ActiveEd25519Key* faces
@@ -90,7 +116,8 @@ type ActiveKeyScanOptions struct {
 // deliberate lenient SDK convention: RFC 7517/8037 specify the exact-case "OKP" /
 // "Ed25519", but all three SDKs accept any case IDENTICALLY so a case-varying
 // directory resolves the SAME key everywhere); and a present x that base64url-decodes
-// to exactly 32 bytes. Any key failing any check is skipped and iteration continues.
+// to exactly 32 bytes and does not encode a point of low order (wbaPublicKey). Any key
+// failing any check is skipped and iteration continues.
 //
 // SELECTION IS NOT NORMATIVE: the result is the first window-active key in document
 // order, which is this SDK's deterministic tie-break — NOT "the current key". The
@@ -99,8 +126,9 @@ type ActiveKeyScanOptions struct {
 //
 // By default the WHOLE directory is scanned; pass ActiveKeyScanOptions.MaxScan to
 // bound it. It returns (nil, ErrUnknownKey) when NO well-formed candidate key exists
-// in the scanned range (empty / nil / all-malformed / bound scans none), or
-// (nil, ErrKeyExpired) when a well-formed candidate existed but none was selectable
+// in the scanned range (empty / nil / every key malformed, of another type or of low
+// order / bound scans none), or
+// (nil, helpers.ErrKeyOutsideWindow) when a well-formed candidate existed but none was selectable
 // (all out of window / all revoked). Byte-parity with the Python active_ed25519_key /
 // TS activeEd25519Key oracles.
 //
@@ -128,8 +156,8 @@ func ActiveEd25519Key(
 // cache — clamps its cache TTL to min(now+ttl, not_after) with the returned
 // time.Time so a cached key never outlives its validity window; the plain
 // ActiveEd25519Key drops it. The not_after is guaranteed parseable because
-// selection required it (wbaKeyActiveAt rejects a key whose window bounds do not
-// parse). It returns the same (ErrUnknownKey / ErrKeyExpired) not-found sentinels
+// selection required it (wbaKeyWindow refuses a key whose window bounds do not
+// parse). It returns the same (ErrUnknownKey / helpers.ErrKeyOutsideWindow) not-found sentinels
 // ActiveEd25519Key surfaces when no key qualifies. Byte-parity with the Python
 // active_ed25519_key_with_expiry / TS activeEd25519KeyWithExpiry oracles.
 //
@@ -159,7 +187,7 @@ func ActiveEd25519KeyWithExpiry(
 // explicit func(string) bool { return false } to make the waiver visible. The
 // thumbprint is computed with helpers.Thumbprint (RFC 7638) — the SAME primitive
 // WBAKeyResolver.Resolve keys on. Returns (nil, ErrUnknownKey) when no well-formed
-// candidate existed, else (nil, ErrKeyExpired) when every candidate was out of window
+// candidate existed, else (nil, helpers.ErrKeyOutsideWindow) when every candidate was out of window
 // or revoked.
 func ActiveEd25519KeyScreened(
 	directory *forav1.WBAFile,
@@ -177,7 +205,7 @@ func ActiveEd25519KeyScreened(
 // true, returned with the selected key's not_after for cache-TTL clamping. This is
 // the selector CachedOfferKeyResolver composes so a cached offer-signing key is
 // both window-active AND not revoked. `revoked` is REQUIRED (see the screened plain
-// face). Returns the same (ErrUnknownKey / ErrKeyExpired) not-found sentinels when no
+// face). Returns the same (ErrUnknownKey / helpers.ErrKeyOutsideWindow) not-found sentinels when no
 // examined, non-revoked key qualifies.
 func ActiveEd25519KeyWithExpiryScreened(
 	directory *forav1.WBAFile,
@@ -191,15 +219,15 @@ func ActiveEd25519KeyWithExpiryScreened(
 // selectActiveEd25519Key is the shared selector behind all four active-key faces:
 // the FIRST window-active, well-formed OKP/Ed25519, non-revoked key in document
 // order (UNBOUNDED by default; ActiveKeyScanOptions.MaxScan caps it), returned with
-// its not_after. It parses not_after with the SAME time.Parse(RFC3339) wbaKeyActiveAt
-// used, so the faces never disagree on the selected key. `revoked` nil disables
+// its not_after, read by the same window parse (wbaKeyWindow) wbaKeyActiveAt uses, so
+// the faces never disagree on the selected key. `revoked` nil disables
 // revocation screening (the bare faces); non-nil skips any key whose RFC 7638
 // thumbprint it reports true (the screened faces).
 //
 // A nil directory yields ErrUnknownKey, never a panic. Well-formedness (kty/crv/x)
 // is checked BEFORE the window so the not-found sentinel can distinguish "no
 // candidate" (ErrUnknownKey) from "a candidate existed but none was selectable"
-// (ErrKeyExpired) — mirroring WBAKeyResolver.Resolve's ErrUnknownKey/ErrKeyExpired
+// (helpers.ErrKeyOutsideWindow) — mirroring WBAKeyResolver.Resolve's ErrUnknownKey/helpers.ErrKeyOutsideWindow
 // split. Reordering the two checks does NOT change WHICH key is selected (a selected
 // key must pass both regardless of order), so byte-parity with py/ts holds.
 func selectActiveEd25519Key(
@@ -238,7 +266,7 @@ func selectActiveEd25519Key(
 	if sawCandidate {
 		// A well-formed key existed but none was selectable (all out of window / all
 		// revoked): the "expired" sentinel, matching Resolve's out-of-window verdict.
-		return nil, time.Time{}, fmt.Errorf("%w: no active key in directory", ErrKeyExpired)
+		return nil, time.Time{}, fmt.Errorf("%w: no active key in directory", helpers.ErrKeyOutsideWindow)
 	}
 	// No well-formed candidate at all (empty / nil / all-malformed / bound scanned
 	// none): the "unknown" sentinel, matching Resolve's no-such-key verdict.
@@ -263,9 +291,10 @@ func classifyActiveKey(
 ) (pub ed25519.PublicKey, notAfter time.Time, candidate, selected bool) {
 	pub, err := wbaPublicKey(k)
 	if err != nil {
-		return nil, time.Time{}, false, false // malformed / wrong key type — not a candidate
+		return nil, time.Time{}, false, false // malformed, wrong key type or low order — not a candidate
 	}
-	if !wbaKeyActiveAt(k, now) {
+	notBefore, notAfter, ok := wbaKeyWindow(k)
+	if !ok || !inWindow(notBefore, notAfter, now) {
 		return nil, time.Time{}, true, false // a candidate, but outside its validity window
 	}
 	// Revocation screen (verification-path callers): skip a window-active key
@@ -278,12 +307,6 @@ func classifyActiveKey(
 		if err != nil || revoked(tp) {
 			return nil, time.Time{}, true, false
 		}
-	}
-	// not_after is guaranteed parseable: wbaKeyActiveAt above rejects any key
-	// whose window bounds do not parse, so the selected key always has one.
-	notAfter, err = time.Parse(time.RFC3339, k.GetNotAfter())
-	if err != nil { // unreachable: wbaKeyActiveAt required a parseable bound
-		return nil, time.Time{}, true, false
 	}
 	return pub, notAfter, true, true
 }
@@ -301,67 +324,50 @@ func activeKeyScanLogger(opt ActiveKeyScanOptions) *slog.Logger {
 // half-open validity window. A missing or unparseable bound makes the key
 // inactive — validity must be explicit.
 func wbaKeyActiveAt(k *forav1.JsonWebKey, now time.Time) bool {
-	notBefore, err := time.Parse(time.RFC3339, k.GetNotBefore())
-	if err != nil {
-		return false
-	}
-	notAfter, err := time.Parse(time.RFC3339, k.GetNotAfter())
-	if err != nil {
-		return false
-	}
+	notBefore, notAfter, ok := wbaKeyWindow(k)
+	return ok && inWindow(notBefore, notAfter, now)
+}
+
+// inWindow reports whether now falls inside the half-open window [notBefore, notAfter).
+func inWindow(notBefore, notAfter, now time.Time) bool {
 	return !now.Before(notBefore) && now.Before(notAfter)
 }
 
-// wbaHostAnchored reports whether candidate is anchored to anchor — the same host
-// and port, or a subdomain of that host on that port.
-//
-// The predicate itself is helpers.HostAnchored, which is the ONE place the rule is
-// written; this wrapper exists for the two things that are local to WBA. It answers
-// bool rather than (bool, error), because a directory that names an unparseable
-// revocation_url is simply not anchored and its caller logs a skip. And it requires
-// an ABSOLUTE reference: helpers.HostOf reads a schemeless value as https, which is
-// right for an exchange domain but wrong here, where the scheme is the other half
-// of the check and one branch below returns before reaching it.
-func wbaHostAnchored(anchor, candidate string) bool {
-	u, err := url.Parse(candidate)
-	if err != nil || u.Host == "" {
-		return false
+// wbaKeyWindow is k's [not_before, not_after) validity window, and false when either
+// bound is missing or does not parse as RFC 3339.
+func wbaKeyWindow(k *forav1.JsonWebKey) (notBefore, notAfter time.Time, ok bool) {
+	notBefore, err := time.Parse(time.RFC3339, k.GetNotBefore())
+	if err != nil {
+		return time.Time{}, time.Time{}, false
 	}
-	anchored, err := helpers.HostAnchored(anchor, candidate)
-	return err == nil && anchored
+	notAfter, err = time.Parse(time.RFC3339, k.GetNotAfter())
+	if err != nil {
+		return time.Time{}, time.Time{}, false
+	}
+	return notBefore, notAfter, true
 }
 
-// wbaRevocationAnchored reports whether a directory's advertised revocation_url
-// may be polled: same host (or a subdomain) AND the same scheme the directory
-// itself was fetched over.
-//
-// The scheme half is not redundant with the host half. The value is chosen by the
-// directory being polled, so a directory served over https may name a plaintext
-// revocation_url on its OWN host — which satisfies any host-only anchoring. The
-// poll then runs in the clear on every cadence, and an on-path answer carrying an
-// empty list with a newer as_of wipes every revocation, because the monotonic
-// guard is designed to accept a newer snapshot. Requiring the scheme to match
-// means a directory cannot downgrade its own revocation channel.
-//
-// The guarded transport refuses that fetch too, so this is defence in depth
-// rather than the only barrier — but a caller may inject an unguarded client, and
-// a refusal decided here reads as a policy verdict in the log instead of a dial
-// error. An empty base (a directory cached before this was threaded through)
-// falls back to the host check alone rather than refusing every poll.
-func wbaRevocationAnchored(base, anchorHost, candidate string) bool {
-	if !wbaHostAnchored(anchorHost, candidate) {
-		return false
+// ActiveKey returns a key of host's WBA directory that verifies now, under the rules
+// Resolve applies: the first key in document order that is Ed25519 and not of low
+// order, inside its validity window at the resolver's clock, and not on the
+// directory's revocation list, with its not_after. The directory is read from host's
+// https origin as Key reads it, and a revocation_url it names must sit on that origin
+// and have been read. A directory that lists a well-formed Ed25519 key, none of which
+// is inside its window and unrevoked, is helpers.ErrKeyOutsideWindow; one that lists no
+// usable Ed25519 key (none, another type, a malformed or a low-order one) is
+// ErrUnknownKey. A directory that cannot be read, or whose revocation was never
+// evaluated, is that discovery failure.
+func (r *WBAKeyResolver) ActiveKey(ctx context.Context, host helpers.Host) (ed25519.PublicKey, time.Time, error) {
+	if host.IsZero() {
+		return nil, time.Time{}, fmt.Errorf("%w: no host", helpers.ErrUnknownKey)
 	}
-	if base == "" {
-		return true
-	}
-	b, err := url.Parse(base)
+	name := host.String()
+	f, err := r.wbaFile(ctx, host.Origin(), name)
 	if err != nil {
-		return false
+		return nil, time.Time{}, err
 	}
-	c, err := url.Parse(candidate)
-	if err != nil {
-		return false
+	if err := r.book.admit(name, f); err != nil {
+		return nil, time.Time{}, err
 	}
-	return strings.EqualFold(b.Scheme, c.Scheme)
+	return selectActiveEd25519Key(f, r.now(), func(thumbprint string) bool { return r.book.isRevoked(name, thumbprint) })
 }

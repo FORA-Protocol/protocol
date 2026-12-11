@@ -1,12 +1,13 @@
 """The two well-known fetching faces.
 
 ``WellKnownKeyResolver`` reads one fixed JWKS URL, keyed by kid; the JWKS doc is
-the ad-hoc kid-carrying ``{"keys":[{"kid","kty":"OKP","crv":"Ed25519","x"}]}``
-shape (NOT the gen ``JsonWebKey``/``WellKnownManifest`` schemas, which carry no
-JWK-set wrapper for this document — decoding through them would resolve ZERO
-keys). Extraction
-is SKIP-NOT-FAIL: a key with an empty kid, a non-OKP/Ed25519 type, or a
-wrong-length ``x`` is skipped and one bad key never fails the whole set.
+the kid-carrying ``{"keys":[{"kid","kty":"OKP","crv":"Ed25519","x"}]}`` shape, a JWK
+Set with no generated wrapper message. Each key is decided on its own: it is decoded as
+a ``JsonWebKey`` through the one JWK decoder the directory readers share
+(``decode_jwk``), and a key that does not decode, that the decoder refuses,
+or that has no kid is skipped while the set's other keys still resolve. A body that is not
+a key set (``split_key_set``) is refused as ``document_unavailable`` and nothing is cached,
+as the Go oracle's read refuses it.
 
 ``WellKnownEndpointResolver`` is host-keyed: it fetches
 ``https://{host}/.well-known/fora.json``, refuses the document unless its
@@ -31,7 +32,6 @@ client passed as ``http=``.
 
 from __future__ import annotations
 
-import json
 import threading
 from collections.abc import Callable
 from datetime import UTC, datetime, timedelta
@@ -39,14 +39,13 @@ from typing import TYPE_CHECKING
 
 from fora_sdk._endpoint_rule import endpoint_refusal
 from fora_sdk._hostref import _invalid_host
-from fora_sdk.b64 import b64url_decode_strict
-from fora_sdk.hosts import is_bare_host
+from fora_sdk.hosts import is_bare_domain
+from fora_sdk.resolvers._directory_keys import decode_jwk, split_key_set
 from fora_sdk.resolvers._fetch import fetch_strict
 from fora_sdk.resolvers._http import configured_origin_client, guarded_client
 from fora_sdk.resolvers._urls import manifest_url
 from fora_sdk.resolvers.documents import _document_version_refusal, fetch_manifest
 from fora_sdk.resolvers.errors import (
-    DirectoryUnavailableError,
     EndpointRefusedError,
     ManifestVersionRefusedError,
     NoEndpointError,
@@ -57,7 +56,6 @@ if TYPE_CHECKING:
 
     import httpx
 
-_ED25519_PUBLIC_KEY_BYTES = 32
 _DEFAULT_TTL = timedelta(minutes=5)
 
 NowFn = Callable[[], datetime]
@@ -69,38 +67,22 @@ def _now_utc() -> datetime:
 
 
 def ed25519_keys_from_jwks(doc: object) -> dict[str, bytes]:
-    """Extract the Ed25519 public keys (keyed by kid) from a parsed JWKS doc."""
+    """Extract the Ed25519 public keys (keyed by kid) from a parsed JWKS doc, each key
+    decided on its own (see the module docstring). A ``doc`` with no ``keys`` array holds
+    no key here; the resolver's own read refuses such a body (:func:`split_key_set`)."""
+    keys = doc.get("keys") if isinstance(doc, dict) else None
+    return _keys_by_kid(keys if isinstance(keys, list) else [])
+
+
+def _keys_by_kid(keys: list[object]) -> dict[str, bytes]:
+    """The Ed25519 public keys of a JWK Set's keys, keyed by kid, each decided on its own
+    through the one JWK decoder."""
     out: dict[str, bytes] = {}
-    if not isinstance(doc, dict):
-        return out
-    keys = doc.get("keys")
-    if not isinstance(keys, list):
-        return out
     for entry in keys:
-        extracted = _extract_ed25519(entry)
-        if extracted is not None:
-            out[extracted[0]] = extracted[1]
+        decoded = decode_jwk(entry)
+        if decoded is not None and decoded[0].kid:
+            out[decoded[0].kid] = decoded[1]
     return out
-
-
-def _extract_ed25519(entry: object) -> tuple[str, bytes] | None:
-    if not isinstance(entry, dict):
-        return None
-    kid = entry.get("kid")
-    x = entry.get("x")
-    if not isinstance(kid, str) or kid == "" or not isinstance(x, str):
-        return None
-    if entry.get("kty") != "OKP" or entry.get("crv") != "Ed25519":
-        return None
-    try:
-        # JWK OKP `x` is UNPADDED base64url (RFC 8037); reject padding / the
-        # standard alphabet to match Go's go-jose JWKS parse (RawURLEncoding).
-        raw = b64url_decode_strict(x)
-    except ValueError:
-        return None
-    if len(raw) != _ED25519_PUBLIC_KEY_BYTES:
-        return None
-    return kid, raw
 
 
 class WellKnownKeyResolver:
@@ -162,12 +144,8 @@ class WellKnownKeyResolver:
             exp = self._cache_exp
             if exp is not None and self._now() <= exp:
                 return  # another thread refreshed while we waited on the lock
-            body = fetch_strict(self._http, self._url)
-            try:
-                parsed = json.loads(body)
-            except ValueError as exc:
-                raise DirectoryUnavailableError(f"jwks decode {self._url}") from exc
-            self._cache = ed25519_keys_from_jwks(parsed)
+            _, keys = split_key_set(fetch_strict(self._http, self._url), self._url)
+            self._cache = _keys_by_kid(keys)
             self._cache_exp = self._now() + self._ttl
 
 
@@ -206,7 +184,8 @@ class WellKnownEndpointResolver:
         """Return the endpoint ``host`` advertises in its well-known manifest.
 
         Five exits, and a caller classifying retryability needs all five. Four are
-        verdicts and FINAL: ``ValueError`` when ``host`` is not a bare host, raised
+        verdicts and FINAL: ``ValueError`` when ``host`` is not a host as the wire
+        carries one (:func:`~fora_sdk.hosts.is_bare_domain`; a port is allowed), raised
         before anything is fetched; ``ManifestVersionRefusedError`` when the manifest
         carries a ``ver`` this reader does not accept, or none at all;
         ``NoEndpointError`` when the manifest is reachable but advertises nothing;
@@ -222,18 +201,20 @@ class WellKnownEndpointResolver:
         # string is the cache key, so admitting one would also put it in a shared
         # map.
         #
-        # A fault in the CALLER's value, not a verdict on the Exchange's answer, so
-        # it is the same ValueError is_bare_host itself raises for a reference it
-        # cannot read at all — the oracle uses one sentinel across both branches
-        # here for the same reason. EndpointRefusedError stays what it says: the
-        # manifest was read and its answer is unusable.
+        # The rule is the wire's host rule, is_bare_domain, the one Go's ParseHost
+        # applies: a trailing root dot, an underscore and a bracketed IPv6 literal are
+        # hosts a URL can hold, and none of them is a host as the wire carries one.
         #
-        # Built by the shared constructor rather than by hand. A value that PARSES
-        # and carries a credential — user:pass@exchange.example — reaches this
-        # branch rather than the raising one, so a message written out here is the
-        # one path into these refusals that would name the credential.
-        if not is_bare_host(host):
-            raise _invalid_host(host, "not a bare host")
+        # A fault in the CALLER's value, not a verdict on the Exchange's answer, so
+        # it is the invalid_host ValueError, the one a reference that cannot be read
+        # at all raises too. EndpointRefusedError stays what it says: the manifest was
+        # read and its answer is unusable.
+        #
+        # Built by the shared constructor rather than by hand, because it redacts: a
+        # value that carries a credential, user:pass@exchange.example, is refused here,
+        # and a message written out here would name the credential.
+        if not is_bare_domain(host):
+            raise _invalid_host(host, "not a bare domain")
         if self._allow is not None and not self._allow(host):
             raise NoEndpointError(f"host {host} not allowed")
         cached = self._cached(host)

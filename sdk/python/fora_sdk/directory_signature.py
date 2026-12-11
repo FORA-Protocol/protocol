@@ -1,14 +1,16 @@
-"""Key-directory response signatures (WG-00 §5.5 and Appendix B.1) — pure, IO-free L1.
+"""Key-directory response signatures (WG-01 Appendix B.1) — pure, IO-free L1.
 
-A key directory's response is signed once per key it lists, and FORA requires it. Each
-response signature covers ``"@authority";req`` (the authority the directory was fetched
-from) and ``content-digest``, carries created, expires, keyid (the key's RFC 7638
-thumbprint) and alg, and has ``tag="http-message-signatures-directory"``. A verifier
-also accepts a response signature that carries no alg, as the Appendix E.2.3 example of
-draft-ietf-webbotauth-httpsig-protocol-01 does. ``"@authority";req`` takes its value from
-the request that fetched the directory, so the signature cannot be served again under a
-different host. The Python port of the Go oracle's helpers/directory.go, pinned to
-directory-response-vectors.json.
+A key directory's response may be signed once per key it lists, as WG-01 Appendix B.1
+RECOMMENDS. A FORA verifier does not check that signature: it uses every key the
+directory lists, signed or not, and :func:`verify_directory_response` checks one for a
+caller that asks. Each response signature covers ``"@authority";req`` (the authority the
+directory was fetched from) and ``content-digest``, carries created, expires, keyid (the
+key's RFC 7638 thumbprint) and alg, and has ``tag="http-message-signatures-directory"``.
+:func:`verify_directory_response` also accepts a response signature that carries no alg,
+as the Appendix E.2.3 example of draft-ietf-webbotauth-httpsig-protocol-01 does.
+``"@authority";req`` takes its value from the request that fetched the directory, so the
+signature cannot be served again under a different host. The Python port of the Go
+oracle's helpers/directory.go, pinned to directory-response-vectors.json.
 """
 
 from __future__ import annotations
@@ -166,7 +168,9 @@ def verify_directory_response(
 
     ``authority`` is the host[:port] the directory was fetched from, ``headers`` the
     response headers (matched case-insensitively), ``body`` the exact response body and
-    ``keys`` the raw 32-byte Ed25519 keys the body lists; ``now`` is unix seconds.
+    ``keys`` the raw 32-byte Ed25519 keys the body lists; ``now`` is unix seconds. A listed
+    key that has no thumbprint, one that is not 32 bytes or that is an encoding of a point of
+    low order, is skipped: it verifies no signature, and the other keys are still judged.
 
     Raises :class:`DirectoryResponseUnsignedError` when the response carries no
     Content-Digest or no signature, and :class:`DirectoryResponseDigestError` when the

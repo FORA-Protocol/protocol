@@ -180,14 +180,20 @@ func WithOnReject(fn func(*http.Request, error)) ServerOption {
 	return func(c *serverConfig) { c.onReject = fn }
 }
 
-// resolveServerConfig applies opts. It panics without a replay store: a verifier
-// that accepts a signature a second time is not a state the SDK builds, and the
-// SDK owns no store of its own to fall back to.
-func resolveServerConfig(opts []ServerOption) serverConfig {
+// applyServerOptions is the configuration opts set, with no default applied.
+func applyServerOptions(opts []ServerOption) serverConfig {
 	cfg := serverConfig{}
 	for _, o := range opts {
 		o(&cfg)
 	}
+	return cfg
+}
+
+// resolveServerConfig applies opts. It panics without a replay store: a verifier
+// that accepts a signature a second time is not a state the SDK builds, and the
+// SDK owns no store of its own to fall back to.
+func resolveServerConfig(opts []ServerOption) serverConfig {
+	cfg := applyServerOptions(opts)
 	if cfg.replay == nil {
 		panic("connectserver: a ReplayStore is required (WithReplayStore)")
 	}

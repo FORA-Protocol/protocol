@@ -63,8 +63,9 @@ import { parseWire } from "@fora-protocol/sdk/wire/base";
 import { PricingCrossFieldSchema } from "@fora-protocol/sdk/crossfield";
 import { fromWireOffer } from "@fora-protocol/sdk/core/wire-canon";
 import { isRegistered } from "@fora-protocol/sdk/vocab/pricingunits";
-const tp = await thumbprint(new Uint8Array(32));
-if (tp !== "ogRZbCR5KTrPFCAfuYmCMwj0w7Yuk3Lr6YWQWfpkbf0") throw new Error(`thumbprint mismatch: ${tp}`);
+// the RFC 8032 test-vector public key; an all-zero key is of low order and refused
+const tp = await thumbprint(Buffer.from("d75a980182b10ab7d54bfed3c964073a0ee172f3daa62325af021a68f707511a", "hex"));
+if (tp !== "kPrK_qmxVWaYVA9wwBF6Iuo3vVzz7TxHCTwXBygrS4k") throw new Error(`thumbprint mismatch: ${tp}`);
 if (typeof createClient("https://exchange.example").discover !== "function") throw new Error("client not constructed");
 if (!isRegistered("fetches")) throw new Error("vocab missing");
 // generated schema: a valid and an invalid input

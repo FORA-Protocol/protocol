@@ -5,19 +5,21 @@
 // Thumbprint the sdk/go oracle emits. The shared vectors at
 // sdk/go/helpers/testdata/thumbprint-vectors.json are the cross-language guard:
 // each entry is a base64url-no-pad raw 32-byte Ed25519 public key and its
-// expected base64url-no-pad thumbprint (= base64url(SHA-256(canonical JWK))).
+// expected base64url-no-pad thumbprint (= base64url(SHA-256(canonical JWK))), or a
+// refusal of a key that encodes a point of low order.
 // The last vector uses the RFC 8032 Ed25519 test-vector public key.
 //
 // sdk/ts/src/thumbprint.ts started as the edge worker's implementation, and these
 // assertions were written before the move.
 import { describe } from "vitest";
 import vectorsFile from "../../go/helpers/testdata/thumbprint-vectors.json";
+import { RefusalError } from "../src/refusal.ts";
 import { thumbprint } from "../src/thumbprint.ts";
-import { ACCEPTED } from "./harness/corpus.ts";
+import { callOutcome, expectedOutcome, ownResultApplies, rows } from "./harness/corpus.ts";
 import { b64urlToBytes } from "./harness/keys.ts";
 import { expect, test } from "./harness/test.ts";
 
-type ThumbVector = { outcome: string; public_key_b64url: string; thumbprint: string };
+type ThumbVector = { outcome: string; public_key_b64url: string; thumbprint?: string };
 type ThumbVectorsFile = { vectors: ThumbVector[] };
 
 describe("sdk/ts thumbprint matches the sdk/go oracle vectors", () => {
@@ -27,13 +29,12 @@ describe("sdk/ts thumbprint matches the sdk/go oracle vectors", () => {
 		expect(vectors.length).toBeGreaterThan(0);
 	});
 
-	for (const v of vectors) {
-		test(`thumbprint(${v.public_key_b64url}) === ${v.thumbprint}`, async () => {
-			const pub = b64urlToBytes(v.public_key_b64url);
-			expect(pub.length).toBe(32);
-			const got = await thumbprint(pub);
-			expect(v.outcome).toBe(ACCEPTED);
-			expect(got).toBe(v.thumbprint);
-		});
-	}
+	test.for(rows<ThumbVector>("thumbprint"))("$pointer", async ({ pointer, row: v }) => {
+		const pub = b64urlToBytes(v.public_key_b64url);
+		expect(pub.length).toBe(32);
+		const { outcome, value: got, failure } = await callOutcome(() => thumbprint(pub));
+		expect(outcome, String(failure)).toBe(expectedOutcome(pointer, v.outcome));
+		if (failure !== undefined) expect(failure).toBeInstanceOf(RefusalError);
+		else if (ownResultApplies(pointer)) expect(got).toBe(v.thumbprint);
+	});
 });

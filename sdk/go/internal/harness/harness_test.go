@@ -17,33 +17,6 @@ import (
 	"github.com/FORA-Protocol/protocol/sdk/go/resolvers"
 )
 
-// get sends a GET for url over a connection that trusts the target, and returns the reply.
-func get(t *testing.T, target harness.Target, url string) harness.Reply {
-	t.Helper()
-	req, err := http.NewRequestWithContext(t.Context(), http.MethodGet, url, http.NoBody)
-	if err != nil {
-		t.Fatal(err)
-	}
-	return target.Do(t, req)
-}
-
-// try sends a GET for url through client and returns its error, closing the response.
-func try(t *testing.T, client interface {
-	Do(*http.Request) (*http.Response, error)
-}, url string,
-) error {
-	t.Helper()
-	req, err := http.NewRequestWithContext(t.Context(), http.MethodGet, url, http.NoBody)
-	if err != nil {
-		t.Fatal(err)
-	}
-	resp, err := client.Do(req)
-	if err == nil {
-		_ = resp.Body.Close()
-	}
-	return err
-}
-
 // TestPeerAddressPassesTheSDKGuard is the precondition of every test that sends a
 // request: the SDK's SSRF guard passes the peer's address and every other address of its
 // /16, so a change of the guard's blocked ranges fails every run, not only the run whose
@@ -99,6 +72,59 @@ func TestPeerRecordsTheRequestsInOrderAndCountsTheConnections(t *testing.T) {
 	}
 	if peer.Handshakes() == 0 || peer.Connections() == 0 {
 		t.Fatalf("handshakes %d, connections %d, want both counted", peer.Handshakes(), peer.Connections())
+	}
+}
+
+func TestPeerHoldsAPathAtItsGateUntilTheGateOpens(t *testing.T) {
+	peer := harness.AnsweringPeer(t, harness.Bytes([]byte("free")))
+	peer.Route("/held", harness.Bytes([]byte("before")))
+	gate := harness.NewGate(t)
+	peer.Hold("/held", gate)
+	if r := get(t, peer.Target, peer.URLFor("/other")); string(r.Body) != "free" {
+		t.Fatalf("/other = %q, want a path the gate does not hold answered at once", r.Body)
+	}
+	answered := getLater(t, peer.Target, peer.URLFor("/held"))
+	<-gate.Reached()
+	if got := strings.Join(peer.Paths(), " "); got != "/other /held" {
+		t.Fatalf("paths = %q, want the held request recorded on arrival", got)
+	}
+	if body, ok := answeredYet(answered); ok {
+		t.Fatalf("/held = %q before the gate opened", body)
+	}
+	peer.Route("/held", harness.Bytes([]byte("after")))
+	gate.Open()
+	if body := <-answered; body != "after" {
+		t.Fatalf("/held = %q, want the answer the path has when the gate opens", body)
+	}
+}
+
+// TestGateCountsTheRequestsThatArrive: Arrived(n) is closed once n requests for the
+// held path have arrived, and not before, whether the test asks for it before or after
+// they arrive; each of them stays held until the gate opens.
+func TestGateCountsTheRequestsThatArrive(t *testing.T) {
+	peer := harness.AnsweringPeer(t, harness.Bytes([]byte("held")))
+	gate := harness.NewGate(t)
+	peer.Hold("/held", gate)
+	second := gate.Arrived(2)
+	first := getLater(t, peer.Target, peer.URLFor("/held"))
+	<-gate.Arrived(1)
+	if closed(second) {
+		t.Fatal("Arrived(2) was closed when one request had arrived")
+	}
+	then := getLater(t, peer.Target, peer.URLFor("/held"))
+	<-second
+	if n := len(peer.Paths()); n != 2 {
+		t.Fatalf("the peer recorded %d requests when Arrived(2) was closed, want 2", n)
+	}
+	if !closed(gate.Arrived(2)) {
+		t.Fatal("Arrived(2), asked for after the second request arrived, is not closed")
+	}
+	if body, ok := answeredYet(first, then); ok {
+		t.Fatalf("a request was answered %q before the gate opened", body)
+	}
+	gate.Open()
+	if a, b := <-first, <-then; a != "held" || b != "held" {
+		t.Fatalf("the requests were answered %q and %q, want both answered once the gate opened", a, b)
 	}
 }
 

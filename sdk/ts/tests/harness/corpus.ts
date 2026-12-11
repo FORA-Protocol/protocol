@@ -21,22 +21,39 @@ export function outcomeOf(accepted: boolean, reason?: string): string {
 	return accepted ? ACCEPTED : `refused:${reason ?? ""}`;
 }
 
-/** The corpus outcome of a call that ended in `err`: "refused:<token>" with the token
- * refusalReason reads from its cause chain, or "accepted" when the chain carries none (a
- * call that did not throw passes undefined). */
+/** The corpus outcome of a call that ended in `err`: "accepted" for undefined, which a call
+ * that did not throw passes, and otherwise a refusal with the token refusalReason reads from
+ * its cause chain. Any failure is a refusal, so one with no token is "refused:", which
+ * matches no row. */
 export function refusalOutcome(err: unknown): string {
-	const token = refusalReason(err);
-	return outcomeOf(token === "", token);
+	return err === undefined ? ACCEPTED : outcomeOf(false, refusalReason(err));
 }
 
-/** The corpus outcome of `run`: "accepted" when it returns, else "refused:<token>" with the token
- * of what it threw. */
+/** The corpus outcome of `run` (refusalOutcome): "accepted" when it returns, else a refusal
+ * read from what it threw. */
 export function runOutcome(run: () => unknown): string {
 	try {
 		run();
 		return ACCEPTED;
 	} catch (err) {
 		return refusalOutcome(err);
+	}
+}
+
+/** What one call ended in: its corpus outcome, with what it returned or what it threw. */
+export interface CallOutcome<T> {
+	outcome: string;
+	value?: T;
+	failure?: unknown;
+}
+
+/** Run `call`, awaiting what it returns, and return its corpus outcome (refusalOutcome) with
+ * what it returned or what it threw. */
+export async function callOutcome<T>(call: () => T | Promise<T>): Promise<CallOutcome<T>> {
+	try {
+		return { outcome: ACCEPTED, value: await call() };
+	} catch (failure) {
+		return { outcome: refusalOutcome(failure), failure };
 	}
 }
 

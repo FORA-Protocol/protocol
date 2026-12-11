@@ -7,7 +7,8 @@ the clamp — the off-by-one-prone ``min(now + ttl, not_after)`` — lives and i
 once.
 
 The resolver reads each exchange's key directory itself, with the checks a directory has:
-https, no redirect, the directory media type, and only the keys that signed the response.
+https, no redirect, the directory media type, and every key it lists, whether or not its
+response is signed.
 Selection is then REVOCATION-AWARE: it screens the keys against that exchange's own
 revocation list, and fails closed when a list the directory names on its own host cannot
 be read (:func:`active_ed25519_key_with_expiry_screened`). A window-active-but-revoked key
@@ -77,8 +78,7 @@ class CachedOfferKeyResolver(OfferKeyResolver):
     its address check and TLS trust are the caller's responsibility (AGENTS.md, "SDK code"),
     and every check of the documents runs all the same: the directory is read over https
     with no redirect, and the revocation list over https on every hop. ``now`` is the
-    cache-freshness,
-    selection and response-signature clock (default :func:`datetime.now(UTC)`).
+    cache-freshness and selection clock (default :func:`datetime.now(UTC)`).
     ``ttl_seconds`` can only shorten how long a key, and the revocation answer it was
     selected under, is reused: zero, a negative value and a value above 300 mean 300. The
     entry's expiry is clamped to ``min(now + ttl, key.not_after)``.
@@ -135,9 +135,7 @@ class CachedOfferKeyResolver(OfferKeyResolver):
             base, host = directory_base(exchange)
         except (ValueError, RefusalError) as exc:
             raise DirectoryUnavailableError(f"offer directory for {exchange!r}") from exc
-        directory = fetch_wba_directory(
-            self._http, f"{base}{WBA_DIRECTORY_PATH}", now=int(now.timestamp())
-        )
+        directory = fetch_wba_directory(self._http, f"{base}{WBA_DIRECTORY_PATH}")
         self._book.refresh(base, host, directory)
         self._book.admit(base, host, directory)
         # The selector screens by thumbprint alone; host names whose list answers, so no

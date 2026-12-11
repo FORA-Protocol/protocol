@@ -1,0 +1,165 @@
+{
+  "note": "Well-known document host corpus, produced by driving each sdk/go face that reads /.well-known/fora.json, and the WBA directory reader given a bare host, through a recording client; go/py/ts all replay it and must match every row. outcome is the read's decision: accepted rows dial https://expected_host followed by path; a host the wire's host rule refuses is refused:invalid_host, dials nothing, and its expected_host is empty",
+  "vectors": [
+    {
+      "name": "manifest_reader/host",
+      "face": "manifest_reader",
+      "host": "exchange.example",
+      "path": "/.well-known/fora.json",
+      "expected_host": "exchange.example",
+      "outcome": "accepted"
+    },
+    {
+      "name": "manifest_reader/host_with_port",
+      "face": "manifest_reader",
+      "host": "exchange.example:8443",
+      "path": "/.well-known/fora.json",
+      "expected_host": "exchange.example:8443",
+      "outcome": "accepted"
+    },
+    {
+      "name": "manifest_reader/trailing_root_dot",
+      "face": "manifest_reader",
+      "host": "exchange.example.",
+      "path": "/.well-known/fora.json",
+      "expected_host": "",
+      "outcome": "refused:invalid_host"
+    },
+    {
+      "name": "manifest_reader/underscore",
+      "face": "manifest_reader",
+      "host": "exchange_example",
+      "path": "/.well-known/fora.json",
+      "expected_host": "",
+      "outcome": "refused:invalid_host"
+    },
+    {
+      "name": "manifest_reader/bracketed_ipv6",
+      "face": "manifest_reader",
+      "host": "[2001:db8::1]",
+      "path": "/.well-known/fora.json",
+      "expected_host": "",
+      "outcome": "refused:invalid_host"
+    },
+    {
+      "name": "wellknown_endpoint_resolver/host",
+      "face": "wellknown_endpoint_resolver",
+      "host": "exchange.example",
+      "path": "/.well-known/fora.json",
+      "expected_host": "exchange.example",
+      "outcome": "accepted"
+    },
+    {
+      "name": "wellknown_endpoint_resolver/host_with_port",
+      "face": "wellknown_endpoint_resolver",
+      "host": "exchange.example:8443",
+      "path": "/.well-known/fora.json",
+      "expected_host": "exchange.example:8443",
+      "outcome": "accepted"
+    },
+    {
+      "name": "wellknown_endpoint_resolver/trailing_root_dot",
+      "face": "wellknown_endpoint_resolver",
+      "host": "exchange.example.",
+      "path": "/.well-known/fora.json",
+      "expected_host": "",
+      "outcome": "refused:invalid_host"
+    },
+    {
+      "name": "wellknown_endpoint_resolver/underscore",
+      "face": "wellknown_endpoint_resolver",
+      "host": "exchange_example",
+      "path": "/.well-known/fora.json",
+      "expected_host": "",
+      "outcome": "refused:invalid_host"
+    },
+    {
+      "name": "wellknown_endpoint_resolver/bracketed_ipv6",
+      "face": "wellknown_endpoint_resolver",
+      "host": "[2001:db8::1]",
+      "path": "/.well-known/fora.json",
+      "expected_host": "",
+      "outcome": "refused:invalid_host"
+    },
+    {
+      "name": "registration_requirements_reader/host",
+      "face": "registration_requirements_reader",
+      "host": "exchange.example",
+      "path": "/.well-known/fora.json",
+      "expected_host": "exchange.example",
+      "outcome": "accepted"
+    },
+    {
+      "name": "registration_requirements_reader/host_with_port",
+      "face": "registration_requirements_reader",
+      "host": "exchange.example:8443",
+      "path": "/.well-known/fora.json",
+      "expected_host": "exchange.example:8443",
+      "outcome": "accepted"
+    },
+    {
+      "name": "registration_requirements_reader/trailing_root_dot",
+      "face": "registration_requirements_reader",
+      "host": "exchange.example.",
+      "path": "/.well-known/fora.json",
+      "expected_host": "",
+      "outcome": "refused:invalid_host"
+    },
+    {
+      "name": "registration_requirements_reader/underscore",
+      "face": "registration_requirements_reader",
+      "host": "exchange_example",
+      "path": "/.well-known/fora.json",
+      "expected_host": "",
+      "outcome": "refused:invalid_host"
+    },
+    {
+      "name": "registration_requirements_reader/bracketed_ipv6",
+      "face": "registration_requirements_reader",
+      "host": "[2001:db8::1]",
+      "path": "/.well-known/fora.json",
+      "expected_host": "",
+      "outcome": "refused:invalid_host"
+    },
+    {
+      "name": "wba_directory_reader/host",
+      "face": "wba_directory_reader",
+      "host": "exchange.example",
+      "path": "/.well-known/http-message-signatures-directory",
+      "expected_host": "exchange.example",
+      "outcome": "accepted"
+    },
+    {
+      "name": "wba_directory_reader/host_with_port",
+      "face": "wba_directory_reader",
+      "host": "exchange.example:8443",
+      "path": "/.well-known/http-message-signatures-directory",
+      "expected_host": "exchange.example:8443",
+      "outcome": "accepted"
+    },
+    {
+      "name": "wba_directory_reader/trailing_root_dot",
+      "face": "wba_directory_reader",
+      "host": "exchange.example.",
+      "path": "/.well-known/http-message-signatures-directory",
+      "expected_host": "",
+      "outcome": "refused:invalid_host"
+    },
+    {
+      "name": "wba_directory_reader/underscore",
+      "face": "wba_directory_reader",
+      "host": "exchange_example",
+      "path": "/.well-known/http-message-signatures-directory",
+      "expected_host": "",
+      "outcome": "refused:invalid_host"
+    },
+    {
+      "name": "wba_directory_reader/bracketed_ipv6",
+      "face": "wba_directory_reader",
+      "host": "[2001:db8::1]",
+      "path": "/.well-known/http-message-signatures-directory",
+      "expected_host": "",
+      "outcome": "refused:invalid_host"
+    }
+  ]
+}

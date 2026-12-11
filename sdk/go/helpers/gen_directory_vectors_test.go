@@ -12,6 +12,7 @@ import (
 	"encoding/base64"
 	"path/filepath"
 	"slices"
+	"strings"
 	"testing"
 	"time"
 
@@ -43,8 +44,16 @@ func (f directoryFixture) listed(seeds ...[]byte) []string {
 
 // twoKeyBody is a directory listing both keys.
 func (f directoryFixture) twoKeyBody() string {
-	return `{"keys":[{"kty":"OKP","crv":"Ed25519","alg":"EdDSA","x":"` + seedPublicB64(f.agent) +
-		`"},{"kty":"OKP","crv":"Ed25519","alg":"EdDSA","x":"` + seedPublicB64(f.second) + `"}]}`
+	return keysBody(f.listed(f.agent, f.second)...)
+}
+
+// keysBody is a directory listing the base64url-encoded Ed25519 keys xs, in that order.
+func keysBody(xs ...string) string {
+	jwks := make([]string, 0, len(xs))
+	for _, x := range xs {
+		jwks = append(jwks, `{"kty":"OKP","crv":"Ed25519","alg":"EdDSA","x":"`+x+`"}`)
+	}
+	return `{"keys":[` + strings.Join(jwks, ",") + `]}`
 }
 
 // directorySigning is one directory response the real signer signs.
@@ -154,7 +163,20 @@ func (f directoryFixture) signedResponses() []directoryResponseVector {
 			name: "key_not_listed", authority: vectorio.DocAgentHost, body: vectorio.DocDirectoryBody,
 			seeds: [][]byte{f.second}, keys: f.listed(f.agent), created: directoryCreated, expires: directoryExpires,
 		}),
+		f.lowOrderKeyListed(),
 	}
+}
+
+// lowOrderKeyListed is a response the agent's key signed, from a directory that lists a key
+// of low order before it. That key has no thumbprint and names no signature, so it is
+// skipped, and the agent's key still verifies.
+func (f directoryFixture) lowOrderKeyListed() directoryResponseVector {
+	f.t.Helper()
+	keys := []string{base64.RawURLEncoding.EncodeToString(harness.LowOrderKey()), seedPublicB64(f.agent)}
+	return f.signed(directorySigning{
+		name: "low_order_key_listed", authority: vectorio.DocAgentHost, body: keysBody(keys...),
+		seeds: [][]byte{f.agent}, keys: keys, created: directoryCreated, expires: directoryExpires,
+	})
 }
 
 // alteredResponses are signed responses presented otherwise than they were signed, and
@@ -266,7 +288,7 @@ func directoryOracle(t *testing.T, v directoryResponseVector) ([]string, string)
 	}
 	verified, err := VerifyDirectoryResponse(v.Authority, h, []byte(v.Body), keys, time.Unix(v.Now, 0))
 	if err != nil {
-		return []string{}, corpusOutcome(t, "directory-response#"+v.Name, err)
+		return []string{}, vectorio.OutcomeOf(t, "directory-response#"+v.Name, err, RefusalReason)
 	}
 	out := make([]string, 0, len(verified))
 	for tp := range verified {

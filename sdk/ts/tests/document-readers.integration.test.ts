@@ -10,9 +10,9 @@
 
 import { describe } from "vitest";
 import { checkStrict, StrictViolation } from "../client/index.ts";
+import type { DirectoryResponseWindow } from "../core/directory-response.ts";
 import {
 	DigestMismatch,
-	DirectoryResponseUnsigned,
 	DirectoryUnavailable,
 	DocumentNotFound,
 	MANIFEST_MEDIA_TYPE,
@@ -48,6 +48,8 @@ interface Served {
 	// Sign the response as a key directory, by every listed registered key or only by
 	// those named here. The signature headers are added beside contentType.
 	signedBy?: readonly string[] | "all";
+	// The window of that signature, unix seconds; the wide default when absent.
+	window?: DirectoryResponseWindow;
 	location?: string;
 }
 
@@ -76,6 +78,7 @@ function serve(origin: Origin, path: string, served: Served): void {
 				req.header("host") ?? origin.host,
 				served.body,
 				signedBy,
+				served.window,
 			);
 			Object.assign(fields, signature);
 		}
@@ -127,7 +130,8 @@ describe("readManifest", () => {
 	});
 
 	test("refuses a value that is not a bare host before dialling", async ({ origin }) => {
-		await expect(readManifest(`${origin.host}/elsewhere`, { ca: origin.trust })).rejects.toThrow(/not a bare host/);
+		const err = await rejection(readManifest(`${origin.host}/elsewhere`, { ca: origin.trust }));
+		expect(refusalReason(err)).toBe("invalid_host");
 	});
 
 	test("dials through the address guard", async ({ origin, blocked }) => {
@@ -230,22 +234,32 @@ describe("readWBADirectory", () => {
 		await expect(readWBADirectory(origin.host, { ca: origin.trust })).rejects.toBeInstanceOf(MediaTypeRefused);
 	});
 
-	test("refuses a directory whose response no listed key signed", async ({ origin, keys }) => {
+	test("reads a directory whose response no listed key signed", async ({ origin, keys }) => {
 		await serveDirectory(origin, keys, {
 			body: JSON.stringify({ keys: [JWK] }),
 			contentType: WBA_DIRECTORY_MEDIA_TYPE,
 		});
-		await expect(readWBADirectory(origin.host, { ca: origin.trust })).rejects.toBeInstanceOf(DirectoryResponseUnsigned);
+		expect((await readWBADirectory(origin.host, { ca: origin.trust })).message.keys).toHaveLength(1);
 	});
 
-	test("refuses a directory listing a key that did not sign, even when another did", async ({ origin, keys }) => {
+	test("reads a directory whose response signature expired long before the clock", async ({ origin, keys }) => {
+		await serveDirectory(origin, keys, {
+			body: JSON.stringify({ keys: [JWK] }),
+			contentType: WBA_DIRECTORY_MEDIA_TYPE,
+			signedBy: "all",
+			window: { created: 1_000_000_000, expires: 1_000_000_060 },
+		});
+		expect((await readWBADirectory(origin.host, { ca: origin.trust })).message.keys).toHaveLength(1);
+	});
+
+	test("reads a directory listing a key that did not sign, beside one that did", async ({ origin, keys }) => {
 		const other = { ...JWK, x: "ujxzXNvkI15srfgcQSuIOjRy0QRfrqGJ9YT4vspG40M" };
 		await serveDirectory(origin, keys, {
 			body: JSON.stringify({ keys: [JWK, other] }),
 			contentType: WBA_DIRECTORY_MEDIA_TYPE,
 			signedBy: [JWK.x],
 		});
-		await expect(readWBADirectory(origin.host, { ca: origin.trust })).rejects.toBeInstanceOf(DirectoryResponseUnsigned);
+		expect((await readWBADirectory(origin.host, { ca: origin.trust })).message.keys).toHaveLength(2);
 	});
 
 	test("reads a directory listing no key, which has nothing to sign", async ({ origin }) => {

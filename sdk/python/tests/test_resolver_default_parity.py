@@ -41,6 +41,7 @@ import pytest
 from harness.corpus import (
     ACCEPTED,
     GO_RESOLVERS_TESTDATA,
+    call_outcome,
     expected_outcome,
     load_json,
     outcome_of,
@@ -125,11 +126,7 @@ def test_a_resolver_default_matches_the_oracle_or_its_recorded_failure(
     target = blocked if _dials_blocked(row) else peer
     host = row["host"] or target.host
     http = own_client(peer, guarded=False) if row["transport"] == "plain" else None
-    exc: BaseException | None = None
-    try:
-        _exercise(row, host, http)
-    except Exception as raised:  # the refusal is classified, not handled
-        exc = raised
+    _, _, exc = call_outcome(lambda: _exercise(row, host, http))
     connections = 0 if row["host"] else target.connections
     want = expected_outcome(pointer, row["outcome"])
     got = ACCEPTED if connections > 0 else _refusal(exc)

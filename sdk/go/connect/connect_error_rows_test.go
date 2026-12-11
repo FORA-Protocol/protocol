@@ -4,14 +4,10 @@ package connect_test
 // row records.
 
 import (
-	"encoding/json"
-	"fmt"
-
 	forav1 "github.com/FORA-Protocol/protocol/gen/go/fora/v1"
 	"github.com/FORA-Protocol/protocol/sdk/go/helpers"
 	"github.com/FORA-Protocol/protocol/sdk/go/internal/harness"
 	"github.com/FORA-Protocol/protocol/sdk/go/internal/vectorio"
-	"google.golang.org/protobuf/proto"
 )
 
 const connectErrorVectorsPath = "testdata/connect-error-vectors.json"
@@ -71,16 +67,6 @@ type connectErrorExpectation struct {
 	Detail any `json:"detail"`
 }
 
-// protoJSONOf renders a message as canonical proto-JSON under the proto field names,
-// parsed back so the committed corpus stores it as a JSON value.
-func protoJSONOf(m proto.Message) any {
-	var v any
-	if err := json.Unmarshal(harness.ProtoJSON(m), &v); err != nil {
-		panic(fmt.Sprintf("parse rendered %T: %v", m, err))
-	}
-	return v
-}
-
 // expectationOf renders what every SDK must read out of the envelope, DERIVED from the
 // detail the server attached rather than restated — the reason is read back through the
 // real helpers.Reason accessor, so the corpus cannot claim a reason Go would not report.
@@ -93,7 +79,7 @@ func expectationOf(detail *forav1.ErrorDetail) connectErrorExpectation {
 		Domain:    detail.GetDomain(),
 		Message:   detail.GetMessage(),
 		Metadata:  detail.GetMetadata(),
-		Detail:    protoJSONOf(detail),
+		Detail:    harness.ProtoJSONValue(detail),
 	}
 	from, enum, err := vectorio.ReasonProjection(detail, helpers.Reason(detail))
 	if err != nil {

@@ -69,6 +69,16 @@ class DirectoryUnavailableError(ResolverError):
     """
 
 
+class _DocumentUnavailableError(DirectoryUnavailableError, TokenRefusalError):
+    """A document could not be read: the server answered a status that has no narrower
+    verdict, or the body is not the document's shape. The one type that failure is raised
+    as, a :class:`DirectoryUnavailableError` whose reason is ``document_unavailable``, as
+    Go builds it in ``documentUnavailable``; it is raised ``from`` the parse error when
+    there is one. Private: a caller handles it as :class:`DirectoryUnavailableError`."""
+
+    fixed_reason = "document_unavailable"
+
+
 class DocumentNotFoundError(DirectoryUnavailableError, TokenRefusalError):
     """The server answered a document read with 404 Not Found: it serves no document
     at that address.
@@ -207,11 +217,14 @@ class DirectoryResponseUnsignedError(ResolverError, _L1DirectoryResponseUnsigned
     """A key directory whose response is not signed by every key it lists: no response
     signature at all, or none by one of the listed keys.
 
-    Raised by :func:`~fora_sdk.resolvers.documents.read_wba_directory`. A VERDICT on what
-    the party publishes, never worth retrying. It is also the L1
-    :class:`fora_sdk.directory_signature.DirectoryResponseUnsignedError`, so one
-    ``except`` catches the verdict from either face. Peer of Go
-    ``ErrDirectoryResponseUnsigned``.
+    Deprecated: nothing raises it. A FORA verifier does not check a key directory's
+    response signature, so :func:`~fora_sdk.resolvers.documents.read_wba_directory` no
+    longer does. It is kept so code that catches it still imports. It subclasses the L1
+    :class:`fora_sdk.directory_signature.DirectoryResponseUnsignedError`, which is what
+    :func:`~fora_sdk.directory_signature.verify_directory_response` raises, so an
+    ``except`` of this class does not catch that verdict: catch the L1 class, or a
+    :class:`~fora_sdk.refusal.RefusalError` with reason ``unsigned``. Go has one sentinel
+    for the verdict, ``ErrDirectoryResponseUnsigned``.
     """
 
 

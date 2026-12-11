@@ -2,6 +2,66 @@
   "note": "The conformance-corpus rows this port does not meet yet. Each entry names a row by its pointer, <corpus>#<row>, and records the outcome the port produces today and why. The replay asserts that outcome, so an entry fails when the row starts passing and when the port fails it differently. ADR-002 holds the rules.",
   "entries": [
     {
+      "row": "document-fetch#manifest_found",
+      "outcome": "accepted",
+      "why": "Profile 1.1 reads a /.well-known/fora.json with no redirect, which the Go SDK refuses as redirect_refused. This port still follows up to five redirects on that read, so it reads the same document where the redirect points; it moves to the 1.1 rule with its entitlement helpers."
+    },
+    {
+      "row": "document-fetch#manifest_moved_permanently",
+      "outcome": "accepted",
+      "why": "Profile 1.1 reads a /.well-known/fora.json with no redirect, which the Go SDK refuses as redirect_refused. This port still follows up to five redirects on that read, so it reads the same document where the redirect points; it moves to the 1.1 rule with its entitlement helpers."
+    },
+    {
+      "row": "document-fetch#manifest_permanent_redirect",
+      "outcome": "accepted",
+      "why": "Profile 1.1 reads a /.well-known/fora.json with no redirect, which the Go SDK refuses as redirect_refused. This port still follows up to five redirects on that read, so it reads the same document where the redirect points; it moves to the 1.1 rule with its entitlement helpers."
+    },
+    {
+      "row": "document-fetch#manifest_see_other",
+      "outcome": "accepted",
+      "why": "Profile 1.1 reads a /.well-known/fora.json with no redirect, which the Go SDK refuses as redirect_refused. This port still follows up to five redirects on that read, so it reads the same document where the redirect points; it moves to the 1.1 rule with its entitlement helpers."
+    },
+    {
+      "row": "document-fetch#manifest_temporary_redirect",
+      "outcome": "accepted",
+      "why": "Profile 1.1 reads a /.well-known/fora.json with no redirect, which the Go SDK refuses as redirect_refused. This port still follows up to five redirects on that read, so it reads the same document where the redirect points; it moves to the 1.1 rule with its entitlement helpers."
+    },
+    {
+      "row": "document-fetch#revocation_list_found",
+      "outcome": "accepted",
+      "why": "Profile 1.1 reads a revocation list with no redirect, which the Go SDK refuses as redirect_refused. This port still follows up to five redirects on that read, so it reads the same document where the redirect points; it moves to the 1.1 rule with its entitlement helpers."
+    },
+    {
+      "row": "document-fetch#revocation_list_moved_permanently",
+      "outcome": "accepted",
+      "why": "Profile 1.1 reads a revocation list with no redirect, which the Go SDK refuses as redirect_refused. This port still follows up to five redirects on that read, so it reads the same document where the redirect points; it moves to the 1.1 rule with its entitlement helpers."
+    },
+    {
+      "row": "document-fetch#revocation_list_permanent_redirect",
+      "outcome": "accepted",
+      "why": "Profile 1.1 reads a revocation list with no redirect, which the Go SDK refuses as redirect_refused. This port still follows up to five redirects on that read, so it reads the same document where the redirect points; it moves to the 1.1 rule with its entitlement helpers."
+    },
+    {
+      "row": "document-fetch#revocation_list_see_other",
+      "outcome": "accepted",
+      "why": "Profile 1.1 reads a revocation list with no redirect, which the Go SDK refuses as redirect_refused. This port still follows up to five redirects on that read, so it reads the same document where the redirect points; it moves to the 1.1 rule with its entitlement helpers."
+    },
+    {
+      "row": "document-fetch#revocation_list_temporary_redirect",
+      "outcome": "accepted",
+      "why": "Profile 1.1 reads a revocation list with no redirect, which the Go SDK refuses as redirect_refused. This port still follows up to five redirects on that read, so it reads the same document where the redirect points; it moves to the 1.1 rule with its entitlement helpers."
+    },
+    {
+      "row": "revocation-evaluation#offer_key_resolver/unanchored/served",
+      "outcome": "accepted",
+      "why": "Profile 1.1 makes a revocation_url off the directory's origin a discovery failure of the directory, which the Go SDK refuses as revocation_unevaluated. This port still applies the 1.0 rule, under which such a URL names no revocation channel, so the key resolves; it moves to the 1.1 rule with its entitlement helpers."
+    },
+    {
+      "row": "revocation-evaluation#wba_key_resolver/unanchored/served",
+      "outcome": "accepted",
+      "why": "Profile 1.1 makes a revocation_url off the directory's origin a discovery failure of the directory, which the Go SDK refuses as revocation_unevaluated. This port still applies the 1.0 rule, under which such a URL names no revocation channel, so the key resolves; it moves to the 1.1 rule with its entitlement helpers."
+    },
+    {
       "row": "ssrf-address#link_local_v6_zoned",
       "outcome": "refused:malformed_url",
       "why": "The WHATWG URL parser accepts no IPv6 zone, so the guarded fetch (createGuardedFetch) refuses a URL that carries one as malformed, with the token malformed_url, before its address check runs, and never sees the zone; its redirect step refuses a Location that carries one the same way. sdk/ts/tests/resolvers-guard-always-on.test.ts and resolvers-guarded-redirects.peer.test.ts assert this outcome by the token."

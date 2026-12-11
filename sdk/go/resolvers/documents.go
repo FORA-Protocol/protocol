@@ -36,12 +36,14 @@ import (
 // not know.
 //
 // A key directory is read under the Web Bot Auth profile by both faces: it is
-// fetched with no redirect (any 3xx is ErrRedirectRefused), must be served as
-// application/http-message-signatures-directory+json, and its response must be
-// signed by the keys it lists (helpers.VerifyDirectoryResponse). A key the
-// response carries no valid signature by is never handed out. A revocation list
-// and the manifest may follow up to five redirects. Every failed read is
-// ErrDirectoryUnavailable, and a 404 on any of them is also ErrDocumentNotFound.
+// fetched with no redirect (any 3xx is ErrRedirectRefused) and must be served as
+// application/http-message-signatures-directory+json. Its response signature,
+// present or not, is not read: every key it lists is used. A revocation list is
+// fetched with no redirect too, and so is the manifest: profile 1.1 reads no
+// /.well-known/fora.json through a redirect. Of the reads here, only a license
+// document read may follow up to five; outside them, WellKnownKeyResolver's read of
+// its JWK Set follows them too. Every failed read is ErrDirectoryUnavailable, and a
+// 404 on any of them is also ErrDocumentNotFound.
 
 // ManifestMediaType is the media type /.well-known/fora.json is served under.
 const ManifestMediaType = "application/json"
@@ -52,7 +54,8 @@ const ManifestMediaType = "application/json"
 const WBADirectoryMediaType = "application/http-message-signatures-directory+json"
 
 // documentUnavailable reports err, a document that answered with a status the read has no
-// narrower verdict for or that is not JSON, with the reason token document_unavailable.
+// narrower verdict for, or whose body is not JSON or not the document's shape (a key set,
+// decodeKeySet), with the reason token document_unavailable.
 func documentUnavailable(err error) error {
 	return &helpers.RefusalError{Reason: "document_unavailable", Err: err}
 }
@@ -89,17 +92,22 @@ var ErrDocumentNotFound error = &helpers.RefusalError{
 }
 
 // ErrRedirectRefused is returned, wrapped with ErrDirectoryUnavailable, when a key
-// directory answers with a redirect: any 3xx status. A directory answers 200
-// itself, because its address is the origin its signer committed to and a redirect
-// would hand key lookup to another one. A verdict on what the party serves, like
-// ErrMediaTypeRefused; the error names the read and its status, never the Location.
-// Only a key directory read refuses a redirect outright: a manifest or revocation
-// list read follows them, and a hop it will not follow is ErrDirectoryUnavailable
-// alone, as is a Location the HTTP client cannot parse. Peer of Python
-// RedirectRefusedError and TypeScript RedirectRefused.
+// directory, a revocation list or a /.well-known/fora.json answers with a redirect:
+// any 3xx status. A directory answers 200 itself, because its address is the origin
+// its signer committed to and a redirect would hand key lookup to another one, and
+// profile 1.1 reads a revocation list and a manifest the same way. A verdict on what
+// the party serves, like ErrMediaTypeRefused; the error names the read and its status,
+// never the Location. A license document read follows redirects, and a hop it will not
+// follow is ErrDirectoryUnavailable alone, as is a Location the HTTP client cannot
+// parse. Its message names every read that refuses a redirect. The Python
+// RedirectRefusedError and TypeScript RedirectRefused peers name only the key
+// directory, the one such read they have until they move to profile 1.1, as their
+// expected failures of the document-fetch corpus record.
 var ErrRedirectRefused error = &helpers.RefusalError{
 	Reason: "redirect_refused",
-	Err:    errors.New("resolvers: a key directory is never fetched through a redirect"),
+	Err: errors.New(
+		"resolvers: a key directory, a revocation list or a /.well-known/fora.json is never fetched through a redirect",
+	),
 }
 
 // maxDocumentFetch bounds one document read whatever client was injected: a
@@ -144,16 +152,18 @@ type LicenseDocument struct {
 // body is read only when served as this document, and other members only under a
 // recognised ver, which decides what they mean.
 //
-// A domain that is not a bare host (a port is allowed) wraps
-// helpers.ErrInvalidHost and is refused before anything is dialled. Otherwise a
-// failure wraps ErrDirectoryUnavailable (the fetch failed, or the body is not
-// JSON; a 404 also wraps ErrDocumentNotFound), ErrMediaTypeRefused,
+// A domain that helpers.ParseHost refuses (it allows a port) wraps
+// helpers.ErrInvalidHost and is refused before anything is dialled. The manifest is
+// fetched with no redirect. Otherwise a failure wraps ErrDirectoryUnavailable (the
+// fetch failed, or the body is not JSON; a 404 also wraps ErrDocumentNotFound, and
+// any 3xx ErrRedirectRefused), ErrMediaTypeRefused,
 // ErrManifestVersionRefused, or helpers.ErrStrictViolation.
 func ReadManifest(ctx context.Context, domain string, opts ReadOptions) (*Document[*forav1.WellKnownManifest], error) {
-	if bare, err := helpers.IsBareHost(domain); err != nil || !bare {
-		return nil, fmt.Errorf("resolvers: read manifest: %w: %q is not a bare host", helpers.ErrInvalidHost, domain)
+	host, err := helpers.ParseHost(domain)
+	if err != nil {
+		return nil, fmt.Errorf("resolvers: read manifest: %w", err)
 	}
-	f, err := fetchDocument(ctx, opts.client(), "https://"+domain+helpers.WellKnownPath)
+	f, err := fetchManifest(ctx, opts.client(), host)
 	if err != nil {
 		return nil, err
 	}
@@ -161,66 +171,47 @@ func ReadManifest(ctx context.Context, domain string, opts ReadOptions) (*Docume
 }
 
 // ReadWBADirectory fetches and checks a WBA key directory. urlOrDomain is the
-// directory's full URL, or a bare host whose directory is read from
-// https://host/.well-known/http-message-signatures-directory.
+// directory's full URL, or a bare host as helpers.ParseHost reads one (it allows a
+// port), whose directory is read from its origin (helpers.Host.Origin) at
+// WBADirectoryPath.
 //
 // The directory is fetched with no redirect: a redirect fails the fetch. The media
-// type must be application/http-message-signatures-directory+json, the body must
-// pass helpers.CheckStrict as a WBAFile, and the response must carry a valid
-// response signature by every key it lists, judged at opts.Now (the wall clock
-// when it is zero). Key validity windows and revocation are not evaluated: that is
+// type must be application/http-message-signatures-directory+json and the body must
+// pass helpers.CheckStrict as a WBAFile. A response signature, present or not, is not
+// read. Key validity windows and revocation are not evaluated: that is
 // WBAKeyResolver's job, and a directory listing an expired key is still a
 // well-formed directory. A failure wraps helpers.ErrInvalidHost,
 // ErrDirectoryUnavailable (with ErrDocumentNotFound for a 404 and
-// ErrRedirectRefused for any 3xx), ErrMediaTypeRefused, helpers.ErrStrictViolation,
-// or helpers.ErrDirectoryResponseUnsigned (with helpers.ErrDigestMismatch when the
-// Content-Digest does not match the body).
-//
-// It checks what a party publishes, so every listed key must have signed. A
-// verifier reads a directory through WBAKeyResolver or CachedOfferKeyResolver
-// instead, which use only the keys whose response signature verifies, as
-// WBAFile.keys requires.
+// ErrRedirectRefused for any 3xx), ErrMediaTypeRefused or helpers.ErrStrictViolation.
 func ReadWBADirectory(ctx context.Context, urlOrDomain string, opts ReadOptions) (*Document[*forav1.WBAFile], error) {
 	url := urlOrDomain
 	if !strings.Contains(urlOrDomain, "://") {
-		if bare, err := helpers.IsBareHost(urlOrDomain); err != nil || !bare {
-			return nil, fmt.Errorf("resolvers: read WBA directory: %w: %q is neither a URL nor a bare host",
-				helpers.ErrInvalidHost, urlOrDomain)
+		host, err := helpers.ParseHost(urlOrDomain)
+		if err != nil {
+			return nil, fmt.Errorf("resolvers: read WBA directory: neither a URL nor a bare host: %w", err)
 		}
-		url = "https://" + urlOrDomain + WBADirectoryPath
+		url = host.Origin() + WBADirectoryPath
 	}
 	f, err := fetchDocumentNoRedirect(ctx, opts.client(), url)
 	if err != nil {
 		return nil, err
 	}
-	doc, err := acceptDocument(wbaDirectoryKind, f, &forav1.WBAFile{})
-	if err != nil {
-		return nil, err
-	}
-	signed, err := signedDirectoryKeys(f, doc.Message, opts.now())
-	if err != nil {
-		return nil, fmt.Errorf("resolvers: %w", err)
-	}
-	if len(signed.GetKeys()) != len(doc.Message.GetKeys()) {
-		return nil, fmt.Errorf("resolvers: %w: %d of %d listed keys signed the response at %s",
-			helpers.ErrDirectoryResponseUnsigned, len(signed.GetKeys()), len(doc.Message.GetKeys()), f.url)
-	}
-	return doc, nil
+	return acceptDocument(wbaDirectoryKind, f, &forav1.WBAFile{})
 }
 
 // ReadRevocationList fetches and checks the key revocation list at url, a
 // directory's revocation_url. The protocol names no media type for this document,
-// so the label is reported and not checked. The body must pass helpers.CheckStrict
-// as a KeyRevocationList. Whether url is anchored to the directory's host is the
-// caller's question: WBAKeyResolver skips a list that is not. A failure wraps
-// ErrDirectoryUnavailable (a 404 also wraps ErrDocumentNotFound) or
-// helpers.ErrStrictViolation.
+// so the label is reported and not checked. The list is fetched with no redirect.
+// The body must pass helpers.CheckStrict as a KeyRevocationList. Whether url sits on
+// the directory's origin is the caller's question: WBAKeyResolver refuses a directory
+// whose list does not. A failure wraps ErrDirectoryUnavailable (a 404 also wraps
+// ErrDocumentNotFound, and any 3xx ErrRedirectRefused) or helpers.ErrStrictViolation.
 func ReadRevocationList(
 	ctx context.Context,
 	url string,
 	opts ReadOptions,
 ) (*Document[*forav1.KeyRevocationList], error) {
-	f, err := fetchDocument(ctx, opts.client(), url)
+	f, err := fetchDocumentNoRedirect(ctx, opts.client(), url)
 	if err != nil {
 		return nil, err
 	}
@@ -260,7 +251,7 @@ func ReadLicenseDocument(ctx context.Context, license *forav1.License, opts Read
 // leniently. Any failure wraps ErrDirectoryUnavailable; WBAKeyResolver's revocation
 // refresh logs it and keeps the snapshot it holds.
 func fetchRevocationList(ctx context.Context, client *http.Client, url string) (*forav1.KeyRevocationList, error) {
-	f, err := fetchDocument(ctx, client, url)
+	f, err := fetchDocumentNoRedirect(ctx, client, url)
 	if err != nil {
 		return nil, err
 	}

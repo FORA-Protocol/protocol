@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import functools
 import json
-from typing import TYPE_CHECKING, Any
+from typing import TYPE_CHECKING, Any, TypeVar
 
 import pytest
 
@@ -32,6 +32,8 @@ GO_CONNECT_TESTDATA = REPO_ROOT / "sdk" / "go" / "connect" / "testdata"
 GO_CORE_TESTDATA = REPO_ROOT / "sdk" / "go" / "core" / "testdata"
 CONFORMANCE_CORPUS = REPO_ROOT / "conformance" / "corpus"
 PEER_NETWORK = REPO_ROOT / "sdk" / "parity" / "peer-network.json"
+
+_T = TypeVar("_T")
 
 
 def load_json(path: pathlib.Path) -> Any:
@@ -125,12 +127,21 @@ def outcome_of(accepted: bool, reason: str | None) -> str:
 
 
 def refusal_outcome(exc: BaseException | None) -> str:
-    """``exc`` as a row records it: :func:`outcome_of` with the token
-    :func:`fora_sdk.refusal_reason` reads from its cause chain, or ``accepted`` when there
-    is none, so a call that returned and a failure that is not a refusal both render as
-    ``accepted``."""
-    reason = refusal_reason(exc)
-    return outcome_of(not reason, reason)
+    """``exc`` as a row records it: ``accepted`` for ``None``, a call that returned, and
+    otherwise a refusal with the token :func:`fora_sdk.refusal_reason` reads from its cause
+    chain. Any failure is a refusal, so one with no token renders as ``refused:``, which
+    matches no row."""
+    return ACCEPTED if exc is None else outcome_of(False, refusal_reason(exc))
+
+
+def call_outcome(call: Callable[[], _T]) -> tuple[str, _T | None, Exception | None]:
+    """Run ``call`` and return its corpus outcome (:func:`refusal_outcome`), with what it
+    returned, or ``None``, and the failure it raised, or ``None``."""
+    try:
+        value = call()
+    except Exception as raised:  # the refusal is classified, not handled
+        return refusal_outcome(raised), None, raised
+    return ACCEPTED, value, None
 
 
 def row_refusal(row: Mapping[str, Any]) -> str:
