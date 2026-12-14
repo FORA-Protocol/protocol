@@ -76,13 +76,10 @@ func requireAcceptSignature(t *testing.T, err error, want string) *helpers.PoPEr
 // proof's Signature-Agent member is read by the reader a request signature's is, so
 // each member wba-signature-agent-vectors.json refuses on a request is refused on a
 // proof, as bad_signature_agent with PoPAcceptSignature, and the refusal's cause, the
-// PoPError's Err, carries the token the corpus records for that member. The rows are
-// those a signature of another's can carry: the refused rows covering the member keyed
-// sig1 on one field line. Each is set as the member of the corpus's valid proof, and
-// the member rule runs before the Ed25519 check, so the proof is refused for the member
-// alone.
+// PoPError's Err, carries the token the corpus records for that member. The corpus's
+// valid proof carries each row's member (WBAMemberRow.Carry).
 func TestVerifyAgentBinding_RefusesEachMemberAsBadSignatureAgentAndKeepsItsToken(t *testing.T) {
-	rows, err := vectorio.WBAMemberRefusals(os.DirFS("testdata"))
+	rows, err := vectorio.WBARefusals(os.DirFS("testdata"))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -102,7 +99,9 @@ func TestVerifyAgentBinding_RefusesEachMemberAsBadSignatureAgentAndKeepsItsToken
 				t.Fatal(err)
 			}
 			h := popHeaders(v)
-			h.Set(helpers.SignatureAgentHeader, r.SignatureAgent)
+			if err := r.Carry(h); err != nil {
+				t.Fatal(err)
+			}
 			err = verify(h)
 			_ = stack.Refused(t, err, string(helpers.PoPBadSignatureAgent))
 			perr := requireAcceptSignature(t, err, helpers.PoPAcceptSignature)

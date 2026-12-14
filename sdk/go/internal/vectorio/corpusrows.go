@@ -5,7 +5,9 @@ import (
 	"errors"
 	"fmt"
 	"io/fs"
-	"strings"
+	"net/http"
+	"regexp"
+	"slices"
 )
 
 // The signed-URL and proof-of-possession corpora: each one's file under
@@ -81,7 +83,7 @@ type PopRow struct {
 // sdk/go/helpers/testdata. The tests of more than one package read its two lists:
 // the helpers emitter renders both, the connect and core replays read the signer
 // list through WBASigners, and the connectserver replay and the helpers
-// delivery-proof test read verifier rows through WBAMemberRefusals.
+// delivery-proof test read the refused verifier rows through WBARefusals.
 const WBASignatureAgentFile = "wba-signature-agent-vectors.json"
 
 // WBAMemberRow is a verifier row of WBASignatureAgentFile as a replay outside the
@@ -99,30 +101,42 @@ type WBAMemberRow struct {
 	ExpectedAcceptSignature string `json:"expected_accept_signature,omitempty"`
 }
 
-// WBAMemberRefusals reads the verifier rows of WBASignatureAgentFile in dir, the
-// helpers testdata directory, that a replay can carry on a signature of its own: the
-// refused rows whose signature covers the member keyed sig1, the member every SDK
-// signer writes, on one field line. The member rule runs before the signature check,
-// so a request signed afresh, with its Signature-Agent then set to a row's, is refused
-// as the row records, and a proof so changed is refused for its member, with the row's
-// token in the refusal's cause. No such row is an error: a replay over none would
-// check nothing.
-func WBAMemberRefusals(dir fs.FS) ([]WBAMemberRow, error) {
+// WBARefusals reads every refused verifier row of WBASignatureAgentFile in dir, the
+// helpers testdata directory. No such row is an error: a replay over none would check
+// nothing.
+func WBARefusals(dir fs.FS) ([]WBAMemberRow, error) {
 	rows, err := wbaList[WBAMemberRow](dir, "vectors")
 	if err != nil {
 		return nil, err
 	}
-	var out []WBAMemberRow
-	for _, r := range rows {
-		if r.Outcome != Accepted && len(r.ExtraHeaders) == 0 &&
-			strings.Contains(r.SignatureInput, `"signature-agent";key="sig1"`) {
-			out = append(out, r)
-		}
+	refused := slices.DeleteFunc(rows, func(r WBAMemberRow) bool { return r.Outcome == Accepted })
+	if len(refused) == 0 {
+		return nil, errors.New("vectorio: the Signature-Agent corpus has no refused verifier row")
 	}
-	if len(out) == 0 {
-		return nil, errors.New("vectorio: the Signature-Agent corpus has no refused row keyed sig1 on one field line")
+	return refused, nil
+}
+
+// memberComponent is the covered component of a Signature-Input that names the
+// Signature-Agent member its signature follows: keyed, or plain in the legacy String form.
+var memberComponent = regexp.MustCompile(`"signature-agent"(;key="[^"]*")?`)
+
+// Carry gives h, the header of a request or of a delivery proof an SDK signer signed,
+// what the member rule reads of r: the row's Signature-Agent field lines, and the
+// component its signature covers them by. The rest of h stays, its signature too, which
+// no longer verifies: the member rule runs before that check, so the verifier refuses h
+// for its member, as the row records.
+func (r WBAMemberRow) Carry(h http.Header) error {
+	component := memberComponent.FindString(r.SignatureInput)
+	signed := h.Get("Signature-Input")
+	if component == "" || !memberComponent.MatchString(signed) {
+		return fmt.Errorf("vectorio: no Signature-Agent component to carry from %q into %q", r.SignatureInput, signed)
 	}
-	return out, nil
+	h.Set("Signature-Input", memberComponent.ReplaceAllLiteralString(signed, component))
+	h.Set("Signature-Agent", r.SignatureAgent)
+	for name, line := range r.ExtraHeaders {
+		h.Add(name, line)
+	}
+	return nil
 }
 
 // WBASignerRow is one signer case of WBASignatureAgentFile: the value a signer is

@@ -49,19 +49,17 @@ func TestReject_AcceptSignatureNamesWhatTheVerifierRequires(t *testing.T) {
 	}
 }
 
-// TestReject_ASignatureAgentRefusalCarriesTheRowsToken replays through the server
-// face each refused row of wba-signature-agent-vectors.json whose signature covers
-// the member keyed sig1 on a single field line. The rows' bytes are not sent: their
-// window is fixed, and the server checks freshness against the wall clock. Each
-// request is signed afresh by the SDK signer, which covers that same member, and its
-// Signature-Agent is then set to the row's. The member rule runs before the Ed25519
-// check, so the server refuses the request as the row records: the observer receives
-// the row's reason token, and the 401 carries the row's Accept-Signature and the
+// TestReject_ASignatureAgentRefusalCarriesTheRowsToken replays every refused verifier
+// row of wba-signature-agent-vectors.json through the server face. The rows' bytes are
+// not sent: their window is fixed, and the server checks freshness against the wall
+// clock. Each request is signed afresh by the SDK signer and then carries the row's
+// member (WBAMemberRow.Carry), so the server refuses it as the row records: the observer
+// receives the row's reason token, and the 401 carries the row's Accept-Signature and the
 // typed reason SIGNATURE_INVALID.
 func TestReject_ASignatureAgentRefusalCarriesTheRowsToken(t *testing.T) {
 	t.Parallel()
 	f := newServerFixture(t)
-	rows, err := vectorio.WBAMemberRefusals(os.DirFS(filepath.Join("..", "helpers", "testdata")))
+	rows, err := vectorio.WBARefusals(os.DirFS(filepath.Join("..", "helpers", "testdata")))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -69,7 +67,7 @@ func TestReject_ASignatureAgentRefusalCarriesTheRowsToken(t *testing.T) {
 		t.Run(r.Name, func(t *testing.T) {
 			obs := &capturedReject{}
 			p := newRejectProbe(t, f, foraserver.WithOnReject(obs.observe))
-			resp := p.post(t, rewriteAgent(p.signAs(f.signer), r.SignatureAgent))
+			resp := p.post(t, asRow(p.signAs(f.signer), r))
 			if resp.Status != http.StatusUnauthorized {
 				t.Fatalf("status = %d, want 401", resp.Status)
 			}
@@ -191,6 +189,16 @@ func rewriteAgent(sign func(*http.Request) error, value string) func(*http.Reque
 		}
 		req.Header.Set(helpers.SignatureAgentHeader, value)
 		return nil
+	}
+}
+
+// asRow signs with sign and then carries the row r on the request.
+func asRow(sign func(*http.Request) error, r vectorio.WBAMemberRow) func(*http.Request) error {
+	return func(req *http.Request) error {
+		if err := sign(req); err != nil {
+			return err
+		}
+		return r.Carry(req.Header)
 	}
 }
 
