@@ -568,7 +568,7 @@ class IssueEntitlementsRequest(WireModel):
 class JsonWebKey(WireModel):
     alg: str | None = Field(
         '',
-        description='Signing algorithm. FORA v1.0: MUST be "EdDSA". For the values a verifier\n reads, see JsonWebKey.',
+        description='Signing algorithm. FORA v1.0: MUST be "EdDSA" (RFC 8037). The member holds a\n JOSE algorithm name, as RFC 7517 §4.4 and WG-01 §5.5.1 ask. In a WBA and in\n an entitlement key directory alike, a verifier reads a key whose `alg` is\n absent, empty, or "EdDSA" or "Ed25519" (the fully specified name of RFC 9864)\n in any letter case. That includes "ed25519", the HTTP Message Signatures\n name, which directories written to WG-00 carry. It skips a key with any other\n `alg`, as it skips a key of another kty or crv, because one key is used with\n one algorithm (RFC 8725 §3.1). The directory\'s other keys still count.',
     )
     crv: str | None = Field('', description='Curve. FORA v1.0: MUST be "Ed25519".')
     kid: str | None = Field(

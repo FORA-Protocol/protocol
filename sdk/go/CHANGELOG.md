@@ -101,9 +101,9 @@ Behavior that changes without a change of signature:
   `helpers.ErrDigestMismatch`, and accepts a directory that lists a key the SDK cannot read.
 - `resolvers.WBAKeyResolver`, `resolvers.CachedOfferKeyResolver` and the four
   `resolvers.ActiveEd25519Key` selectors skip a key-directory JWK whose `alg` is present and is
-  none of `EdDSA`, `Ed25519` and `ed25519`, as they skip a key of another `kty` or `crv`; an empty
-  `alg` reads as absent. `WBAKeyResolver` answers `helpers.ErrUnknownKey` for the skipped key's
-  thumbprint, and `CachedOfferKeyResolver` and the selectors pick the next key.
+  neither `EdDSA` nor `Ed25519` in any letter case, as they skip a key of another `kty` or `crv`;
+  an empty `alg` reads as absent. `WBAKeyResolver` answers `helpers.ErrUnknownKey` for the skipped
+  key's thumbprint, and `CachedOfferKeyResolver` and the selectors pick the next key.
 - A `Signature-Agent` host that ends in a dot, such as `https://agent.example.`, is refused as
   `signature_agent_not_origin` (`helpers.ErrSignatureAgentNotOrigin`) by
   `helpers.CheckHTTPSOrigin`, the signers and the request verifiers, and

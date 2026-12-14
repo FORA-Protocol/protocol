@@ -14,7 +14,7 @@ package resolvers_test
 //
 // COVERAGE (the edges the three languages must agree on): the base64 edges
 // (standard-alphabet `x`, `=`-padded `x`, valid unpadded `x`), the mixed-case
-// kty/crv lenient-accept, the timestamp edges (offset-less/naive bounds,
+// kty/crv lenient-accept, the names alg may carry, the timestamp edges (offset-less/naive bounds,
 // date-only bounds, empty/missing bounds, the not_before==now and not_after==now
 // half-open boundaries), and the document-order scan bound — now UNBOUNDED by
 // default (an index-10 key the old cap-of-10 hid is selected), with an explicit
@@ -53,8 +53,8 @@ func discardActiveKeyLog() *slog.Logger {
 }
 
 // activeKeyJWK is one served directory key (snake_case, protojson shape). Only
-// the members the selector reads are emitted, plus alg on the vectors that pin
-// that the selector does not read it.
+// the members the selector reads are emitted, alg on the vectors that pin which of
+// its values the selector reads.
 type activeKeyJWK struct {
 	Kty       string `json:"kty"`
 	Crv       string `json:"crv"`

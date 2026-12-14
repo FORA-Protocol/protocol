@@ -29,18 +29,22 @@ with the other URL-form chains they do not meet yet.
 
 **A key-directory JWK whose `alg` names another algorithm is skipped (Go SDK behavior, corpora and
 docs; no wire change).** The Go SDK reads a key of a WBA key directory as an Ed25519 key only when
-its JWK `alg` is absent or exactly `EdDSA` (RFC 8037), `Ed25519` (the fully specified name of RFC
-9864) or `ed25519` (the HTTP Message Signatures name, which directories written to WG-00 carry).
-A key whose `alg` names another algorithm, `RS256` or `ES256` for example, or one of those names in
-another letter case such as `EDDSA`, is skipped as a key of another `kty` or `crv` is: RFC 7517
-§4.4 makes `alg` the algorithm the key is used with, WG-01 §5.5.1 has a JWK `alg` member follow
-it, and one key is used with one algorithm (RFC 8725 §3.1). Before, a verifier did not read `alg`.
-The directory still counts, and its other keys are read: `WBAKeyResolver` answers
-`helpers.ErrUnknownKey` for the skipped key's thumbprint, with a message naming its `alg`, and the
-four `ActiveEd25519Key` faces and `CachedOfferKeyResolver` select the next key. An empty `alg`
-reads as absent. `WellKnownKeyResolver`, which reads an RFC 7517 JWK Set at a fixed URL rather
-than a WBA key directory, is unchanged. `active-ed25519-key-vectors.json` gains
-`active-ed25519-key#jwk-alg-fully-specified-ed25519-selected`, and the note of
+its JWK `alg` is absent, empty, or `EdDSA` (RFC 8037) or `Ed25519` (the fully specified name of RFC
+9864) in any letter case, which includes `ed25519`, the HTTP Message Signatures name that
+directories written to WG-00 carry. A key with any other `alg`, `RS256` or `ES256` for example, is
+skipped as a key of another `kty` or `crv` is: RFC 7517 §4.4 makes `alg` the algorithm the key is
+used with, WG-01 §5.5.1 has a JWK `alg` member follow it, and one key is used with one algorithm
+(RFC 8725 §3.1). The letter case is ignored, as it is for `kty` and `crv`. The comment on
+`JsonWebKey.alg` states the rule once, for WBA and entitlement key directories. Before, a verifier
+did not read `alg`. The directory still counts, and its other keys are read: `WBAKeyResolver`
+answers `helpers.ErrUnknownKey` for the skipped key's thumbprint, with a message naming its `alg`,
+and the four `ActiveEd25519Key` faces and `CachedOfferKeyResolver` select the next key.
+`WellKnownKeyResolver`, which reads an RFC 7517 JWK Set at a fixed URL rather than a WBA key
+directory, is unchanged. `active-ed25519-key-vectors.json` gains
+`active-ed25519-key#jwk-alg-fully-specified-ed25519-selected`,
+`active-ed25519-key#jwk-alg-uppercase-eddsa-selected`,
+`active-ed25519-key#jwk-alg-lowercase-eddsa-selected` and
+`active-ed25519-key#jwk-alg-uppercase-ed25519-selected`, and the note of
 `active-ed25519-key#jwk-alg-ed25519-selected` no longer says the selector does not read `alg`.
 It has no row for a key with another `alg` yet: its rows record the index a selector picks, so
 such a row could hold no outcome of the Python and TypeScript selectors, which do not read `alg`

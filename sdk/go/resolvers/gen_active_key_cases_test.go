@@ -1,7 +1,7 @@
 package resolvers_test
 
 // The cases of the active-Ed25519-key corpus, by edge: document order, the base64
-// forms of x, the JWK alg the selector does not read, the timestamp forms of the
+// forms of x, the JWK alg values the selector reads, the timestamp forms of the
 // bounds, the scan bound, and revocation. Each case names the index the oracle
 // must select; buildVector refuses a case where the oracle disagrees.
 
@@ -124,46 +124,54 @@ func buildBase64Vectors(t *testing.T) []activeKeyVector {
 	}
 }
 
-// buildJWKAlgVectors pins the JWK alg values that name Ed25519, each selected: the
-// JOSE names "EdDSA" (RFC 8037; WG-01 §5.5.1: "A JWK alg member, when present,
-// follows Section 4.4 of [JWK]") and "Ed25519" (RFC 9864), the HTTP Message
-// Signatures name "ed25519" that directories written to WG-00 carry, and no alg at
-// all. A key whose alg names another algorithm is skipped, but it has no row yet:
-// each row records the index the selector picks and is always "accepted", so a row
-// whose skipped key comes first can hold no outcome of a Python or TypeScript
-// selector that does not read alg yet, and those selectors cannot list it as
-// pending. The Go selectors are held to the skip by wbakeyresolver_alg_test.go.
+// jwkAlgCases is each JWK alg value that names Ed25519, with its corpus row: the JOSE
+// names "EdDSA" (RFC 8037; WG-01 §5.5.1: "A JWK alg member, when present, follows
+// Section 4.4 of [JWK]") and "Ed25519" (RFC 9864) in any letter case, "ed25519"
+// included, the HTTP Message Signatures name that directories written to WG-00 carry,
+// and no alg at all.
+var jwkAlgCases = []struct{ label, seed, alg, note string }{
+	{
+		"jwk-alg-eddsa-selected", "alg-eddsa", "EdDSA",
+		"a key whose JWK alg is the JOSE name EdDSA is selected",
+	},
+	{
+		"jwk-alg-ed25519-selected", "alg-ed25519", "ed25519",
+		"a key whose JWK alg is ed25519, the HTTP Message Signatures name WG-00 directories carry, is selected",
+	},
+	{
+		"jwk-alg-fully-specified-ed25519-selected", "alg-fully-specified", "Ed25519",
+		"a key whose JWK alg is Ed25519, the fully specified JOSE name of RFC 9864, is selected",
+	},
+	{
+		"jwk-alg-absent-selected", "alg-absent", "",
+		"a key with no JWK alg is selected",
+	},
+	{
+		"jwk-alg-uppercase-eddsa-selected", "alg-uppercase-eddsa", "EDDSA",
+		"a key whose JWK alg is EDDSA is selected: the letter case of EdDSA is ignored",
+	},
+	{
+		"jwk-alg-lowercase-eddsa-selected", "alg-lowercase-eddsa", "eddsa",
+		"a key whose JWK alg is eddsa is selected: the letter case of EdDSA is ignored",
+	},
+	{
+		"jwk-alg-uppercase-ed25519-selected", "alg-uppercase-ed25519", "ED25519",
+		"a key whose JWK alg is ED25519 is selected: the letter case of Ed25519 is ignored",
+	},
+}
+
+// buildJWKAlgVectors pins that a key with each alg of jwkAlgCases is selected. A key
+// whose alg names another algorithm is skipped, but it has no row yet: each row records
+// the index the selector picks and is always "accepted", so a row whose skipped key comes
+// first can hold no outcome of a Python or TypeScript selector that does not read alg
+// yet, and those selectors cannot list it as pending. The Go selectors are held to the
+// skip by wbakeyresolver_alg_test.go.
 func buildJWKAlgVectors(t *testing.T) []activeKeyVector {
 	t.Helper()
-	withAlg := func(seed, alg string) kb {
-		return mutateActiveSelectable(seed, func(j *activeKeyJWK) { j.Alg = alg })
-	}
-	out := []activeKeyVector{
-		buildVector(t, activeKeyCase{
-			label: "jwk-alg-eddsa-selected",
-			note:  "a key whose JWK alg is the JOSE name EdDSA is selected",
-			keys:  []kb{withAlg("alg-eddsa", "EdDSA")},
-			want:  0,
-		}),
-		buildVector(t, activeKeyCase{
-			label: "jwk-alg-ed25519-selected",
-			note: "a key whose JWK alg is ed25519, the HTTP Message Signatures name WG-00 directories carry, " +
-				"is selected",
-			keys: []kb{withAlg("alg-ed25519", "ed25519")},
-			want: 0,
-		}),
-		buildVector(t, activeKeyCase{
-			label: "jwk-alg-fully-specified-ed25519-selected",
-			note:  "a key whose JWK alg is Ed25519, the fully specified JOSE name of RFC 9864, is selected",
-			keys:  []kb{withAlg("alg-fully-specified", "Ed25519")},
-			want:  0,
-		}),
-		buildVector(t, activeKeyCase{
-			label: "jwk-alg-absent-selected",
-			note:  "a key with no JWK alg is selected",
-			keys:  []kb{withAlg("alg-absent", "")},
-			want:  0,
-		}),
+	out := make([]activeKeyVector, 0, len(jwkAlgCases))
+	for _, c := range jwkAlgCases {
+		key := mutateActiveSelectable(c.seed, func(j *activeKeyJWK) { j.Alg = c.alg })
+		out = append(out, buildVector(t, activeKeyCase{label: c.label, note: c.note, keys: []kb{key}, want: 0}))
 	}
 	return out
 }

@@ -3744,11 +3744,16 @@ keep as evidence of what a directory published and check with `VerifyDirectoryRe
 
 **A JWK's `alg` is read.** RFC 7517 §4.4 makes a JWK's `alg` the algorithm the key is used
 with, WG-01 §5.5.1 has the member follow it, and one key is used with one algorithm (RFC 8725
-§3.1). A key whose `alg` is absent, `EdDSA` (RFC 8037), `Ed25519` (RFC 9864) or `ed25519` is an
-Ed25519 key, and a key with any other value is skipped as one of another `kty` is. `ed25519`
-stays because directories written to WG-00 carry it. The match is exact, because RFC 7517 makes
-`alg` case-sensitive. The key is skipped and the directory still counts, as WG-01 §5.5.1 asks a
-verifier to reject a malformed entry, not the directory.
+§3.1). A key whose `alg` is absent, empty, `EdDSA` (RFC 8037) or `Ed25519` (RFC 9864) is an
+Ed25519 key, and a key with any other value is skipped as one of another `kty` is. The letter case
+is ignored, so `ed25519`, which directories written to WG-00 carry, needs no case of its own. RFC
+7517 makes `alg` case-sensitive, but `kty` and `crv` already make the key Ed25519, `alg` only sets
+aside a key meant for another algorithm, and the JOSE registry admits no two names that differ only
+in letter case, short of an exception its experts state (RFC 7518 §7.1.1). The reader lowercases the
+value and compares it exactly: Unicode case folding would also accept U+017F for `s`, which
+lowercasing in Python and TypeScript does not, and the three SDKs have to read the same keys. The
+key is skipped and the directory still counts, as WG-01 §5.5.1 asks a verifier to reject a malformed
+entry, not the directory.
 
 **A trailing dot is not an origin.** `https://agent.example.` names the host
 `https://agent.example` names. WG-01 §5.5 compares identifiers after an RFC 3986 normalization

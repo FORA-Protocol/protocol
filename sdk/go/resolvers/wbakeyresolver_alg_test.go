@@ -14,14 +14,10 @@ import (
 	"github.com/FORA-Protocol/protocol/sdk/go/resolvers"
 )
 
-// The alg values a key-directory JWK reads as Ed25519: none, the JOSE names EdDSA
-// (RFC 8037) and Ed25519 (RFC 9864), and ed25519, the HTTP Message Signatures name
-// that directories written to WG-00 carry. Any other value names another algorithm,
-// the JOSE names in another letter case included.
-var (
-	jwkAlgsRead    = []string{"EdDSA", "Ed25519", "ed25519", ""}
-	jwkAlgsNotRead = []string{"RS256", "ES256", "EDDSA"}
-)
+// jwkAlgsNotRead holds alg values that are none of jwkAlgCases, so a key-directory JWK
+// that carries one is skipped. The last one spells EdDSA with U+017F, the long s, which
+// Unicode case folding takes for an s and lowercasing does not.
+var jwkAlgsNotRead = []string{"RS256", "ES256", "EdD\u017fA"}
 
 // TestJWKAlg_EveryKeyReaderReadsOnlyAKeyWhoseAlgNamesEd25519: every face that reads
 // a directory's keys reads a key whose alg names Ed25519 and skips one whose alg
@@ -30,8 +26,12 @@ var (
 // the second to be selected.
 func TestJWKAlg_EveryKeyReaderReadsOnlyAKeyWhoseAlgNamesEd25519(t *testing.T) {
 	t.Parallel()
-	for _, alg := range append(slices.Clone(jwkAlgsRead), jwkAlgsNotRead...) {
-		read := slices.Contains(jwkAlgsRead, alg)
+	algs := slices.Clone(jwkAlgsNotRead)
+	for _, c := range jwkAlgCases {
+		algs = append(algs, c.alg)
+	}
+	for _, alg := range algs {
+		read := !slices.Contains(jwkAlgsNotRead, alg)
 		name := alg
 		if alg == "" {
 			name = "absent"

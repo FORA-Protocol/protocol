@@ -75,16 +75,21 @@ func wbaPublicKey(k *forav1.JsonWebKey) (ed25519.PublicKey, error) {
 }
 
 // wbaKeyAlgReadable reports whether a key-directory JWK whose alg member is alg can
-// be read as an Ed25519 key: an absent alg, or exactly "EdDSA" (RFC 8037),
-// "Ed25519" (the fully specified name of RFC 9864) or "ed25519", the HTTP Message
-// Signatures name that directories written to WG-00 carry. WG-01 §5.5.1 has a JWK
-// alg member follow RFC 7517 §4.4, which makes it the algorithm the key is used
-// with and compares it case-sensitively, and one key is used with one algorithm
-// (RFC 8725 §3.1). Proto JSON decodes an alg of "" as an absent one, so it is read
-// as absent.
+// be read as an Ed25519 key: an absent alg or an empty one, which proto JSON decodes
+// alike, or "EdDSA" (RFC 8037) or "Ed25519" (the fully specified name of RFC 9864) in
+// any letter case. That includes "ed25519", the HTTP Message Signatures name that
+// directories written to WG-00 carry. WG-01 §5.5.1 has a JWK alg member follow RFC 7517
+// §4.4, which makes it the algorithm the key is used with, and one key is used with one
+// algorithm (RFC 8725 §3.1), so a key with any other alg is not read. The letter case is
+// ignored, though RFC 7517 calls the value case-sensitive, because kty and crv already
+// make the key Ed25519 and no letter case of these two names is another algorithm's.
+//
+// The value is lowercased and compared exactly. strings.EqualFold would also take U+017F,
+// the long s, for an s, which lowercasing in Python and TypeScript does not, and the
+// three SDKs have to read the same keys.
 func wbaKeyAlgReadable(alg string) bool {
-	switch alg {
-	case "", "EdDSA", "Ed25519", "ed25519":
+	switch strings.ToLower(alg) {
+	case "", "eddsa", "ed25519":
 		return true
 	default:
 		return false
@@ -142,9 +147,9 @@ type ActiveKeyScanOptions struct {
 // deliberate lenient SDK convention: RFC 7517/8037 specify the exact-case "OKP" /
 // "Ed25519", but all three SDKs accept any case IDENTICALLY so a case-varying
 // directory resolves the SAME key everywhere); a present x that base64url-decodes
-// to exactly 32 bytes; and an alg that is absent or exactly "EdDSA", "Ed25519" or
-// "ed25519" (a key whose alg names another algorithm is not an Ed25519 key). Any key
-// failing any check is skipped and iteration continues.
+// to exactly 32 bytes; and an alg that is absent, empty, or "EdDSA" or "Ed25519" in any
+// letter case (a key with any other alg is not an Ed25519 key). Any key failing any check
+// is skipped and iteration continues.
 //
 // SELECTION IS NOT NORMATIVE: the result is the first window-active key in document
 // order, which is this SDK's deterministic tie-break — NOT "the current key". The
