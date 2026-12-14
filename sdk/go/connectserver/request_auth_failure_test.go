@@ -17,12 +17,12 @@ package connectserver_test
 
 import (
 	"context"
-	"encoding/json"
 	"errors"
 	"fmt"
 	"net/http"
 	"net/http/httptest"
 	"reflect"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -202,7 +202,9 @@ func TestRequestAuthFailure_ASignedRequestCarriesNoRefusal(t *testing.T) {
 // at a time, wrapped the way the verifier wraps them, through the exported writer and
 // the generated client. The Signature-Agent rows carry each refusal's error, a member
 // rule's or not, and read INVALID. The last rows are the default arm: a sentinel this
-// mapping does not name, and an error nobody has defined, both read INVALID.
+// mapping does not name, and an error nobody has defined, both read INVALID. Each
+// refusal's message is its error's own text, except the four member rules', which is
+// the bad signature's.
 func TestRequestAuthFailure_EverySentinelMapsToOneReason(t *testing.T) {
 	t.Parallel()
 	wrap := func(sentinel error) error { return fmt.Errorf("%w: detail the reason must not carry", sentinel) }
@@ -234,6 +236,10 @@ func TestRequestAuthFailure_EverySentinelMapsToOneReason(t *testing.T) {
 		{"Signature-Agent required (a signer's refusal)", wrap(helpers.ErrSignatureAgentRequired), reasonInvalid},
 		{"an error nobody defined", errors.New("replay store unreachable"), reasonInvalid},
 	}
+	memberRules := []string{
+		"Signature-Agent form", "Signature-Agent member ignored",
+		"Signature-Agent not an origin", "Signature-Agent not the key directory",
+	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
@@ -242,6 +248,13 @@ func TestRequestAuthFailure_EverySentinelMapsToOneReason(t *testing.T) {
 			err := discoverAt(srv)
 			if got := requestAuthReasonOf(t, err); got != tc.want {
 				t.Errorf("reason = %v, want %v", got, tc.want)
+			}
+			wantMessage := tc.err.Error()
+			if slices.Contains(memberRules, tc.name) {
+				wantMessage = helpers.ErrSignatureVerify.Error()
+			}
+			if detail, _ := foraconnect.ErrorDetailFrom(err); detail.GetMessage() != wantMessage {
+				t.Errorf("message = %q, want %q", detail.GetMessage(), wantMessage)
 			}
 		})
 	}
@@ -311,14 +324,7 @@ func TestRequestAuthFailure_EnvelopeIsWhatConnectGoWrites(t *testing.T) {
 		t.Fatalf("connect-go ErrorWriter: %v", err)
 	}
 
-	var gotBody, wantBody map[string]any
-	if err := json.Unmarshal(ours.Body.Bytes(), &gotBody); err != nil {
-		t.Fatalf("our envelope is not JSON: %v", err)
-	}
-	if err := json.Unmarshal(theirs.Body.Bytes(), &wantBody); err != nil {
-		t.Fatalf("connect-go's envelope is not JSON: %v", err)
-	}
-	if !reflect.DeepEqual(gotBody, wantBody) {
+	if !reflect.DeepEqual(answerIn(t, ours.Body.Bytes()), answerIn(t, theirs.Body.Bytes())) {
 		t.Errorf("envelope differs from connect-go's:\n ours   %s\n theirs %s", ours.Body.Bytes(), theirs.Body.Bytes())
 	}
 }

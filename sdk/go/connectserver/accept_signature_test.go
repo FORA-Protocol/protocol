@@ -3,18 +3,21 @@ package connectserver_test
 // A refusal for a missing component, or for a form the Web Bot Auth profile does
 // not accept, answers 401 with an Accept-Signature field naming what the verifier
 // requires (WG-01 §5.3), so a WBA library can add the components and sign again.
-// A signature that is well formed but fails carries none. A Signature-Agent member
-// refusal also carries the reason token of the member rule that refused it.
+// A signature that is well formed but fails carries none. A refused Signature-Agent
+// member is answered with the body of a signature that does not verify; only the error
+// the observer receives carries the reason token of the rule that refused it.
 
 import (
 	"bytes"
 	"context"
 	"encoding/base64"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"net/http"
 	"os"
 	"path/filepath"
+	"reflect"
 	"testing"
 
 	"google.golang.org/protobuf/proto"
@@ -54,8 +57,9 @@ func TestReject_AcceptSignatureNamesWhatTheVerifierRequires(t *testing.T) {
 // not sent: their window is fixed, and the server checks freshness against the wall
 // clock. Each request is signed afresh by the SDK signer and then carries the row's
 // member (WBAMemberRow.Carry), so the server refuses it as the row records: the observer
-// receives the row's reason token, and the 401 carries the row's Accept-Signature and the
-// typed reason SIGNATURE_INVALID.
+// receives an error with the row's reason token and a text of its own, and the 401
+// carries the row's Accept-Signature and the body of a signature that does not verify
+// (badSignatureAnswer).
 func TestReject_ASignatureAgentRefusalCarriesTheRowsToken(t *testing.T) {
 	t.Parallel()
 	f := newServerFixture(t)
@@ -63,28 +67,62 @@ func TestReject_ASignatureAgentRefusalCarriesTheRowsToken(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	badSignature := badSignatureAnswer(t, f)
 	for _, r := range rows {
 		t.Run(r.Name, func(t *testing.T) {
 			obs := &capturedReject{}
 			p := newRejectProbe(t, f, foraserver.WithOnReject(obs.observe))
 			resp := p.post(t, asRow(p.signAs(f.signer), r))
-			if resp.Status != http.StatusUnauthorized {
-				t.Fatalf("status = %d, want 401", resp.Status)
-			}
-			if got := resp.Header.Get(helpers.AcceptSignatureHeader); got != r.ExpectedAcceptSignature {
-				t.Errorf("Accept-Signature = %q, want %q", got, r.ExpectedAcceptSignature)
-			}
-			want := forav1.RequestAuthFailureReason_REQUEST_AUTH_FAILURE_REASON_SIGNATURE_INVALID
-			if got := requestAuthReasonInBody(t, resp.Body); got != want {
-				t.Errorf("request_auth_failure = %v, want %v", got, want)
-			}
+			assertAnsweredAsBadSignature(t, resp, badSignature, r.ExpectedAcceptSignature)
 			token, err := vectorio.RefusalOf(r.Outcome)
 			if err != nil {
 				t.Fatal(err)
 			}
-			_ = stack.Refused(t, obs.last(), token)
+			observed := obs.last()
+			_ = stack.Refused(t, observed, token)
+			if observed.Error() == badSignature["message"] {
+				t.Errorf("the observer's error %q says no more than the answer", observed)
+			}
 		})
 	}
+}
+
+// assertAnsweredAsBadSignature requires a 401 with the body badSignature and the
+// Accept-Signature value accept.
+func assertAnsweredAsBadSignature(t *testing.T, resp harness.Reply, badSignature map[string]any, accept string) {
+	t.Helper()
+	if resp.Status != http.StatusUnauthorized {
+		t.Fatalf("status = %d, want 401", resp.Status)
+	}
+	if got := resp.Header.Get(helpers.AcceptSignatureHeader); got != accept {
+		t.Errorf("Accept-Signature = %q, want %q", got, accept)
+	}
+	if got := answerIn(t, resp.Body); !reflect.DeepEqual(got, badSignature) {
+		t.Errorf("answer = %v, want that of a signature that does not verify, %v", got, badSignature)
+	}
+}
+
+// badSignatureAnswer is what the server face answers a request whose one fault is that
+// its signature does not verify: a key other than f's signed it under f's keyid. The 401
+// carries a message, the typed reason SIGNATURE_INVALID and no Accept-Signature.
+func badSignatureAnswer(t *testing.T, f serverFixture) map[string]any {
+	t.Helper()
+	obs := &capturedReject{}
+	p := newRejectProbe(t, f, foraserver.WithOnReject(obs.observe))
+	resp := p.post(t, p.signAs(stack.SignerUnder(t, harness.Key(t, "stranger"), f.keyID)))
+	if err := obs.last(); !errors.Is(err, helpers.ErrSignatureVerify) {
+		t.Fatalf("refused with %v, want %v", err, helpers.ErrSignatureVerify)
+	}
+	assertAcceptSignature(t, resp, false)
+	want := forav1.RequestAuthFailureReason_REQUEST_AUTH_FAILURE_REASON_SIGNATURE_INVALID
+	if got := requestAuthReasonInBody(t, resp.Body); got != want {
+		t.Fatalf("request_auth_failure = %v, want %v", got, want)
+	}
+	answer := answerIn(t, resp.Body)
+	if message, _ := answer["message"].(string); message == "" {
+		t.Fatalf("the answer %v carries no message", answer)
+	}
+	return answer
 }
 
 // requestAuthReasonInBody reads the typed reason of a refusal's answer body as a Go

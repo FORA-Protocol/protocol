@@ -4,6 +4,7 @@ package connectserver_test
 
 import (
 	"context"
+	"encoding/json"
 	"net/http"
 	"sync"
 	"testing"
@@ -80,6 +81,16 @@ func (c *capturedReject) last() error {
 		return nil
 	}
 	return c.errs[len(c.errs)-1]
+}
+
+// answerIn decodes the body of a refusal, a Connect error.
+func answerIn(t *testing.T, body []byte) map[string]any {
+	t.Helper()
+	var answer map[string]any
+	if err := json.Unmarshal(body, &answer); err != nil {
+		t.Fatalf("the answer %q is not a Connect error: %v", body, err)
+	}
+	return answer
 }
 
 // serverFixture wires a signing keypair, its resolver, and the echo origin behind

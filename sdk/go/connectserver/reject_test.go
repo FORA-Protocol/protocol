@@ -7,17 +7,20 @@ package connectserver_test
 // handlers answer with, so the first test compares the two byte for byte.
 
 import (
-	"encoding/json"
 	"errors"
 	"fmt"
 	"net/http"
 	"net/http/httptest"
+	"reflect"
+	"strings"
 	"testing"
 
 	connectrpc "connectrpc.com/connect"
 
 	foraserver "github.com/FORA-Protocol/protocol/sdk/go/connectserver"
 	"github.com/FORA-Protocol/protocol/sdk/go/helpers"
+	"github.com/FORA-Protocol/protocol/sdk/go/internal/harness"
+	"github.com/FORA-Protocol/protocol/sdk/go/internal/harness/stack"
 )
 
 // TestWriteReject_MountAnswerIsTheExportedWriterAnswer is the load-bearing one. A
@@ -110,13 +113,7 @@ func TestWriteReject_StatusAgreesWithTheCodeItIsGiven(t *testing.T) {
 				t.Errorf("status = %d, want %d — the status and the body must name one verdict",
 					rec.Code, tc.want)
 			}
-			// map[string]any, not map[string]string: an Unauthenticated refusal also
-			// carries a details array, which is not a string.
-			var body map[string]any
-			if err := json.Unmarshal(rec.Body.Bytes(), &body); err != nil {
-				t.Fatalf("body is not the Connect error envelope: %v", err)
-			}
-			if body["code"] != tc.code.String() {
+			if body := answerIn(t, rec.Body.Bytes()); body["code"] != tc.code.String() {
 				t.Errorf("body code = %q, want %q — the body reports the verdict the caller passed",
 					body["code"], tc.code.String())
 			}
@@ -149,11 +146,7 @@ func TestWriteReject_CodeOutsideTheSeamIsRefusedNotTranslated(t *testing.T) {
 					rec.Code,
 				)
 			}
-			var body map[string]string
-			if err := json.Unmarshal(rec.Body.Bytes(), &body); err != nil {
-				t.Fatalf("body is not the Connect error envelope: %v", err)
-			}
-			if body["code"] != code.String() {
+			if body := answerIn(t, rec.Body.Bytes()); body["code"] != code.String() {
 				t.Errorf(
 					"body code = %q, want %q — the writer reports the verdict it was given, so a misuse stays visible",
 					body["code"],
@@ -178,8 +171,8 @@ func TestWriteReject_NeverAnswersSuccess(t *testing.T) {
 }
 
 // TestWriteReject_BodyCarriesOnlyCodeMessageAndTheTypedDetail pins the response shape
-// now that it is a public contract. The message is the error's own text, so a caller
-// learns what it publishes by rejecting with a wrapped internal error. An
+// now that it is a public contract. Each case's message is its error's own text, so a
+// caller learns what it publishes by rejecting with a wrapped internal error. An
 // Unauthenticated refusal adds exactly one details entry, the fora.v1.ErrorDetail
 // carrying the typed reason; a resource-limit refusal adds nothing. No other key
 // leaves either way.
@@ -199,10 +192,7 @@ func TestWriteReject_BodyCarriesOnlyCodeMessageAndTheTypedDetail(t *testing.T) {
 			rec := httptest.NewRecorder()
 			foraserver.WriteReject(rec, tc.code, tc.err)
 
-			var body map[string]any
-			if uerr := json.Unmarshal(rec.Body.Bytes(), &body); uerr != nil {
-				t.Fatalf("unmarshal body: %v", uerr)
-			}
+			body := answerIn(t, rec.Body.Bytes())
 			assertEnvelopeKeys(t, body, tc.wantDetails)
 			if body["message"] != tc.err.Error() {
 				t.Errorf("message = %v, want the error's own text %q", body["message"], tc.err.Error())
@@ -213,6 +203,65 @@ func TestWriteReject_BodyCarriesOnlyCodeMessageAndTheTypedDetail(t *testing.T) {
 			}
 		})
 	}
+}
+
+// TestWriteReject_ARefusedMemberReadsAsABadSignature: the writer takes the error and the
+// code from its caller. For a refused Signature-Agent member, a request's or a delivery
+// proof's, and whichever code it is given, the body is the body for a signature that does
+// not verify.
+func TestWriteReject_ARefusedMemberReadsAsABadSignature(t *testing.T) {
+	t.Parallel()
+	const value = "https://agent.example/keys"
+	for name, refused := range map[string]error{
+		"request": fmt.Errorf("%w: %q", helpers.ErrSignatureAgentNotKeyDirectory, value),
+		"proof":   refusedProof(t, value),
+	} {
+		if !strings.Contains(refused.Error(), value) {
+			t.Fatalf("%s: the error %q does not name the member it refused", name, refused)
+		}
+		for _, code := range []connectrpc.Code{
+			connectrpc.CodeUnauthenticated,
+			connectrpc.CodeInvalidArgument,
+			connectrpc.CodeResourceExhausted,
+		} {
+			t.Run(name+"/"+code.String(), func(t *testing.T) {
+				got, want := rejectBodyOf(t, code, refused), rejectBodyOf(t, code, helpers.ErrSignatureVerify)
+				if !reflect.DeepEqual(got, want) {
+					t.Errorf("body = %v, want that of a signature that does not verify, %v", got, want)
+				}
+			})
+		}
+	}
+}
+
+// refusedProof is what the delivery-proof verifier answers a proof the SDK signed, once
+// its Signature-Agent member is replaced by one that names value.
+func refusedProof(t *testing.T, value string) error {
+	t.Helper()
+	const url = "https://cdn.example/doc"
+	now := harness.NewClock(t).Now()
+	key := harness.Key(t, "refused-proof")
+	signer, keyID := stack.Signer(t, key)
+	proof, err := helpers.SignAgentBinding(t.Context(), signer, key.Public, helpers.PoPOptions{
+		URL: url, Created: now.Unix(), Expires: now.Unix() + 60, SignatureAgent: harness.AgentDirectory,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	h := http.Header{}
+	proof.Apply(h)
+	h.Set(helpers.SignatureAgentHeader, `sig1="`+value+`"`)
+	_, err = helpers.VerifyAgentBinding(http.MethodGet, url, h, keyID, helpers.PoPVerifyOptions{Now: now})
+	_ = stack.Refused(t, err, string(helpers.PoPBadSignatureAgent))
+	return err
+}
+
+// rejectBodyOf is the decoded body the writer gives the refusal err under code.
+func rejectBodyOf(t *testing.T, code connectrpc.Code, err error) map[string]any {
+	t.Helper()
+	rec := httptest.NewRecorder()
+	foraserver.WriteReject(rec, code, err)
+	return answerIn(t, rec.Body.Bytes())
 }
 
 // assertEnvelopeKeys checks that body holds code, message and, when wanted, details.

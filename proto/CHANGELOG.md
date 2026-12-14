@@ -2,6 +2,17 @@
 
 ## Unreleased
 
+**A refused Signature-Agent member's 401 no longer says which rule refused it (Go SDK behavior and
+docs; no wire change).** `connectserver.WriteReject`, which writes every refusal of the Go server's
+verify face, answers a refused `Signature-Agent` member with the message of a signature that does not
+verify, in the Connect envelope and in `ErrorDetail.message`.
+`REQUEST_AUTH_FAILURE_REASON_SIGNATURE_INVALID` and `Accept-Signature` stay. Before, the message was
+the verifier's own error, which named the rule and could quote the refused value. It answers a
+delivery proof refused as `bad_signature_agent` with that message too. The rule and its token stay in
+the error that a `connectserver.WithOnReject` observer receives, so a server that wants them in its
+log sets that option. The Python SDK writes no 401 of its own, and the TypeScript Hono middleware
+answers fixed text, so neither changes.
+
 **Every tamper row of `multisig-chain-vectors.json` has its untampered control (corpora and tests;
 no wire change).** The rows refused for a check past the member rule, a corrupted first
 signature, a repointed member, a broker signature covering the agent's member, and an
@@ -87,7 +98,7 @@ are each a `helpers.RefusalError` now, carrying the token of its rule: `signatur
 `WithOnReject` observer), and that the Broker purchase check makes. `helpers.VerifyAgentBinding`
 still refuses a delivery proof's member as `bad_signature_agent`, and keeps the member's error,
 which carries the rule's token, as the cause (`helpers.PoPError.Err`). `errors.Is` still matches
-each error, and no message changes. The Python and TypeScript SDKs are unchanged.
+each error, and no error text changes. The Python and TypeScript SDKs are unchanged.
 
 **Profile 1.1: subscription entitlements travel in a presentation addressed to one recipient
 (additive wire change).** `Delegation` gains `presentation` (field 12), the agent's
@@ -635,7 +646,7 @@ with a typed Go error, `ErrSignatureAgentNotKeyDirectory` for another path, a qu
 and `ErrSignatureAgentNotOrigin` for another scheme or a malformed authority. A member that
 carries parameters, `type=directory` included, is ignored, so a signature whose covered member
 carries any is refused with `ErrSignatureAgentIgnored`. All three refusals answer 401 with
-`Accept-Signature`, and the error message names the rule; the wire `request_auth_failure` reason
+`Accept-Signature`, and the Go error names the rule; the wire `request_auth_failure` reason
 stays `REQUEST_AUTH_FAILURE_REASON_SIGNATURE_INVALID`. `VerifiedRequest` and
 `VerifiedAgentBinding` gain `KeyDirectory`, the URL; `SignatureAgent` stays its origin, whose
 host is the signer's identity. The new corpus `wba-signature-agent-vectors.json` records, for

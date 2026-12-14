@@ -62,7 +62,8 @@ const PoPAcceptSignature = `sig1=("@method" "@target-uri" "signature-agent";key=
 // Signature-Agent the profile refuses — and empty otherwise. Err is the error the check
 // refused with, or nil; for PoPBadSignatureAgent it carries the Signature-Agent error of
 // the member rule that refused it: errors.Is matches that error, and RefusalReason(e.Err)
-// reads its token.
+// reads its token. Error's text carries Err's, which names the rule, so it is for the
+// verifier's log: an edge answers with Reason and AcceptSignature, never with that text.
 type PoPError struct {
 	Reason          PoPFailure
 	AcceptSignature string

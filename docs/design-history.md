@@ -3717,7 +3717,7 @@ refusal's cause (`PoPError.Err`), where `helpers.RefusalReason` reads the rule's
 verifier's log. Answering the four member tokens on a proof, as a request's error carries them, was
 proposed and declined.
 
-**The member rules share the coarse wire reason.** A refused member is answered
+**The member rules share the coarse wire reason and message.** A refused member is answered
 `SIGNATURE_INVALID`, the reason of a signature that does not verify, with `Accept-Signature`. A
 value of its own for the four rules was proposed, since they share a remedy `Accept-Signature`
 cannot state, and declined. `RequestAuthFailureReason` names what the caller does next, never
@@ -3725,10 +3725,12 @@ which check failed, and a reason per check or per family of checks would let any
 the open-source verifier tell from the typed reason which check stopped a request. For a refused
 member the next step is the one for any invalid signature: send a valid one. The rule's token
 stays in the error, where `helpers.RefusalReason` reads it for the server's log; in Go, a
-`connectserver.WithOnReject` observer receives that error. The refusal's message still names the
-rule, as the authentication page says. A token string beside the enum was declined too: clients
-branch on the typed reason, never on a string (see "Failure as a typed contract: `ErrorDetail`,
-not strings").
+`connectserver.WithOnReject` observer receives that error. The refusal's message follows: it is
+the message of a signature that does not verify, because a message that named the rule would give
+away what the typed reason withholds. `Accept-Signature` still marks a refusal that signing again
+can fix: it states the components and the form the verifier requires, and no rule. A token string
+beside the enum was declined too: clients branch on the typed reason, never on a string (see
+"Failure as a typed contract: `ErrorDetail`, not strings").
 
 **The directory proof is optional.** WG-01 Appendix B.1 lets a verifier use a key it resolved
 from the directory itself whether or not the response carries valid proof. A request signature

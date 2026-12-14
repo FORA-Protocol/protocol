@@ -109,6 +109,10 @@ Behavior that changes without a change of signature:
   `helpers.CheckHTTPSOrigin`, the signers and the request verifiers, and
   `helpers.VerifyAgentBinding` refuses a delivery proof whose member names such a host as
   `bad_signature_agent`.
+- `connectserver.WriteReject`, and so every handler of that package, answers a refused
+  `Signature-Agent` member with the message of `helpers.ErrSignatureVerify` in place of the error's
+  own text. A `connectserver.WithOnReject` observer still receives the error, where
+  `helpers.RefusalReason` reads the rule.
 - A signature's lifetime is at most 24 hours (`helpers.MaxAcceptedSignatureLifetime`), the
   number of signatures on a request is at most 8 when the verifier sets no budget
   (`helpers.DefaultMaxSignatures`), and a signature may lead the verifier's clock by at most
