@@ -75,9 +75,7 @@ def _refused_by_the_schema(
     return caught.value
 
 
-def test_register_addresses_the_rpc_and_stamps_ver(
-    face: Face, peer: Peer, client: ClientFactory
-) -> None:
+def test_register_addresses_the_rpc(face: Face, peer: Peer, client: ClientFactory) -> None:
     peer.answer(Answer.json({**_REGISTERED, "active": True}))
     resp = face.run(
         client(peer, role="account").register(
@@ -87,7 +85,6 @@ def test_register_addresses_the_rpc_and_stamps_ver(
     assert resp.billing_ref == "acct-1"
     assert peer.requests[0].path == "/fora.v1.ExchangeService/Register"
     body = peer.only().json()
-    assert body["ver"] == "1.0"
     assert body["exchange"] == peer.host
     # No idempotency key is minted: the message carries none.
     assert "idempotency_key" not in body
@@ -244,7 +241,6 @@ def test_get_account_status_reads_an_accountless_answer_as_normal(
     assert resp.billing_ref == ""
     assert resp.active is False
     assert peer.requests[0].path == "/fora.v1.ExchangeService/GetAccountStatus"
-    assert peer.only().json()["ver"] == "1.0"
 
 
 def test_account_verbs_refuse_an_unaddressed_request(

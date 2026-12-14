@@ -45,11 +45,10 @@ const exportFor: Record<string, keyof typeof wire> = {
 	AcceptSignatureHeader: "AcceptSignatureHeader",
 };
 
-// The two Accept-Signature values are not constants in any SDK: they are what
-// acceptSignature(entitlement) renders, so the vector pins the function's output.
+// The Accept-Signature value is not a constant in any SDK: it is what acceptSignature
+// renders, so the vector pins the function's output.
 const computed: Record<string, string> = {
-	AcceptSignature: acceptSignature(false),
-	AcceptSignatureWithEntitlement: acceptSignature(true),
+	AcceptSignature: acceptSignature(),
 };
 
 describe("sdk/ts wire constants match the sdk/go oracle vectors", () => {

@@ -217,25 +217,23 @@ export function coversComponent(set: readonly CoveredComponent[], c: CoveredComp
 }
 
 /** The components a FORA RPC signature must cover beyond its own Signature-Agent member,
- * which is checked on its own, and beyond x-entitlement-token, required only when the
- * request carries one. */
+ * which is checked on its own. */
 export const REQUIRED_RPC_COMPONENTS = ["@method", "@target-uri", "content-digest", "authorization"] as const;
 
-/** The entitlement-token header in covered-component (lowercase) form. When a request
- * carries it, the signature must cover it. */
-export const ENTITLEMENT_COVERED = "x-entitlement-token";
+// The covered set of a FORA RPC signature labelled label: the FORA RPC components and
+// the signature's own Signature-Agent member.
+export function rpcCovered(label: string): CoveredComponent[] {
+	return [...REQUIRED_RPC_COMPONENTS.map(plain), keyed(SIGNATURE_AGENT, label)];
+}
 
 const SIGNATURE_AGENT = "signature-agent";
 
 /** acceptSignature renders the Accept-Signature value a FORA verifier answers a refused
  * RPC signature with: the components a FORA RPC signature must cover, the dictionary
  * form of Signature-Agent, and the created, expires and tag parameters (RFC 9421 §5.1,
- * WG-00 §5.3). `entitlement` adds x-entitlement-token, for a request carrying that
- * header. */
-export function acceptSignature(entitlement: boolean): string {
-	const covered = [...REQUIRED_RPC_COMPONENTS.map(plain), keyed(SIGNATURE_AGENT, "sig1")];
-	if (entitlement) covered.push(plain(ENTITLEMENT_COVERED));
-	return `sig1=(${covered.map(renderComponent).join(" ")});created;expires;tag="${WBATag}"`;
+ * WG-00 §5.3). */
+export function acceptSignature(): string {
+	return `sig1=(${rpcCovered("sig1").map(renderComponent).join(" ")});created;expires;tag="${WBATag}"`;
 }
 
 // --- why a signature was refused -------------------------------------------------------
@@ -271,12 +269,11 @@ export type Refusal =
 export function acceptSignatureFor(r: Refusal): string | undefined {
 	switch (r.kind) {
 		case "missing_component":
-			return acceptSignature(r.component === ENTITLEMENT_COVERED);
 		case "unsigned":
 		case "tag":
 		case "form":
 		case "not_origin":
-			return acceptSignature(false);
+			return acceptSignature();
 		default:
 			return undefined;
 	}

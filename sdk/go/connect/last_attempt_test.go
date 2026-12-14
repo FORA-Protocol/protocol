@@ -109,8 +109,8 @@ func reportsTheSecondAnswer(t *testing.T) {
 	if cerr.Code != connectrpc.CodeUnauthenticated {
 		t.Errorf("Code = %v, want unauthenticated", cerr.Code)
 	}
-	if got := fieldValue(cerr.Header, helpers.AcceptSignatureHeader); got != helpers.AcceptSignature(false) {
-		t.Errorf("Accept-Signature = %q, want %q", got, helpers.AcceptSignature(false))
+	if got := fieldValue(cerr.Header, helpers.AcceptSignatureHeader); got != helpers.AcceptSignature() {
+		t.Errorf("Accept-Signature = %q, want %q", got, helpers.AcceptSignature())
 	}
 	if got := cerr.Header.Values("Retry-After"); got != nil {
 		t.Errorf("Retry-After = %q, want none: it was the earlier attempt's", got)

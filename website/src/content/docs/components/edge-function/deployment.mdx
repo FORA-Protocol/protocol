@@ -224,7 +224,7 @@ npx wrangler deploy --env production
 
 ## The Provider's Own Documents
 
-`/.well-known/fora.json` and `/rsl.txt` are files on the provider's origin. The edge function forwards both addresses there for every client, ahead of all its checks, and has no setting for either: see [fora.json and rsl.txt Pass-Through](/components/edge-function/overview/#forajson-and-rsltxt-pass-through). The origin's `Cache-Control` reaches the agent unchanged, so the provider decides how long a document may be cached, and a change to either file takes effect without redeploying anything.
+`/.well-known/fora.json` and `/rsl.txt` are files on the provider's origin. The edge function forwards both addresses there for every client, ahead of all its checks, and has no setting for either: see [fora.json and rsl.txt Pass-Through](/components/edge-function/overview/#forajson-and-rsltxt-pass-through). The origin's `Cache-Control` reaches the agent unchanged, so the provider decides how long a document may be cached, within the bound a publisher's `fora.json` carries ([Who may issue](/protocol/authentication/#who-may-issue-and-which-scopes-unlock-a-term)), and a change to either file takes effect without redeploying anything.
 
 ## Preventing Edge Function Bypass
 

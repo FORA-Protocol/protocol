@@ -39,7 +39,6 @@ export {
 	type Checked,
 	type ComponentParam,
 	type CoveredComponent,
-	ENTITLEMENT_COVERED,
 	type Refusal,
 } from "./wba.ts";
 
@@ -75,12 +74,6 @@ export type VerifyRequestHeaders = {
 	authorization?: string;
 	/** The Signature-Agent dictionary naming each signer's key directory. */
 	"signature-agent"?: string;
-	/**
-	 * The entitlement-token header (mirrors Go entitlementHeaderLower). When present, the
-	 * covered set MUST commit to it; omit/empty when the request carries no entitlement.
-	 * Format-neutral — JWT/opaque token; coverage is enforced, contents are not.
-	 */
-	"x-entitlement-token"?: string;
 };
 
 /** Inputs for verifyRequestServer — the request material plus the injected boundary. */

@@ -187,7 +187,7 @@ func negHandBaseWith(t *testing.T, seed []byte, authorization, agentHeader strin
 	if err != nil {
 		t.Fatalf("neg by hand: signer: %v", err)
 	}
-	return req, signer, requestSigParams(req, "sig1", signer, SignOptions{Created: negCreated, Expires: negExpires})
+	return req, signer, requestSigParams("sig1", signer, SignOptions{Created: negCreated, Expires: negExpires})
 }
 
 // verifyNegOutcome drives the REAL Go verify path (VerifyMultisigRequestResolved,

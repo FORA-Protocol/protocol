@@ -2,7 +2,7 @@
 #
 # The npm-installed tools of the gates, and the step those gates share
 # (gate-ts-format.sh, gate-ts-lint.sh, gate-ts-types.sh, gate-astro-types.sh,
-# gate-duplication.sh and gate-api-ts.sh).
+# gate-proto-prose.sh, gate-duplication.sh and gate-api-ts.sh).
 #
 # Each tool is pinned by a lockfile: biome and tsc by sdk/ts/package-lock.json, jscpd,
 # API Extractor, and the TypeScript parser and Astro compiler that the

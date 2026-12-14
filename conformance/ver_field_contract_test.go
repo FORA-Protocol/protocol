@@ -2,8 +2,8 @@ package conformance
 
 // Structural guard for the `ver` envelope field's documented contract.
 //
-// Every message of the wire contract carries `ver` at field 1, and the value is
-// "1.0". That was true before this guard existed too — but only ONE of the 29
+// Every message of the wire contract carries `ver` at field 1. When this guard
+// was written the value was "1.0" on every message, but only ONE of the 29
 // fields said so: WellKnownManifest.ver. Of the other 28, twenty-seven read only
 // "Protocol version" or "FORA protocol version", and DiscoveryResponse.ver
 // carried no comment at all.

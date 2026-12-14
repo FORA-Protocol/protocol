@@ -51,7 +51,7 @@ func profileRequest(t *testing.T, body []byte, signatureAgent string) *http.Requ
 func rawSign(t *testing.T, req *http.Request, signer helpers.Signer, edit func(*helpers.RawSignature)) {
 	t.Helper()
 	raw := helpers.RawSignature{
-		Label: "sig1", Covered: helpers.FORACovered(req, "sig1"),
+		Label: "sig1", Covered: helpers.FORACovered("sig1"),
 		Created: tCreated, Expires: tExpires, Tag: helpers.WBATag,
 	}
 	if edit != nil {

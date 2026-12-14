@@ -2,13 +2,13 @@
   "manifest_version": [
     {
       "name": "current",
-      "ver": "1.0",
+      "ver": "1.1",
       "present": true,
       "outcome": "accepted"
     },
     {
       "name": "same_major_next_minor",
-      "ver": "1.1",
+      "ver": "1.2",
       "present": true,
       "outcome": "accepted"
     },

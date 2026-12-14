@@ -49,7 +49,9 @@ MAX_SIGNATURE_LIFETIME = 300
 #: directory (WG-00 §5.2.1).
 _DIRECTORY_TYPE = "directory"
 _SIGNATURE_AGENT = "signature-agent"
-_ENTITLEMENT = "x-entitlement-token"
+#: The components a FORA RPC signature must cover beyond the Web Bot Auth base. The
+#: signature's own Signature-Agent member is checked by signature_directory.
+_RPC_COMPONENTS: tuple[str, ...] = ("@method", "@target-uri", "content-digest", "authorization")
 _ASCII_LOW = 0x21
 _ASCII_HIGH = 0x80
 
@@ -337,18 +339,18 @@ def signature_directory(headers: Mapping[str, str], p: SigParams, sig_count: int
     return _directory_from_member(member, key)
 
 
-def accept_signature(entitlement: bool = False) -> str:
+def _rpc_covered(label: str) -> tuple[sfv.Item, ...]:
+    """The covered set of a FORA RPC signature labelled ``label``: the components in
+    ``_RPC_COMPONENTS`` and the signature's own Signature-Agent member."""
+    return (*plain(*_RPC_COMPONENTS), signature_agent_component(label))
+
+
+def accept_signature() -> str:
     """The Accept-Signature value a FORA verifier answers a refused RPC signature with:
     the components a FORA RPC signature must cover, the dictionary form of
     Signature-Agent, and the created, expires and tag parameters (RFC 9421 §5.1,
-    WG-00 §5.3). ``entitlement`` adds ``x-entitlement-token``, for a request carrying
-    that header."""
-    covered = [
-        *plain("@method", "@target-uri", "content-digest", "authorization"),
-        signature_agent_component("sig1"),
-    ]
-    if entitlement:
-        covered.append(component(_ENTITLEMENT))
+    WG-00 §5.3)."""
+    covered = _rpc_covered("sig1")
     listed = " ".join(render_component(c) for c in covered)
     return f'sig1=({listed});created;expires;tag="{WBATag}"'
 
@@ -364,9 +366,8 @@ def accept_signature_for(exc: BaseException) -> str | None:
     is well formed and fails for any other reason: a malformed Signature-Input, a bad
     signature, an unknown key, a stale window, a replay, a hop budget or a broken chain.
     """
-    if isinstance(exc, MissingComponentError):
-        return accept_signature(exc.component == _ENTITLEMENT)
     refused_form = (
+        MissingComponentError,
         MissingSignatureInputError,
         MissingSignatureError,
         SignatureTagError,
@@ -374,5 +375,5 @@ def accept_signature_for(exc: BaseException) -> str | None:
         SignatureAgentNotOriginError,
     )
     if isinstance(exc, refused_form):
-        return accept_signature(False)
+        return accept_signature()
     return None

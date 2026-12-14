@@ -116,8 +116,8 @@ type signatureCheck struct {
 
 // verifySingleSignature runs the full per-signature validation chain (alg, which
 // when present must be ed25519; the Web Bot Auth tag; the FORA RPC components; the
-// signature's own Signature-Agent member; entitlement coverage; the created/expires
-// window; content-digest; then the key the member's directory publishes and the
+// signature's own Signature-Agent member; the created/expires window;
+// content-digest; then the key the member's directory publishes and the
 // Ed25519 check over the signature base). Shared by the single-sig and multisig
 // paths so both judge a signature by identical rules. sigCount is the number of
 // signatures on the request: the legacy String form of Signature-Agent is accepted
@@ -146,15 +146,11 @@ func (c signatureCheck) checkParameters() error {
 }
 
 // checkRequest judges what the signature covers of the request: its Signature-Agent
-// member, which it returns, the entitlement header, the created/expires window and
-// the content digest.
+// member, which it returns, the created/expires window and the content digest.
 func (c signatureCheck) checkRequest() (string, error) {
 	now := clock.At(c.opts.Now)
 	directory, err := signatureDirectory(c.req.Header, c.params, c.sigCount)
 	if err != nil {
-		return "", err
-	}
-	if err := enforceEntitlementCoverage(c.req.Header, c.params.Covered); err != nil {
 		return "", err
 	}
 	limits := windowLimits{
@@ -220,25 +216,6 @@ func enforceRequiredComponents(covered []CoveredComponent) error {
 		}
 	}
 	return nil
-}
-
-// enforceEntitlementCoverage requires the signature to commit to the
-// entitlement-token header iff it is present (absent → no constraint; present
-// without coverage → rejection, so an unsigned entitlement token cannot be
-// slipped under a valid signature). Format-neutral: it checks coverage, never
-// the token's contents, so it holds identically for JWT/opaque tokens.
-func enforceEntitlementCoverage(h http.Header, covered []CoveredComponent) error {
-	// Every field line under the name, joined — see entitlementValue for why the
-	// first one alone is shadowable.
-	if entitlementValue(h) == "" {
-		return nil
-	}
-	for _, c := range covered {
-		if strings.ToLower(c.Name) == entitlementHeaderLower {
-			return nil
-		}
-	}
-	return &MissingComponentError{Component: entitlementHeaderLower}
 }
 
 // windowLimits are the effective limits on a signature's window.

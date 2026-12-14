@@ -41,12 +41,12 @@
     },
     "requester_domain": {
       "default": "",
-      "description": "Requester.domain of the request. Non-empty (see AgentRequestAcceptance).",
+      "description": "Requester.domain of the request (non-empty requester rule: see\n AgentAcceptance).",
       "type": "string"
     },
     "requester_id": {
       "default": "",
-      "description": "Requester.id of the request. Non-empty (see AgentRequestAcceptance).",
+      "description": "Requester.id of the request (non-empty requester rule: see AgentAcceptance).",
       "type": "string"
     }
   },

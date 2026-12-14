@@ -84,11 +84,11 @@ describe("answerHeaders", () => {
 describe("every site that builds a failure from an RPC answer", () => {
 	test("an envelope refusal names what the verifier requires", () => {
 		const err = thrownCallError(() =>
-			decodeResponse("discover", answer(401, UNAUTHENTICATED, { [AcceptSignatureHeader]: acceptSignature(false) })),
+			decodeResponse("discover", answer(401, UNAUTHENTICATED, { [AcceptSignatureHeader]: acceptSignature() })),
 		);
 		expect(err.kind).toBe("refused");
 		expect(err.status).toBe(401);
-		expect(err.headers.get(AcceptSignatureHeader)).toBe(acceptSignature(false));
+		expect(err.headers.get(AcceptSignatureHeader)).toBe(acceptSignature());
 		expectNotRendered(err);
 	});
 
@@ -101,12 +101,12 @@ describe("every site that builds a failure from an RPC answer", () => {
 	test("a strictly refused envelope keeps its fields", () => {
 		const envelope = JSON.stringify(unauthenticated("not signed", { bogus: true }));
 		const err = thrownCallError(() =>
-			decodeResponse("discover", answer(401, envelope, { [AcceptSignatureHeader]: acceptSignature(false) }), true),
+			decodeResponse("discover", answer(401, envelope, { [AcceptSignatureHeader]: acceptSignature() }), true),
 		);
 		expect(err.kind).toBe("malformed");
 		expect(err.code).toBe("unauthenticated");
 		expect(err.status).toBe(401);
-		expect(err.headers.get(AcceptSignatureHeader)).toBe(acceptSignature(false));
+		expect(err.headers.get(AcceptSignatureHeader)).toBe(acceptSignature());
 	});
 
 	test("a refusal nested too deep keeps its fields", () => {
@@ -152,14 +152,14 @@ describe("the RPC leg, over a socket", () => {
 		peer.answer(
 			Answer.bytes(UNAUTHENTICATED, 401, {
 				"content-type": "application/json",
-				[AcceptSignatureHeader]: acceptSignature(false),
+				[AcceptSignatureHeader]: acceptSignature(),
 			}),
 		);
 
 		const err = await callError(client(peer).discover({ exchange: peer.host }));
 
 		expect(err.status).toBe(401);
-		expect(err.headers.get(AcceptSignatureHeader)).toBe(acceptSignature(false));
+		expect(err.headers.get(AcceptSignatureHeader)).toBe(acceptSignature());
 	});
 
 	test("a field sent on two lines reads as one joined value", async ({ peer, client }) => {

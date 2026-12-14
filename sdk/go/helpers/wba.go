@@ -375,15 +375,9 @@ func ownMemberKey(keyed []string, label string) (string, error) {
 // AcceptSignature renders the Accept-Signature value a FORA verifier answers a
 // refused RPC signature with: the components a FORA RPC signature must cover, the
 // dictionary form of Signature-Agent, and the created, expires and tag
-// parameters (RFC 9421 §5.1, WG-01 §5.3). entitlement adds x-entitlement-token,
-// for a request carrying that header.
-func AcceptSignature(entitlement bool) string {
-	covered := append(plainComponents("@method", "@target-uri", "content-digest", "authorization"),
-		signatureAgentComponent("sig1"))
-	if entitlement {
-		covered = append(covered, CoveredComponent{Name: entitlementHeaderLower})
-	}
-	return "sig1=(" + quotedList(covered) + `);created;expires;tag="` + WBATag + `"`
+// parameters (RFC 9421 §5.1, WG-01 §5.3).
+func AcceptSignature() string {
+	return "sig1=(" + quotedList(coveredFor("sig1")) + `);created;expires;tag="` + WBATag + `"`
 }
 
 // AcceptSignatureFor returns the Accept-Signature value a verifier answers err
@@ -398,13 +392,11 @@ func AcceptSignature(entitlement bool) string {
 // for a signature that is well formed and fails for any other reason: a bad
 // signature, an unknown key, a stale window or a replay.
 func AcceptSignatureFor(err error) (string, bool) {
-	var missing *MissingComponentError
 	switch {
-	case errors.As(err, &missing):
-		return AcceptSignature(missing.Component == entitlementHeaderLower), true
-	case errors.Is(err, ErrMissingSignatureInput), errors.Is(err, ErrMissingSignature),
-		errors.Is(err, ErrSignatureTag), wbadir.MemberRule(RefusalReason(err)):
-		return AcceptSignature(false), true
+	case errors.Is(err, ErrMissingRequiredComponent), errors.Is(err, ErrMissingSignatureInput),
+		errors.Is(err, ErrMissingSignature), errors.Is(err, ErrSignatureTag),
+		wbadir.MemberRule(RefusalReason(err)):
+		return AcceptSignature(), true
 	default:
 		return "", false
 	}

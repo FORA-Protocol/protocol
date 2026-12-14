@@ -30,7 +30,8 @@ func serveVersionedManifest(p *harness.Peer, ver *string, endpoint string) {
 // A manifest at the same major and a higher minor is accepted: a minor revision
 // of the manifest is additive, so a reader keeps reading.
 func TestWellKnownEndpointResolver_acceptsASameMajorHigherMinor(t *testing.T) {
-	ver := "1.1"
+	major, _, _ := strings.Cut(helpers.WellKnownManifestVersion, ".")
+	ver := major + ".999"
 	srv := harness.NewPeer(t)
 	serveVersionedManifest(srv, &ver, srv.URL+"/fora.v1.ExchangeService")
 	got, err := resolveServed(srv)

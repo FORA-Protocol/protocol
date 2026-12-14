@@ -31,11 +31,6 @@ func TestReadWBADirectoryRefusals(t *testing.T) {
 			resolvers.ErrMediaTypeRefused,
 		},
 		{
-			"key carrying a kid",
-			served{body: `{"keys":[{"kid":"k1","kty":"OKP"}]}`, contentType: resolvers.WBADirectoryMediaType},
-			helpers.ErrStrictViolation,
-		},
-		{
 			"lower camel member",
 			served{
 				body:        `{"revocationUrl":"https://agent.example/r.json"}`,

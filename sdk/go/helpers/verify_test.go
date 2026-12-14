@@ -14,7 +14,7 @@ import (
 
 func TestVerifyRequest_roundTrip(t *testing.T) {
 	body := []byte(`{"offer_id":"of_1"}`)
-	req, pub := signFixture(t, body, nil)
+	req, pub := signFixture(t, body)
 	vr, err := helpers.VerifyRequest(req, body, pub, helpers.VerifyOptions{Now: tNow})
 	if err != nil {
 		t.Fatalf("VerifyRequest: %v", err)
@@ -33,19 +33,9 @@ func TestVerifyRequest_roundTrip(t *testing.T) {
 	}
 }
 
-func TestVerifyRequest_roundTripWithEntitlementToken(t *testing.T) {
-	body := []byte("x")
-	req, pub := signFixture(t, body, func(r *http.Request) {
-		r.Header.Set("X-Entitlement-Token", "tok")
-	})
-	if _, err := helpers.VerifyRequest(req, body, pub, helpers.VerifyOptions{Now: tNow}); err != nil {
-		t.Fatalf("VerifyRequest with entitlement token: %v", err)
-	}
-}
-
 func TestVerifyRequest_tamperedBody(t *testing.T) {
 	body := []byte("original")
-	req, pub := signFixture(t, body, nil)
+	req, pub := signFixture(t, body)
 	_, err := helpers.VerifyRequest(req, []byte("tampered"), pub, helpers.VerifyOptions{Now: tNow})
 	if !errors.Is(err, helpers.ErrDigestMismatch) {
 		t.Errorf("err = %v, want ErrDigestMismatch", err)
@@ -54,7 +44,7 @@ func TestVerifyRequest_tamperedBody(t *testing.T) {
 
 func TestVerifyRequest_wrongKey(t *testing.T) {
 	body := []byte("x")
-	req, _ := signFixture(t, body, nil)
+	req, _ := signFixture(t, body)
 	_, otherPub := harness.Key(t, "helpers/TestVerifyRequest_wrongKey/1").Pair()
 	_, err := helpers.VerifyRequest(req, body, otherPub, helpers.VerifyOptions{Now: tNow})
 	if !errors.Is(err, helpers.ErrSignatureVerify) {
@@ -64,7 +54,7 @@ func TestVerifyRequest_wrongKey(t *testing.T) {
 
 func TestVerifyRequest_expired(t *testing.T) {
 	body := []byte("x")
-	req, pub := signFixture(t, body, nil)
+	req, pub := signFixture(t, body)
 	_, err := helpers.VerifyRequest(req, body, pub, helpers.VerifyOptions{Now: time.Unix(tExpires+1, 0)})
 	if !errors.Is(err, helpers.ErrExpired) {
 		t.Errorf("err = %v, want ErrExpired", err)
@@ -73,7 +63,7 @@ func TestVerifyRequest_expired(t *testing.T) {
 
 func TestVerifyRequest_futureCreated(t *testing.T) {
 	body := []byte("x")
-	req, pub := signFixture(t, body, nil)
+	req, pub := signFixture(t, body)
 	// Now far before created, beyond the skew window.
 	_, err := helpers.VerifyRequest(req, body, pub, helpers.VerifyOptions{Now: time.Unix(tCreated-10000, 0)})
 	if !errors.Is(err, helpers.ErrFutureCreated) {
@@ -97,25 +87,13 @@ func TestVerifyRequest_futureCreatedSkewDefault(t *testing.T) {
 		{"created 301s ahead, past the bound", 301, helpers.ErrFutureCreated},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			req, pub := signFixture(t, body, nil)
+			req, pub := signFixture(t, body)
 			now := time.Unix(tCreated-tc.lead, 0)
 			_, err := helpers.VerifyRequest(req, body, pub, helpers.VerifyOptions{Now: now})
 			if !errors.Is(err, tc.want) {
 				t.Errorf("err = %v, want %v", err, tc.want)
 			}
 		})
-	}
-}
-
-func TestVerifyRequest_entitlementInjectionRejected(t *testing.T) {
-	// Sign without an entitlement token, then inject the header post-signing. The
-	// signature does not cover it, so verification must reject (uncovered token).
-	body := []byte("x")
-	req, pub := signFixture(t, body, nil)
-	req.Header.Set("X-Entitlement-Token", "injected")
-	_, err := helpers.VerifyRequest(req, body, pub, helpers.VerifyOptions{Now: tNow})
-	if !errors.Is(err, helpers.ErrMissingRequiredComponent) {
-		t.Errorf("err = %v, want ErrMissingRequiredComponent", err)
 	}
 }
 
@@ -134,7 +112,7 @@ func TestVerifyRequest_missingHeaders(t *testing.T) {
 
 func TestVerifyRequest_shortKey(t *testing.T) {
 	body := []byte("x")
-	req, _ := signFixture(t, body, nil)
+	req, _ := signFixture(t, body)
 	_, err := helpers.VerifyRequest(req, body, make(ed25519.PublicKey, 10), helpers.VerifyOptions{Now: tNow})
 	if err == nil {
 		t.Error("short key should error")

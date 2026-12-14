@@ -89,16 +89,12 @@ def test_neg_vector_set_covers_every_single_sig_reject_case() -> None:
         "neg_created_ahead_over_skew",
         "neg_wrong_key",
         "neg_tampered_authorization",
-        "neg_entitlement_uncovered",
         # How a covered header is READ, which is a separate claim from whether its
         # value was tampered with: a name the request does not carry at all, and a
         # second field line beside the signed one under a different spelling.
         "neg_absent_authorization",
         "neg_absent_signature_agent",
         "neg_duplicate_authorization",
-        # The entitlement name carried twice with an empty line first — the coverage
-        # rule is skipped entirely by a reader that resolves the name to one line.
-        "neg_shadowed_entitlement",
         # The Web Bot Auth profile's own refusals: the tag, the Signature-Agent forms
         # it does not accept, a member that is not an https origin, a required RPC
         # component left uncovered, an unsigned request, and a member repointed at
@@ -174,8 +170,6 @@ def test_negative_vector_rejected_with_correct_reason(vector: dict[str, Any]) ->
     resolver = vector_resolver(vector)
     store = MemoryReplayStore()
 
-    # An "entitlement" column sets an X-Entitlement-Token the base request's covered set
-    # does not cover, so a conformant verifier rejects with reason "signature".
     headers = vector_headers(vector)
 
     def _verify() -> VerifiedRequest:

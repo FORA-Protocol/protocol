@@ -120,7 +120,6 @@ describe("BrokerClient.execute", () => {
 
 		expect(brokerPeer.only().path).toBe("/fora.v1.BrokerService/ExecuteTransaction");
 		const body = brokerPeer.only().json();
-		expect(body.ver).toBe("1.0");
 		expect(body.idempotency_key).toBe("relay-key");
 		expect(body.requester).toEqual(agent.requester);
 		const offers = [a1.offer, b1.offer, a2.offer];

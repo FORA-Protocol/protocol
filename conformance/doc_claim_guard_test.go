@@ -17,7 +17,11 @@ func TestDocDelegationClaimGuard(t *testing.T) {
 		name, claims, refusal string
 	}{
 		{"jwt_only", "fora_parent fora_advisory", ""},
+		{"profile_1_1", "fora_ent fora_prev fora_quotas fora_period_start fora_period_end", ""},
+		{"profile_1_1_typo", "fora_period_ends", "registered delegation claim 'fora_period_ends' has no matching"},
 		{"mirror", "fora_max_spend_cents", ""},
+		{"mirror_wrapped_options", "fora_token", ""},
+		{"profile_1_1_field", "fora_presentation", "registered delegation claim 'fora_presentation' has no matching"},
 		{"unknown", "fora_parnet", "registered delegation claim 'fora_parnet' has no matching"},
 		{"other_message_field", "fora_offer_id", "registered delegation claim 'fora_offer_id' has no matching"},
 	} {
@@ -25,7 +29,8 @@ func TestDocDelegationClaimGuard(t *testing.T) {
 			root := t.TempDir()
 			writeTree(t, root, map[string]string{
 				"scripts/check-doc-conformance.sh": string(script),
-				"proto/fora/v1/fora.proto": "message Delegation {\n  int64 max_spend_cents = 1;\n}\n" +
+				"proto/fora/v1/fora.proto": "message Delegation {\n  int64 max_spend_cents = 1 [deprecated = true];\n" +
+					"  bytes token = 6 [\n    deprecated = true\n  ];\n  string presentation = 12;\n}\n" +
 					"message TransactionItem {\n  string offer_id = 1;\n}\n",
 				"website/src/content/docs/protocol/authentication.mdx":                tc.claims,
 				"website/src/content/docs/components/transaction-log/event-types.mdx": "",

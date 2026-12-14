@@ -143,7 +143,6 @@ def test_a_usage_report_goes_to_the_exchange_the_report_names(
     assert home.requests == []
     assert issuer.only().path == "/fora.v1.ExchangeService/ReportUsage"
     body = issuer.only().json()
-    assert body["ver"] == "1.0"
     assert isinstance(body["idempotency_key"], str)
 
 

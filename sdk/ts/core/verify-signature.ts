@@ -9,7 +9,7 @@ import { ED25519_PUBLIC_KEY_BYTES } from "../src/ed25519-key.ts";
 import { WBATag } from "../src/wire.ts";
 import { algAccepted, type ParsedSignature } from "./multisig-parse.ts";
 import { buildSignatureBase, ComponentUnavailable, contentDigest, requestComponentValue } from "./sign-request.ts";
-import { type Checked, ENTITLEMENT_COVERED, REQUIRED_RPC_COMPONENTS, type Refusal, signatureDirectory } from "./wba.ts";
+import { type Checked, REQUIRED_RPC_COMPONENTS, type Refusal, signatureDirectory } from "./wba.ts";
 
 /** A created timestamp may not lead the verifier clock by more than this many seconds, in a
  * request signature, a proof of possession and a directory response alike (mirrors Go
@@ -134,7 +134,7 @@ export interface SignatureChecks {
  * verifyParsedSignature runs the full per-signature check shared by the single-sig and
  * multisig faces (mirrors Go verifySingleSignature, MINUS replay): alg (when present,
  * ed25519), the Web Bot Auth tag, the FORA RPC components, the signature's own
- * Signature-Agent member, entitlement coverage, the created/expires window,
+ * Signature-Agent member, the created/expires window,
  * content-digest, then the key the member's directory publishes and the Ed25519 check
  * over the rebuilt base. `sigCount` is the
  * number of signatures on the request: the legacy String form of Signature-Agent is
@@ -152,12 +152,6 @@ export async function verifyParsedSignature(
 	if (uncovered !== undefined) return refuse(uncovered);
 	const directory = signatureDirectory(req.header("signature-agent"), sig, sigCount);
 	if (!directory.ok) return directory;
-	// Every field line under the name, joined: a reader taking the first line alone is
-	// shadowed by an empty line put ahead of a real token, and the coverage rule never runs.
-	const entitlement = req.header(ENTITLEMENT_COVERED);
-	if (entitlement !== undefined && entitlement !== "" && !names.has(ENTITLEMENT_COVERED)) {
-		return refuse({ kind: "missing_component", component: ENTITLEMENT_COVERED });
-	}
 	if (windowRefused(sig, nowSec, maxSignatureAge)) return refuse(SIGNATURE);
 	if (names.has("content-digest")) {
 		const digest = req.header("content-digest");

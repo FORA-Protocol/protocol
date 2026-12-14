@@ -195,7 +195,7 @@
       "document": "wba_directory",
       "content_type": "application/http-message-signatures-directory+json",
       "body": "{\"keys\":[{\"kid\":\"k1\",\"kty\":\"OKP\",\"crv\":\"Ed25519\",\"x\":\"11qYAYKxCrfVS_7TyWQHOg7hcvPapiMlrwIaaPcHURo\"}]}",
-      "outcome": "refused:strict_violation"
+      "outcome": "accepted"
     },
     {
       "label": "wba-keys-not-array",

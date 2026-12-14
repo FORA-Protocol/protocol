@@ -37,7 +37,6 @@ from ._sigbase import (
     cover_earlier,
     joined_header,
     parse_all_signatures,
-    plain,
     signature_input_inner,
     signature_member,
 )
@@ -64,10 +63,10 @@ from .wba import (
     SignatureLabelError,
     SignatureLifetimeError,
     SignatureProfileError,
+    _rpc_covered,
     accept_signature_for,
     check_https_origin,
     next_free_label,
-    signature_agent_component,
     signature_agent_dictionary,
     signature_agent_member,
     used_labels,
@@ -75,10 +74,6 @@ from .wba import (
     valid_nonce,
 )
 from .wire import WBATag
-
-#: The FORA RPC components every request signature covers, before its own
-#: Signature-Agent member.
-_RPC_COMPONENTS: tuple[str, ...] = ("@method", "@target-uri", "content-digest", "authorization")
 
 
 @dataclass(frozen=True)
@@ -197,7 +192,7 @@ def _request_params(label: str, keyid: str, options: SignOptions) -> SigParams:
     """The parameters of a FORA RPC signature labelled ``label``."""
     return SigParams(
         label=label,
-        covered=(*plain(*_RPC_COMPONENTS), signature_agent_component(label)),
+        covered=_rpc_covered(label),
         keyid=keyid,
         alg="ed25519",
         created=options.created,

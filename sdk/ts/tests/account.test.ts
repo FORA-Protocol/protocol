@@ -82,7 +82,7 @@ function accountClient(
 }
 
 function registerWire() {
-	test("addresses the RPC, stamps ver and keeps the caller's recipient", async ({ peer, client: build }) => {
+	test("addresses the RPC and keeps the caller's recipient", async ({ peer, client: build }) => {
 		const { client, routed } = accountClient(
 			{ peer, client: build },
 			{ ver: ProtocolVersion, billing_ref: "acct-1", active: true },
@@ -95,7 +95,6 @@ function registerWire() {
 		const req = routed[0];
 		expect(req?.path).toBe("/fora.v1.ExchangeService/Register");
 		const body = req?.json() ?? {};
-		expect(body.ver).toBe("1.0");
 		expect(body.exchange).toBe(peer.host);
 		// No idempotency key is minted: the message carries none.
 		expect(body.idempotency_key).toBeUndefined();
@@ -281,7 +280,6 @@ describe("getAccountStatus", () => {
 		expect(resp.billing_ref).toBe("");
 		expect(resp.active).toBe(false);
 		expect(routed[0]?.path).toBe("/fora.v1.ExchangeService/GetAccountStatus");
-		expect(routed[0]?.json().ver).toBe("1.0");
 	});
 
 	test("refuses an unaddressed request before signing", async ({ peer, client: build }) => {

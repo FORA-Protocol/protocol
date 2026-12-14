@@ -46,13 +46,13 @@ var refusalHeaderCases = []refusalHeaderVector{
 	{
 		Name: "rpc_401_accept_signature", Leg: "rpc", Status: http.StatusUnauthorized,
 		ContentType: "application/json", Body: unauthenticatedEnvelope,
-		Headers: [][2]string{{helpers.AcceptSignatureHeader, helpers.AcceptSignature(false)}},
+		Headers: [][2]string{{helpers.AcceptSignatureHeader, helpers.AcceptSignature()}},
 	},
 	{
 		Name: "rpc_401_strict_envelope_malformed", Leg: "rpc", Strict: true, Status: http.StatusUnauthorized,
 		ContentType: "application/json",
 		Body:        `{"code":"unauthenticated","message":"the request is not signed","bogus":true}`,
-		Headers:     [][2]string{{helpers.AcceptSignatureHeader, helpers.AcceptSignature(false)}},
+		Headers:     [][2]string{{helpers.AcceptSignatureHeader, helpers.AcceptSignature()}},
 	},
 	{
 		Name: "rpc_503_retry_after", Leg: "rpc", Status: http.StatusServiceUnavailable,

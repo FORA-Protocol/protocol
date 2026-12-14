@@ -3,7 +3,8 @@
 ``WellKnownKeyResolver`` reads one fixed JWKS URL, keyed by kid; the JWKS doc is
 the ad-hoc kid-carrying ``{"keys":[{"kid","kty":"OKP","crv":"Ed25519","x"}]}``
 shape (NOT the gen ``JsonWebKey``/``WellKnownManifest`` schemas, which carry no
-kid and no JWK-set — decoding through them would resolve ZERO keys). Extraction
+JWK-set wrapper for this document — decoding through them would resolve ZERO
+keys). Extraction
 is SKIP-NOT-FAIL: a key with an empty kid, a non-OKP/Ed25519 type, or a
 wrong-length ``x`` is skipped and one bad key never fails the whole set.
 

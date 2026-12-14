@@ -3,9 +3,8 @@
 Mirrors the sdk/ts sibling sdk/ts/tests/wire.parity.test.ts.
 
 ``fora_sdk.wire`` MUST expose the wire constants with the EXACT values the
-sdk/go oracle carries, and ``fora_sdk.wba.accept_signature`` MUST render the two
-Accept-Signature values the oracle records (without and with the entitlement
-token). The shared vectors at
+sdk/go oracle carries, and ``fora_sdk.wba.accept_signature`` MUST render the
+Accept-Signature value the oracle records. The shared vectors at
 sdk/go/helpers/testdata/wire-constants-vectors.json carry {name, value},
 referenced from the real Go exported constants (never hand-typed). The Go layer
 splits RequestIDHeader across helpers/constants.go and core/requestid.go; the
@@ -51,8 +50,7 @@ _ATTR_FOR = {
 
 # Go values the Python surface renders through a function rather than a constant.
 _RENDERED = {
-    "AcceptSignature": lambda: accept_signature(False),
-    "AcceptSignatureWithEntitlement": lambda: accept_signature(True),
+    "AcceptSignature": accept_signature,
 }
 
 

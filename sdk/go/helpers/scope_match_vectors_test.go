@@ -8,7 +8,8 @@ import (
 )
 
 // scopeCoverVector is one ScopeCovers case: a granted scope, a required scope
-// and the verdict the WRITTEN scope-matching rule (Requester.scopes) gives.
+// and the verdict the WRITTEN scope-matching rule gives
+// ("Scope Matching" on the authentication page).
 type scopeCoverVector struct {
 	Name     string `json:"name"`
 	Granted  string `json:"granted"`

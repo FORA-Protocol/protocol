@@ -12,8 +12,8 @@ import (
 )
 
 // vectorWire is the request a verify vector carries on the wire: the scalar header
-// columns, the entitlement token, the covered names it does NOT carry, and the extra
-// field lines added beside the base ones.
+// columns, the covered names it does NOT carry, and the extra field lines added
+// beside the base ones.
 type vectorWire struct {
 	Method         string `json:"method"`
 	URL            string `json:"url"`
@@ -23,12 +23,6 @@ type vectorWire struct {
 	ContentDigest  string `json:"content_digest"`
 	SignatureInput string `json:"signature_input"`
 	Signature      string `json:"signature"`
-	// Entitlement, when non-empty, is set as the X-Entitlement-Token request
-	// header. The neg_entitlement_uncovered case carries it WITHOUT the signature
-	// covering x-entitlement-token, so a conformant server-verify must reject an
-	// unsigned entitlement claim (enforceEntitlementCoverage). Format-neutral: the
-	// token value stands in for any JWT/opaque capability token.
-	Entitlement string `json:"entitlement,omitempty"`
 	// OmitHeaders names the header fields the request does NOT carry, deleted after
 	// the base ones are set. ABSENT is not EMPTY: the base is rebuilt from the
 	// request that ARRIVED, so a covered name with no field line under it cannot be
@@ -69,9 +63,6 @@ func (w vectorWire) request(t *testing.T, name string) (*http.Request, []byte) {
 	req.Header.Set(SignatureAgentHeader, w.SignatureAgent)
 	req.Header.Set("Signature-Input", w.SignatureInput)
 	req.Header.Set("Signature", w.Signature)
-	if w.Entitlement != "" {
-		req.Header.Set(entitlementHeader, w.Entitlement)
-	}
 	for _, h := range w.OmitHeaders {
 		req.Header.Del(h)
 	}

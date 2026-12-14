@@ -74,8 +74,6 @@ export interface SignedHeaderColumns {
 	signature: string;
 	authorization: string;
 	signature_agent: string;
-	/** An X-Entitlement-Token value the signature does not cover. */
-	entitlement?: string;
 	/** Names the request does NOT carry. */
 	omit_headers?: string[];
 	/** Field lines added beside the base ones, spelled in a different case. */
@@ -131,7 +129,6 @@ export function headersFor(signed: Partial<SignedHeaderColumns> | SignedFields):
 	const headers: VerifyRequestHeaders = {};
 	const bag = headers as Record<string, string | undefined>;
 	for (const [name, column] of BASE_HEADERS) if (v[column] !== undefined) bag[name] = v[column];
-	if (v.entitlement) headers["x-entitlement-token"] = v.entitlement;
 	for (const name of v.omit_headers ?? []) delete bag[name.toLowerCase()];
 	for (const [name, value] of Object.entries(v.extra_headers ?? {})) bag[name] = value;
 	return headers;

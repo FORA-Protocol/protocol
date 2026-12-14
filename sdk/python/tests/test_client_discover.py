@@ -38,7 +38,7 @@ if TYPE_CHECKING:
 # ---------------------------------------------------------------------------
 
 
-def test_addresses_the_connect_unary_path_and_stamps_the_envelope(
+def test_addresses_the_connect_unary_path_and_stamps_the_requester(
     face: Face, peer: Peer, client: ClientFactory, agent: Agent
 ) -> None:
     peer.answer(Answer.json(verb_answer()))
@@ -51,7 +51,6 @@ def test_addresses_the_connect_unary_path_and_stamps_the_envelope(
     # The signing face runs over the exact body bytes.
     assert request.header("signature-input") is not None
     body = peer.only().json()
-    assert body["ver"] == "1.0"
     assert body["requester"] == agent.requester
     # The recipient is the caller's to state. A value the transport filled in from the
     # address it was already dialling would restate the dial target, not check it.

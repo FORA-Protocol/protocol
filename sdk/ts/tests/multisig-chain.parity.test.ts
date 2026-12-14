@@ -50,9 +50,9 @@ import {
 import { expect, type Keys, test } from "./harness/test.ts";
 import { type Observe, signOutcome, verifyOutcome, wba01It, wba01Owns } from "./harness/wba01-pending.ts";
 
-// PER_SIGNATURE_CHAINS are the chains the per-signature checks (entitlement coverage,
-// the MaxSignatureAge clamp) run over: the WG-01 set, pending until the reader moves,
-// and the covering pair in the bare-origin form, which the reader verifies today.
+// PER_SIGNATURE_CHAINS are the chains the per-signature MaxSignatureAge clamp runs over:
+// the WG-01 set, pending until the reader moves, and the covering pair in the bare-origin
+// form, which the reader verifies today.
 const PER_SIGNATURE_CHAINS = ["positive_independent_two", "positive_covering_two_origin_form"];
 
 // outcomeOf is the verify face's outcome, as the pending list records it.
@@ -260,31 +260,7 @@ function appendRefusals(): void {
 	});
 }
 
-function entitlementCoverage(): void {
-	// Entitlement coverage is enforced on EVERY signature: a chain whose covered sets
-	// never commit to x-entitlement-token, carrying that header, is refused and answered
-	// with the Accept-Signature that asks for it. It runs over the WG-01 chain, pending
-	// until the reader moves, and over the same shape in the bare-origin form, which the
-	// reader verifies today.
-	for (const name of PER_SIGNATURE_CHAINS) {
-		verifyRow(name)(
-			`${name}: a chain carrying an uncovered X-Entitlement-Token header is rejected (signature)`,
-			async (observe, { clock }) => {
-				const v = byName(name);
-				const control = await verify(v, clock);
-				observe(outcomeOf(control));
-				expect(control.valid).toBe(true);
-				const verdict = await verify(v, clock, {
-					...headersFor(v),
-					"x-entitlement-token": "jwt:demo-unsigned-entitlement-token",
-				});
-				expect(verdict.valid).toBe(false);
-				expect(verdict).toBeRefused("signature");
-				expect(verdict.acceptSignature).toContain('"x-entitlement-token")');
-			},
-		);
-	}
-
+function unsignedRequest(): void {
 	test("a request carrying no signature is answered with Accept-Signature", async ({ clock }) => {
 		const v = byName("positive_independent_two");
 		const headers = headersFor(v);
@@ -299,7 +275,7 @@ describe("sdk/ts multi-signature append+verify mirrors the Go oracle", () => {
 	coverageAndVerdicts();
 	byteIdentity();
 	appendRefusals();
-	entitlementCoverage();
+	unsignedRequest();
 });
 
 // The MaxSignatureAge clamp, enforced on EVERY signature exactly like the single-sig
