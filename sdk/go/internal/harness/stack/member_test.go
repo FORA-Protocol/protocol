@@ -54,25 +54,9 @@ func TestMemberSignerSignsARequestOverItsMember(t *testing.T) {
 }
 
 func TestMemberSignerSignsAProofOverItsMember(t *testing.T) {
-	const url = "https://cdn.example/doc"
-	key := harness.Key(t, "member-proof")
-	signer, keyID := stack.Signer(t, key)
-	now := harness.NewClock(t).Now()
 	for name, member := range signedMembers() {
 		t.Run(name, func(t *testing.T) {
-			proof, err := helpers.SignAgentBinding(t.Context(), member.Signer(signer), key.Public, helpers.PoPOptions{
-				URL: url, Created: now.Unix(), Expires: now.Unix() + 60, SignatureAgent: harness.AgentDirectory,
-			})
-			if err != nil {
-				t.Fatal(err)
-			}
-			h := http.Header{}
-			proof.Apply(h)
-			if err := member.Apply(h); err != nil {
-				t.Fatal(err)
-			}
-			if _, err := helpers.VerifyAgentBinding(http.MethodGet, url, h, keyID,
-				helpers.PoPVerifyOptions{Now: now}); err != nil {
+			if _, err := member.VerifyProof(t); err != nil {
 				t.Errorf("a proof signed over the %s member and carrying it is refused: %v", name, err)
 			}
 		})

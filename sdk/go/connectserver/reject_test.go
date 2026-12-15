@@ -19,7 +19,6 @@ import (
 
 	foraserver "github.com/FORA-Protocol/protocol/sdk/go/connectserver"
 	"github.com/FORA-Protocol/protocol/sdk/go/helpers"
-	"github.com/FORA-Protocol/protocol/sdk/go/internal/harness"
 	"github.com/FORA-Protocol/protocol/sdk/go/internal/harness/stack"
 )
 
@@ -246,23 +245,7 @@ func TestWriteReject_ARefusedMemberReadsAsABadSignature(t *testing.T) {
 // Signature-Agent member that names value, as that member is sent (stack.Member).
 func refusedProof(t *testing.T, value string) error {
 	t.Helper()
-	const url = "https://cdn.example/doc"
-	now := harness.NewClock(t).Now()
-	key := harness.Key(t, "refused-proof")
-	signer, keyID := stack.Signer(t, key)
-	member := stack.KeyedMember(value)
-	proof, err := helpers.SignAgentBinding(t.Context(), member.Signer(signer), key.Public, helpers.PoPOptions{
-		URL: url, Created: now.Unix(), Expires: now.Unix() + 60, SignatureAgent: harness.AgentDirectory,
-	})
-	if err != nil {
-		t.Fatal(err)
-	}
-	h := http.Header{}
-	proof.Apply(h)
-	if err := member.Apply(h); err != nil {
-		t.Fatal(err)
-	}
-	_, err = helpers.VerifyAgentBinding(http.MethodGet, url, h, keyID, helpers.PoPVerifyOptions{Now: now})
+	_, err := stack.KeyedMember(value).VerifyProof(t)
 	_ = stack.Refused(t, err, string(helpers.PoPBadSignatureAgent))
 	return err
 }

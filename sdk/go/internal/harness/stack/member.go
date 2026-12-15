@@ -14,10 +14,12 @@ import (
 	"regexp"
 	"slices"
 	"strings"
+	"testing"
 
 	"github.com/dunglas/httpsfv"
 
 	"github.com/FORA-Protocol/protocol/sdk/go/helpers"
+	"github.com/FORA-Protocol/protocol/sdk/go/internal/harness"
 	"github.com/FORA-Protocol/protocol/sdk/go/internal/vectorio"
 )
 
@@ -27,6 +29,9 @@ var memberComponent = regexp.MustCompile(`"signature-agent"(;key="[^"]*")?`)
 
 // keyedPrefix starts a keyed Signature-Agent component; the member's key follows.
 const keyedPrefix = `"signature-agent";key=`
+
+// proofURL is the document a member's delivery proof is for (Member.VerifyProof).
+const proofURL = "https://cdn.example/doc"
 
 // Member is a Signature-Agent member as a corpus row sends it: the field lines of the
 // header, and the component its signature covers them by, "signature-agent";key="<label>"
@@ -64,6 +69,28 @@ func MemberOf(r vectorio.WBAVerifierRow) (Member, error) {
 // parameters cover m's component. A request or a proof signed with it that carries m
 // (Apply) has a signature that verifies over m.
 func (m Member) Signer(s helpers.Signer) helpers.Signer { return memberSigner{Signer: s, member: m} }
+
+// VerifyProof is what helpers.VerifyAgentBinding answers a delivery proof that carries m,
+// as a fetcher sends it: a proof of a GET of a document, signed through Signer by a key of
+// the harness at the harness clock.
+func (m Member) VerifyProof(tb testing.TB) (*helpers.VerifiedAgentBinding, error) {
+	tb.Helper()
+	key := harness.Key(tb, "member-proof")
+	signer, keyID := Signer(tb, key)
+	now := harness.NewClock(tb).Now()
+	proof, err := helpers.SignAgentBinding(tb.Context(), m.Signer(signer), key.Public, helpers.PoPOptions{
+		URL: proofURL, Created: now.Unix(), Expires: now.Unix() + 60, SignatureAgent: harness.AgentDirectory,
+	})
+	if err != nil {
+		tb.Fatal(err)
+	}
+	h := http.Header{}
+	proof.Apply(h)
+	if err := m.Apply(h); err != nil {
+		tb.Fatal(err)
+	}
+	return helpers.VerifyAgentBinding(http.MethodGet, proofURL, h, keyID, helpers.PoPVerifyOptions{Now: now})
+}
 
 // Apply puts m on h, the header of a request or a proof signed with Signer: the component
 // in Signature-Input, and the Signature-Agent field lines.
