@@ -98,8 +98,24 @@ type tamperDerivation struct {
 	columns      []string
 }
 
+// derive is the row named row: the accepted chain named control, with change applied,
+// which touches exactly columns. The derivation it returns lets the emitter hold the row
+// to its control (requireDerivedFromControls).
+func (m msFixture) derive(row, control string, columns []string, change func(*multisigChainVector)) (
+	multisigChainVector, tamperDerivation,
+) {
+	m.t.Helper()
+	c, ok := m.controls[control]
+	if !ok {
+		m.t.Fatalf("%s: no control %s", row, control)
+	}
+	c.Name = row
+	change(&c)
+	return c, tamperDerivation{row: row, control: control, columns: columns}
+}
+
 // memberFormNegatives are the refused chains whose check sits past the member
-// rule, each derived from its accepted control in controls by one declared change:
+// rule, each derived from its accepted control by one declared change:
 // sig1's bytes corrupted (independent, and under a covering sig2), sig2's member
 // repointed at another directory after signing, and a chain signed over an EMPTY
 // Authorization that is then missing it, or carries a second line beside it in
@@ -111,21 +127,13 @@ type tamperDerivation struct {
 // well-known URL, so the check is pinned behind the member the Go signers send. The
 // derivations returned let the emitter hold each row to its control
 // (requireDerivedFromControls).
-func (m msFixture) memberFormNegatives(
-	form memberForm, controls map[string]multisigChainVector,
-) ([]multisigChainVector, []tamperDerivation) {
-	t := m.t
-	t.Helper()
+func (m msFixture) memberFormNegatives(form memberForm) ([]multisigChainVector, []tamperDerivation) {
+	m.t.Helper()
 	var derived []tamperDerivation
 	derive := func(name, control string, columns []string, change func(*multisigChainVector)) multisigChainVector {
-		c, ok := controls[control+form.control]
-		if !ok {
-			t.Fatalf("%s: no control %s", name+form.suffix, control+form.control)
-		}
-		c.Name = name + form.suffix
-		change(&c)
-		derived = append(derived, tamperDerivation{row: c.Name, control: control + form.control, columns: columns})
-		return c
+		row, d := m.derive(name+form.suffix, control+form.control, columns, change)
+		derived = append(derived, d)
+		return row
 	}
 	tamperedIndep := derive("tampered_first_independent", "positive_independent_two", []string{"signature"},
 		func(v *multisigChainVector) { v.Signature = CorruptFirstMemberForTest(v.Signature) })

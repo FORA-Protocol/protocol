@@ -13,14 +13,17 @@ the error that a `connectserver.WithOnReject` observer receives, so a server tha
 log sets that option. The Python SDK writes no 401 of its own, and the TypeScript Hono middleware
 answers fixed text, so neither changes.
 
-**Every tamper row of `multisig-chain-vectors.json` has its untampered control (corpora and tests;
-no wire change).** The rows refused for a check past the member rule, a corrupted first
-signature, a repointed member, a broker signature covering the agent's member, and an
-`Authorization` missing or added beside the signed one, are derived in the emitter from an
-accepted control by one declared change, in both member forms. The emitter refuses to write a
+**Every tamper row of `multisig-chain-vectors.json` but one is derived from its untampered control
+(corpora and tests; no wire change).** The rows refused for a check past the member rule, a
+corrupted first signature, a repointed member, a broker signature covering the agent's member, and
+an `Authorization` missing or added beside the signed one, in both member forms, and the rows
+refused for a reordered or stripped chain or a missing `Signature-Agent` header, are derived in
+the emitter from an accepted control by one declared change. The emitter refuses to write a
 corpus where such a row differs from its control in any column but the declared ones, does not
 differ in each declared one, declares a column no row has or is not refused, or where the
-control is not accepted. Three controls are new:
+control is not accepted. `multisig-chain#absent_authorization_over_budget` is the one row changed
+after signing without an accepted control: it pins that a request over the hop budget is refused
+before any signature is checked, so its control would be refused too. Three controls are new:
 `multisig-chain#positive_independent_two_origin_form`,
 `multisig-chain#positive_covering_two_empty_authorization` and
 `multisig-chain#positive_covering_two_empty_authorization_origin_form`. No existing row changes.

@@ -46,8 +46,10 @@ func (m msFixture) acceptedChains() []multisigChainVector {
 	return out
 }
 
-// budgetAndCoverageRefusals are over-budget chains and covered signatures moved or removed.
-func (m msFixture) budgetAndCoverageRefusals() []multisigChainVector {
+// budgetAndCoverageRefusals are over-budget chains and covered signatures moved or
+// removed. The moved and the removed one are derived from their accepted control, and
+// the derivations are returned with them.
+func (m msFixture) budgetAndCoverageRefusals() ([]multisigChainVector, []tamperDerivation) {
 	m.t.Helper()
 	out := make([]multisigChainVector, 0, 4)
 	// Three valid signatures under a budget of two: refused before any crypto,
@@ -57,17 +59,19 @@ func (m msFixture) budgetAndCoverageRefusals() []multisigChainVector {
 
 	// A covering pair with its order swapped: sig2 now covers a signature that
 	// appears after it.
-	reordered := m.signed("broken_coverage_reordered", 0, m.agent, covering(m.broker))
-	reordered.SignatureInput = msSwapTwoMembers(reordered.SignatureInput)
-	reordered.Signature = msSwapTwoMembers(reordered.Signature)
-	out = append(out, reordered)
-
+	signatures := []string{"signature_input", "signature"}
+	reordered, reorderedFrom := m.derive("broken_coverage_reordered", "positive_covering_two", signatures,
+		func(v *multisigChainVector) {
+			v.SignatureInput = msSwapTwoMembers(v.SignatureInput)
+			v.Signature = msSwapTwoMembers(v.Signature)
+		})
 	// The covered signature stripped: sig2 covers a label that is not on the request.
-	stripped := m.signed("broken_coverage_stripped", 0, m.agent, covering(m.broker))
-	stripped.SignatureInput = msDropMember(stripped.SignatureInput, "sig1")
-	stripped.Signature = msDropMember(stripped.Signature, "sig1")
-	out = append(out, stripped)
-	return out
+	stripped, strippedFrom := m.derive("broken_coverage_stripped", "positive_covering_two", signatures,
+		func(v *multisigChainVector) {
+			v.SignatureInput = msDropMember(v.SignatureInput, "sig1")
+			v.Signature = msDropMember(v.Signature, "sig1")
+		})
+	return append(out, reordered, stripped), []tamperDerivation{reorderedFrom, strippedFrom}
 }
 
 // partialCoverage is a second signature covering only the components of sig1 given,
@@ -101,23 +105,27 @@ func (m msFixture) legacyFormOnTwoSignatures() multisigChainVector {
 	return mkMultisigVector("legacy_form_on_two_signatures", req, recs, m.body, 0)
 }
 
-// absentHeaderRefusals are requests signed over an empty Authorization that miss a header.
-func (m msFixture) absentHeaderRefusals() []multisigChainVector {
+// absentHeaderRefusals are requests that miss a header their signatures cover. The one
+// whose single fault is the missing header is derived from its accepted control, and its
+// derivation is returned with the rows.
+func (m msFixture) absentHeaderRefusals() ([]multisigChainVector, []tamperDerivation) {
 	m.t.Helper()
 	// Signed over an EMPTY Authorization, then missing a covered header: refused. Bound
 	// EMPTY so that only a port telling absent from empty refuses.
 	// A dependency row, which ADR-002 rule 9 allows: the signatures are counted before
 	// any is verified, because the budget exists to bound that work, so a request over
-	// it is hop_budget even though the header every signature covers is missing.
+	// it is hop_budget even though the header every signature covers is missing. It is
+	// the one row changed after signing that has no accepted control: its chain without
+	// the change is over the budget too.
 	absentOver := m.signedOver("absent_authorization_over_budget", "", 2, m.agent, covering(m.broker), covering(m.relay))
 	absentOver.OmitHeaders = []string{"Authorization"}
 	// A covering pair, in order, whose Signature-Agent header is missing: the one
 	// fault is the absent header both signatures cover, so neither names a key
-	// directory. Signed in the origin form, which the Python and TypeScript signers
-	// still write, so their re-signed headers match the row.
-	absentAgent := m.signed("absent_signature_agent_two", 0, m.agent.inOriginForm(), covering(m.broker).inOriginForm())
-	absentAgent.OmitHeaders = []string{SignatureAgentHeader}
-	return []multisigChainVector{absentOver, absentAgent}
+	// directory. Its control is signed in the origin form, which the Python and
+	// TypeScript signers still write, so their re-signed headers match the row.
+	absentAgent, absentAgentFrom := m.derive("absent_signature_agent_two", "positive_covering_two_origin_form",
+		[]string{"omit_headers"}, func(v *multisigChainVector) { v.OmitHeaders = []string{SignatureAgentHeader} })
+	return []multisigChainVector{absentOver, absentAgent}, []tamperDerivation{absentAgentFrom}
 }
 
 // headerSpellingChains are headers spelled or split another way.
