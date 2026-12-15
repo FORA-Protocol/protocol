@@ -36,6 +36,12 @@ type Member struct {
 	Component string
 }
 
+// KeyedMember is the dictionary member sig1="value", covered as
+// "signature-agent";key="sig1": the member of a signature labelled sig1.
+func KeyedMember(value string) Member {
+	return Member{Lines: []string{`sig1="` + value + `"`}, Component: keyedPrefix + `"sig1"`}
+}
+
 // MemberOf is the member r sends: its Signature-Agent field, any further line of that
 // field, and the Signature-Agent component its Signature-Input covers.
 func MemberOf(r vectorio.WBAVerifierRow) (Member, error) {

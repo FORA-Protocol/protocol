@@ -250,7 +250,7 @@ func refusedProof(t *testing.T, value string) error {
 	now := harness.NewClock(t).Now()
 	key := harness.Key(t, "refused-proof")
 	signer, keyID := stack.Signer(t, key)
-	member := stack.Member{Lines: []string{`sig1="` + value + `"`}, Component: `"signature-agent";key="sig1"`}
+	member := stack.KeyedMember(value)
 	proof, err := helpers.SignAgentBinding(t.Context(), member.Signer(signer), key.Public, helpers.PoPOptions{
 		URL: url, Created: now.Unix(), Expires: now.Unix() + 60, SignatureAgent: harness.AgentDirectory,
 	})

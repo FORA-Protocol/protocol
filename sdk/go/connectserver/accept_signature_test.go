@@ -220,9 +220,7 @@ func TestVerify_ReachesTheOriginWithTheKeyDirectory(t *testing.T) {
 	p := newRejectProbe(t, f)
 	for form, sign := range map[string]func(*http.Request) error{
 		"well-known URL": p.signAs(f.signer),
-		"bare origin": p.signedOver(f.signer, stack.Member{
-			Lines: []string{`sig1="` + harness.AgentDirectory + `"`}, Component: `"signature-agent";key="sig1"`,
-		}),
+		"bare origin":    p.signedOver(f.signer, stack.KeyedMember(harness.AgentDirectory)),
 	} {
 		if resp := p.post(t, sign); resp.Status != http.StatusOK {
 			t.Errorf("%s: status = %d, want 200", form, resp.Status)
