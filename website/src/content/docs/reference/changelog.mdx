@@ -57,9 +57,8 @@ directory, is unchanged. `active-ed25519-key-vectors.json` gains
 `active-ed25519-key#jwk-alg-lowercase-eddsa-selected` and
 `active-ed25519-key#jwk-alg-uppercase-ed25519-selected`, and the note of
 `active-ed25519-key#jwk-alg-ed25519-selected` no longer says the selector does not read `alg`.
-It has no row for a key with another `alg` yet: its rows record the index a selector picks, so
-such a row could hold no outcome of the Python and TypeScript selectors, which do not read `alg`
-until they read WG-01 directories.
+It has no row for a key with another `alg` yet: those rows come with the Python and TypeScript
+selectors, which do not read `alg` until they read WG-01 directories.
 
 **A key directory is read whether or not its response is signed (Go SDK behavior, API removal and
 docs; no wire change).** `resolvers.WBAKeyResolver`, `CachedOfferKeyResolver` and

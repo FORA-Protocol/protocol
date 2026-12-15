@@ -161,11 +161,9 @@ var jwkAlgCases = []struct{ label, seed, alg, note string }{
 }
 
 // buildJWKAlgVectors pins that a key with each alg of jwkAlgCases is selected. A key
-// whose alg names another algorithm is skipped, but it has no row yet: each row records
-// the index the selector picks and is always "accepted", so a row whose skipped key comes
-// first can hold no outcome of a Python or TypeScript selector that does not read alg
-// yet, and those selectors cannot list it as pending. The Go selectors are held to the
-// skip by wbakeyresolver_alg_test.go.
+// whose alg names another algorithm is skipped, but it has no row yet: those rows come
+// with the Python and TypeScript selectors, which do not read alg until they read WG-01
+// directories. The Go selectors are held to the skip by wbakeyresolver_alg_test.go.
 func buildJWKAlgVectors(t *testing.T) []activeKeyVector {
 	t.Helper()
 	out := make([]activeKeyVector, 0, len(jwkAlgCases))
