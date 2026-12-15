@@ -154,8 +154,10 @@ func TestCheckHTTPSOrigin(t *testing.T) {
 		"https://bücher.example", "https://", "https://a..example", "https://agent.example%2F",
 		`https://agent.example"`, "https://[::1", "https://agent.example:08443", "https://agent.example.",
 	} {
-		if err := helpers.CheckHTTPSOrigin(bad); helpers.RefusalReason(err) != "signature_agent_not_origin" {
-			t.Errorf("CheckHTTPSOrigin(%q) = %v, want refused:signature_agent_not_origin", bad, err)
+		err := helpers.CheckHTTPSOrigin(bad)
+		if helpers.RefusalReason(err) != "signature_agent_not_origin" || !errors.Is(err, helpers.ErrSignatureAgentNotOrigin) {
+			t.Errorf("CheckHTTPSOrigin(%q) = %v, want refused:signature_agent_not_origin, matching "+
+				"helpers.ErrSignatureAgentNotOrigin", bad, err)
 		}
 	}
 }

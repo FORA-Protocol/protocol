@@ -115,13 +115,14 @@ func purchaseVerifiedOffers(t *testing.T, items []*purchaseOffer) []core.Verifie
 
 var itemNamed = regexp.MustCompile(`\bitem (\d+)\b`)
 
-// purchaseRefusalSentinels binds the tokens whose refusal wraps a Go sentinel
-// that carries no token of its own to that sentinel: a caller that matches it with
-// errors.Is must still reach it through the helpers.RefusalError the refusal
-// carries. A Signature-Agent refusal is not listed: its sentinel is the
-// helpers.RefusalError that carries the token.
+// purchaseRefusalSentinels binds the tokens whose refusal wraps a Go sentinel to
+// that sentinel: a caller that matches it with errors.Is must still reach it
+// through the helpers.RefusalError the refusal carries.
 var purchaseRefusalSentinels = map[string]error{
-	"unnamed_requester": helpers.ErrAcceptanceRequesterEmpty,
+	"unnamed_requester":                 helpers.ErrAcceptanceRequesterEmpty,
+	"signature_agent_required":          helpers.ErrSignatureAgentRequired,
+	"signature_agent_not_origin":        helpers.ErrSignatureAgentNotOrigin,
+	"signature_agent_not_key_directory": helpers.ErrSignatureAgentNotKeyDirectory,
 }
 
 // purchaseRefusalOf records what the client did with c: the failure class, the
