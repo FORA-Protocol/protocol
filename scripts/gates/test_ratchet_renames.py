@@ -96,6 +96,13 @@ class RenameTest(WholeFileCase):
         self.assertIn(f"pkg/split.go: [{RULE}] {MESSAGE} (from pkg/long.go)", proc.stderr)
         self.assert_passes(self.check_base(rows))
 
+    def test_a_copy_that_grew_fails(self) -> None:
+        self.split_off(30)
+        rows = [long_file("pkg/split.go", 45)]
+        self.assert_fails(self.record_base(rows), "grew", "(40, 45)")
+        self.repo.write_entries([entry("pkg/split.go", RULE, MESSAGE, sizes=[45])])
+        self.assert_fails(self.check_base(rows), "baseline sizes raised since main", "(40, 45)")
+
     def test_a_copy_whose_source_keeps_the_finding_takes_nothing(self) -> None:
         self.split_off(30)
         rows = [long_file("pkg/long.go", 10), long_file("pkg/split.go", 30)]
