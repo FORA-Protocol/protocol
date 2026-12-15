@@ -12,23 +12,9 @@ import (
 	"testing"
 
 	foraserver "github.com/FORA-Protocol/protocol/sdk/go/connectserver"
-	"github.com/FORA-Protocol/protocol/sdk/go/core"
 	"github.com/FORA-Protocol/protocol/sdk/go/internal/harness"
 	"github.com/FORA-Protocol/protocol/sdk/go/internal/harness/stack"
 )
-
-func serveWithOnReject(
-	t *testing.T, f serverFixture, replay core.ReplayStore, obs *capturedReject,
-) *harness.Peer {
-	t.Helper()
-	path, h := foraserver.NewExchangeServiceHandler(
-		f.origin,
-		foraserver.WithKeyResolver(f.resolver),
-		foraserver.WithReplayStore(replay),
-		foraserver.WithOnReject(obs.observe),
-	)
-	return harness.NewPeer(t, harness.ServingAt(path, h))
-}
 
 // TestOnReject_ReplayIsObservedAsErrReplayed pins that a replay rejection reaches
 // the observer AND is classifiable as ErrReplayed (the consumer's audit path can
@@ -37,7 +23,7 @@ func TestOnReject_ReplayIsObservedAsErrReplayed(t *testing.T) {
 	t.Parallel()
 	f := newServerFixture(t)
 	obs := &capturedReject{}
-	srv := serveWithOnReject(t, f, harness.ReplayAll{}, obs)
+	srv := serveHandler(t, f.origin, f.resolver, harness.ReplayAll{}, foraserver.WithOnReject(obs.observe))
 
 	if _, err := f.client(srv).Discover(context.Background(), stack.ValidQuery()); err == nil {
 		t.Fatal("a replayed request must be rejected")
@@ -62,7 +48,7 @@ func TestOnReject_SignatureFailureIsObservedNotAsReplay(t *testing.T) {
 	t.Parallel()
 	f := newServerFixture(t)
 	obs := &capturedReject{}
-	srv := serveWithOnReject(t, f, harness.NewReplayStore(), obs)
+	srv := serveHandler(t, f.origin, f.resolver, harness.NewReplayStore(), foraserver.WithOnReject(obs.observe))
 
 	// A client with NO signer: the request carries no RFC 9421 signature, so the
 	// verify face rejects it before any replay check.

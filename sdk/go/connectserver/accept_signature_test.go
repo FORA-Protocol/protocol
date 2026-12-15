@@ -10,8 +10,6 @@ package connectserver_test
 import (
 	"bytes"
 	"context"
-	"encoding/base64"
-	"encoding/json"
 	"errors"
 	"net/http"
 	"os"
@@ -19,9 +17,8 @@ import (
 	"reflect"
 	"testing"
 
-	"google.golang.org/protobuf/proto"
+	connectrpc "connectrpc.com/connect"
 
-	forav1 "github.com/FORA-Protocol/protocol/gen/go/fora/v1"
 	foraserver "github.com/FORA-Protocol/protocol/sdk/go/connectserver"
 	"github.com/FORA-Protocol/protocol/sdk/go/helpers"
 	"github.com/FORA-Protocol/protocol/sdk/go/internal/harness"
@@ -107,7 +104,8 @@ func assertAnsweredAsBadSignature(t *testing.T, resp harness.Reply, badSignature
 
 // badSignatureAnswer is what the server face answers a request whose one fault is that
 // its signature does not verify: a key other than f's signed it under f's keyid. The 401
-// carries a message, the typed reason SIGNATURE_INVALID and no Accept-Signature.
+// carries no Accept-Signature, and its body is the one WriteReject writes for
+// helpers.ErrSignatureVerify.
 func badSignatureAnswer(t *testing.T, f serverFixture) map[string]any {
 	t.Helper()
 	obs := &capturedReject{}
@@ -117,47 +115,12 @@ func badSignatureAnswer(t *testing.T, f serverFixture) map[string]any {
 		t.Fatalf("refused with %v, want %v", err, helpers.ErrSignatureVerify)
 	}
 	assertAcceptSignature(t, resp, false)
-	want := forav1.RequestAuthFailureReason_REQUEST_AUTH_FAILURE_REASON_SIGNATURE_INVALID
-	if got := requestAuthReasonInBody(t, resp.Body); got != want {
-		t.Fatalf("request_auth_failure = %v, want %v", got, want)
-	}
 	answer := answerIn(t, resp.Body)
-	if message, _ := answer["message"].(string); message == "" {
-		t.Fatalf("the answer %v carries no message", answer)
+	want := rejectBodyOf(t, connectrpc.CodeUnauthenticated, helpers.ErrSignatureVerify)
+	if !reflect.DeepEqual(answer, want) {
+		t.Fatalf("answer = %v, want the writer's answer to %v, %v", answer, helpers.ErrSignatureVerify, want)
 	}
 	return answer
-}
-
-// requestAuthReasonInBody reads the typed reason of a refusal's answer body as a Go
-// client does: the binary value of its one fora.v1.ErrorDetail entry, then
-// helpers.Reason.
-func requestAuthReasonInBody(t *testing.T, body []byte) forav1.RequestAuthFailureReason {
-	t.Helper()
-	var answer struct {
-		Details []struct {
-			Type  string `json:"type"`
-			Value string `json:"value"`
-		} `json:"details"`
-	}
-	if err := json.Unmarshal(body, &answer); err != nil {
-		t.Fatalf("the answer is not a Connect error: %v", err)
-	}
-	if len(answer.Details) != 1 || answer.Details[0].Type != "fora.v1.ErrorDetail" {
-		t.Fatalf("details = %+v, want one fora.v1.ErrorDetail", answer.Details)
-	}
-	raw, err := base64.RawStdEncoding.DecodeString(answer.Details[0].Value)
-	if err != nil {
-		t.Fatal(err)
-	}
-	var detail forav1.ErrorDetail
-	if err := proto.Unmarshal(raw, &detail); err != nil {
-		t.Fatal(err)
-	}
-	reason, ok := helpers.Reason(&detail).(forav1.RequestAuthFailureReason)
-	if !ok {
-		t.Fatalf("reason = %v, want a RequestAuthFailureReason", helpers.Reason(&detail))
-	}
-	return reason
 }
 
 // rejectProbe posts signed requests to one DiscoverResources endpoint.

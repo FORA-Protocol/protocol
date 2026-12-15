@@ -6,6 +6,7 @@ import (
 	"context"
 	"encoding/json"
 	"net/http"
+	"net/http/httptest"
 	"sync"
 	"testing"
 
@@ -62,7 +63,7 @@ func (e *echoExchange) hitCount() int {
 	return e.hits
 }
 
-// capturedReject records the last (request, error) the gate observer received.
+// capturedReject records each error the gate observer receives, in order.
 type capturedReject struct {
 	mu   sync.Mutex
 	errs []error
@@ -81,6 +82,14 @@ func (c *capturedReject) last() error {
 		return nil
 	}
 	return c.errs[len(c.errs)-1]
+}
+
+// rejectBodyOf is the decoded body the writer gives the refusal err under code.
+func rejectBodyOf(t *testing.T, code connectrpc.Code, err error) map[string]any {
+	t.Helper()
+	rec := httptest.NewRecorder()
+	foraserver.WriteReject(rec, code, err)
+	return answerIn(t, rec.Body.Bytes())
 }
 
 // answerIn decodes the body of a refusal, a Connect error.

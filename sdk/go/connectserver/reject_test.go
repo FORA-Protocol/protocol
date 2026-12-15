@@ -259,14 +259,6 @@ func refusedProof(t *testing.T, value string) error {
 	return err
 }
 
-// rejectBodyOf is the decoded body the writer gives the refusal err under code.
-func rejectBodyOf(t *testing.T, code connectrpc.Code, err error) map[string]any {
-	t.Helper()
-	rec := httptest.NewRecorder()
-	foraserver.WriteReject(rec, code, err)
-	return answerIn(t, rec.Body.Bytes())
-}
-
 // assertEnvelopeKeys checks that body holds code, message and, when wanted, details.
 func assertEnvelopeKeys(t *testing.T, body map[string]any, wantDetails bool) {
 	t.Helper()
