@@ -91,13 +91,15 @@ func rejectBodyOf(t *testing.T, code connectrpc.Code, err error) map[string]any 
 	return body
 }
 
-// rejectAnswerOf is the header and the decoded body the writer gives the refusal err
-// under code.
+// rejectAnswerOf is the header the writer sends with its answer to the refusal err under
+// code, as it stood when the status was written, and the decoded body.
 func rejectAnswerOf(t *testing.T, code connectrpc.Code, err error) (http.Header, map[string]any) {
 	t.Helper()
 	rec := httptest.NewRecorder()
 	foraserver.WriteReject(rec, code, err)
-	return rec.Header(), answerIn(t, rec.Body.Bytes())
+	sent := rec.Result()
+	defer func() { _ = sent.Body.Close() }()
+	return sent.Header, answerIn(t, rec.Body.Bytes())
 }
 
 // answerIn decodes the body of a refusal, a Connect error.
