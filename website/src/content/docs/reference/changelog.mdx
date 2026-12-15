@@ -38,8 +38,8 @@ before any signature is checked, so its control would be refused too. Three cont
 The Python and TypeScript suites pass the two origin-form controls, and list the URL-form one
 with the other URL-form chains they do not meet yet.
 
-**A key-directory JWK whose `alg` names another algorithm is skipped (Go SDK behavior, corpora and
-docs; no wire change).** The Go SDK reads a key of a WBA key directory as an Ed25519 key only when
+**A key-directory JWK whose `alg` names another algorithm is skipped (Go SDK behavior, comments,
+corpora and docs; no wire change).** The Go SDK reads a key of a WBA key directory as an Ed25519 key only when
 its JWK `alg` is absent, empty, or `EdDSA` (RFC 8037) or `Ed25519` (the fully specified name of RFC
 9864) in any letter case, which includes `ed25519`, the HTTP Message Signatures name that
 directories written to WG-00 carry. A key with any other `alg`, `RS256` or `ES256` for example, is
@@ -61,8 +61,8 @@ It has no row for a key with another `alg` yet: its rows record the index a sele
 such a row could hold no outcome of the Python and TypeScript selectors, which do not read `alg`
 until they read WG-01 directories.
 
-**A key directory is read whether or not its response is signed (Go SDK behavior and API removal,
-comments and docs; no wire change).** `resolvers.WBAKeyResolver`, `CachedOfferKeyResolver` and
+**A key directory is read whether or not its response is signed (Go SDK behavior, API removal and
+docs; no wire change).** `resolvers.WBAKeyResolver`, `CachedOfferKeyResolver` and
 `ReadWBADirectory` read every key a directory lists, whether or not the response that served it is
 signed, and consult neither the response signature nor its `Content-Digest`, as WG-01 Appendix
 B.1 allows: "A verifier MAY use a key obtained by resolving the directory itself whether or not it
