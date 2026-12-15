@@ -11,6 +11,7 @@ import (
 	"time"
 
 	"github.com/FORA-Protocol/protocol/sdk/go/internal/clock"
+	"github.com/FORA-Protocol/protocol/sdk/go/internal/wbadir"
 )
 
 // The VERIFY face of the agent-binding proof of possession, the one a delivery
@@ -144,7 +145,9 @@ func VerifyAgentBinding(
 // readPoPSignature reads the one signature a proof carries and judges its parameters, the
 // components it covers and the Signature-Agent member it names, in that order. It returns
 // the signature, the raw signatures by label and the key directory the member names. Every
-// refusal is a *RefusalError.
+// refusal is a *RefusalError. A member a member rule refuses (wbadir.MemberRule) is
+// bad_signature_agent; any other refusal of the member, a covered member the request does
+// not carry, is bad_covered_components.
 func readPoPSignature(h http.Header) (sigParams, map[string][]byte, string, error) {
 	all, sigs, err := parseAllSignatures(h)
 	switch {
@@ -165,11 +168,10 @@ func readPoPSignature(h http.Header) (sigParams, map[string][]byte, string, erro
 	}
 	directory, err := signatureDirectory(h, p, len(all))
 	if err != nil {
-		var missing *MissingComponentError
-		if errors.As(err, &missing) {
-			return sigParams{}, nil, "", popRefusal(PoPBadCoveredComponents, true, err)
+		if wbadir.MemberRule(RefusalReason(err)) {
+			return sigParams{}, nil, "", popRefusal(PoPBadSignatureAgent, true, err)
 		}
-		return sigParams{}, nil, "", popRefusal(PoPBadSignatureAgent, true, err)
+		return sigParams{}, nil, "", popRefusal(PoPBadCoveredComponents, true, err)
 	}
 	return p, sigs, directory, nil
 }
