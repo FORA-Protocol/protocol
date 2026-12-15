@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"net/http"
 	"testing"
 
 	forav1 "github.com/FORA-Protocol/protocol/gen/go/fora/v1"
@@ -61,16 +62,13 @@ func TestClientReachesThePeerSignedAsTheAgent(t *testing.T) {
 func TestExchangeAdvertisesItselfAndCountsTheFetches(t *testing.T) {
 	ex := stack.NewExchange(t)
 	ex.ManifestMembers(func() map[string]any { return map[string]any{"x": 1} })
-	client := harness.OwnClient(t, ex.Target)
 	var doc map[string]any
 	for range 2 {
-		resp, err := client.Get(ex.URLFor(helpers.WellKnownPath))
+		req, err := http.NewRequestWithContext(t.Context(), http.MethodGet, ex.URLFor(helpers.WellKnownPath), http.NoBody)
 		if err != nil {
 			t.Fatal(err)
 		}
-		err = json.NewDecoder(resp.Body).Decode(&doc)
-		_ = resp.Body.Close()
-		if err != nil {
+		if err := json.Unmarshal(ex.Target.Do(t, req).Body, &doc); err != nil {
 			t.Fatal(err)
 		}
 	}
