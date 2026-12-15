@@ -101,7 +101,7 @@ func replayWBARow(t *testing.T, r vectorio.WBAVerifierRow) {
 // and holds it to the row's token, or to the row's key directory.
 func assertWBAMultisig(t *testing.T, r vectorio.WBAVerifierRow, token string) {
 	t.Helper()
-	req, body := wbaRowRequest(t, r)
+	req, body := r.Request(t, r.Name)
 	verified, err := helpers.VerifyMultisigRequestResolved(context.Background(), req, body, wbaRowResolver(t, r),
 		helpers.VerifyOptions{Now: time.Unix(r.Now, 0)})
 	if token != "" {

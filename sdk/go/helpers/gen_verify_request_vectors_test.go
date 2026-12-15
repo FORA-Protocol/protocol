@@ -334,7 +334,7 @@ func verifySignRequestVector(t *testing.T, v signRequestVector) {
 	if err != nil {
 		t.Fatalf("%s: decode pub: %v", v.Name, err)
 	}
-	req, body := vectorRequest(t, v.Name, v.Method, v.URL, v.BodyHex)
+	req, body := vectorio.NewRequest(t, v.Name, v.Method, v.URL, v.BodyHex)
 	for name, values := range v.EmittedHeaders {
 		for _, value := range values {
 			req.Header.Add(name, value)

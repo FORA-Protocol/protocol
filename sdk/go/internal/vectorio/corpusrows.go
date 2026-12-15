@@ -1,7 +1,6 @@
 package vectorio
 
 import (
-	"context"
 	"encoding/hex"
 	"encoding/json"
 	"errors"
@@ -10,6 +9,7 @@ import (
 	"maps"
 	"net/http"
 	"slices"
+	"testing"
 )
 
 // The signed-URL and proof-of-possession corpora: each one's file under
@@ -90,8 +90,9 @@ const WBASignatureAgentFile = "wba-signature-agent-vectors.json"
 
 // VerifyWire is the request a verify vector carries on the wire: the scalar header
 // columns, the covered names it does NOT carry, and the extra field lines added
-// beside the base ones. The helpers emitters write it, and the replays of every
-// package rebuild the request from it (Request).
+// beside the base ones. The helpers emitters write it, and the helpers replays rebuild
+// the request from it (Request). The connectserver replay and the delivery-proof test
+// sign afresh over a row's member instead (stack.MemberOf).
 type VerifyWire struct {
 	Method         string `json:"method"`
 	URL            string `json:"url"`
@@ -118,13 +119,11 @@ type VerifyWire struct {
 	ExtraHeaders map[string]string `json:"extra_headers,omitempty"`
 }
 
-// Request rebuilds the request w describes, exactly as a replay does, and returns
-// its body too.
-func (w VerifyWire) Request() (*http.Request, []byte, error) {
-	req, body, err := NewRequest(w.Method, w.URL, w.BodyHex)
-	if err != nil {
-		return nil, nil, err
-	}
+// Request rebuilds the request w describes, and returns its body too. tb fails, naming
+// the vector called name, when w's body or URL makes no request (NewRequest).
+func (w VerifyWire) Request(tb testing.TB, name string) (*http.Request, []byte) {
+	tb.Helper()
+	req, body := NewRequest(tb, name, w.Method, w.URL, w.BodyHex)
 	req.Header.Set("Content-Digest", w.ContentDigest)
 	req.Header.Set("Authorization", w.Authorization)
 	req.Header.Set("Signature-Agent", w.SignatureAgent)
@@ -138,21 +137,23 @@ func (w VerifyWire) Request() (*http.Request, []byte, error) {
 	for _, h := range slices.Sorted(maps.Keys(w.ExtraHeaders)) {
 		req.Header.Add(h, w.ExtraHeaders[h])
 	}
-	return req, body, nil
+	return req, body
 }
 
-// NewRequest decodes bodyHex, the body of a vector, and builds the request of method
-// to url with no header set; it returns the body too.
-func NewRequest(method, url, bodyHex string) (*http.Request, []byte, error) {
+// NewRequest decodes bodyHex, the body of the vector called name, and builds the
+// request of method to url with no header set; it returns the body too. tb fails,
+// naming the vector, when either step does.
+func NewRequest(tb testing.TB, name, method, url, bodyHex string) (*http.Request, []byte) {
+	tb.Helper()
 	body, err := hex.DecodeString(bodyHex)
 	if err != nil {
-		return nil, nil, fmt.Errorf("decode body: %w", err)
+		tb.Fatalf("%s: decode body: %v", name, err)
 	}
-	req, err := http.NewRequestWithContext(context.Background(), method, url, nil)
+	req, err := http.NewRequestWithContext(tb.Context(), method, url, nil)
 	if err != nil {
-		return nil, nil, fmt.Errorf("new request: %w", err)
+		tb.Fatalf("%s: new request: %v", name, err)
 	}
-	return req, body, nil
+	return req, body
 }
 
 // VerifyRow is the request part of every single-signature verify vector: its name,

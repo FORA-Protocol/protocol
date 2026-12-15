@@ -2,12 +2,11 @@ package helpers
 
 // The request a verify vector's wire columns describe. The columns are declared once,
 // in vectorio (VerifyWire), where the replays of every package read them; this file
-// gives them the name the emitters of this package use, and rebuilds the request.
+// gives them the name the emitters of this package use.
 
 import (
 	"encoding/hex"
 	"net/http"
-	"testing"
 
 	"github.com/FORA-Protocol/protocol/sdk/go/internal/vectorio"
 )
@@ -26,15 +25,4 @@ func signedWire(req *http.Request, body []byte) vectorWire {
 		SignatureInput: req.Header.Get("Signature-Input"),
 		Signature:      req.Header.Get("Signature"),
 	}
-}
-
-// wireRequest rebuilds the request w describes, exactly as a replay does
-// (VerifyWire.Request), and returns its body too. name labels a failure.
-func wireRequest(t *testing.T, w vectorWire, name string) (*http.Request, []byte) {
-	t.Helper()
-	req, body, err := w.Request()
-	if err != nil {
-		t.Fatalf("%s: %v", name, err)
-	}
-	return req, body
 }

@@ -217,7 +217,7 @@ func verifyNegRequest(
 	resolverPub ed25519.PublicKey,
 ) ([]VerifiedRequest, error) {
 	t.Helper()
-	req, body := wireRequest(t, v.VerifyWire, v.Name)
+	req, body := v.Request(t, v.Name)
 	resolver := NewStaticKeyResolver(map[string]ed25519.PublicKey{})
 	if resolverPub != nil {
 		resolver.Put(v.ResolverKeyID, resolverPub)

@@ -65,16 +65,6 @@ func wbaRowResolver(t *testing.T, r vectorio.WBAVerifierRow) helpers.KeyResolver
 	return helpers.NewStaticKeyResolver(map[string]ed25519.PublicKey{r.ResolverKeyID: pub})
 }
 
-// wbaRowRequest rebuilds the request r describes, as the emitter does.
-func wbaRowRequest(t *testing.T, r vectorio.WBAVerifierRow) (*http.Request, []byte) {
-	t.Helper()
-	req, body, err := r.Request()
-	if err != nil {
-		t.Fatalf("%s: %v", r.Name, err)
-	}
-	return req, body
-}
-
 // verifyWBARow verifies a row's request through VerifyRequestResolved with a
 // resolver that records the directory origin it was handed.
 func verifyWBARow(
@@ -86,7 +76,7 @@ func verifyWBARow(
 		delegate:  wbaRowResolver(t, r),
 		onResolve: func(ctx context.Context, _ string) { resolvedIn = helpers.SignatureAgentFromContext(ctx) },
 	}
-	req, body := wbaRowRequest(t, r)
+	req, body := r.Request(t, r.Name)
 	vr, err = helpers.VerifyRequestResolved(context.Background(), req, body, spy,
 		helpers.VerifyOptions{Now: time.Unix(r.Now, 0)})
 	return vr, resolvedIn, err
