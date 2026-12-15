@@ -47,24 +47,9 @@ import (
 // wbaSignatureAgentVectorsFile is the committed -01 Signature-Agent corpus.
 const wbaSignatureAgentVectorsFile = vectorio.WBASignatureAgentFile
 
-// wbaSignatureAgentVector is one verifier case. It has the single-signature verify
-// corpora's shape, so a port replays it with the machinery it already has, plus
-// what WG-01 adds: the key directory URL, the identity and the outcome.
-type wbaSignatureAgentVector struct {
-	verifyRequestRow
-	// ExpectedAcceptSignature is the Accept-Signature value a refusal carries.
-	ExpectedAcceptSignature string `json:"expected_accept_signature,omitempty"`
-	// ExpectedSignatureAgent is the key-directory origin an accepted signature names.
-	ExpectedSignatureAgent string `json:"expected_signature_agent,omitempty"`
-	// ExpectedKeyDirectory is the key directory URL an accepted signature names
-	// (VerifiedRequest.KeyDirectory), with a bare origin completed to it.
-	ExpectedKeyDirectory string `json:"expected_key_directory,omitempty"`
-	// ExpectedIdentity is the host of that URL, port included when there is one:
-	// the identity the signature proves, which Requester.domain must name.
-	ExpectedIdentity string `json:"expected_identity,omitempty"`
-	// Outcome is "accepted", or "refused:<token>" with the typed refusal.
-	Outcome string `json:"outcome"`
-}
+// wbaSignatureAgentVector is one verifier case (vectorio.WBAVerifierRow, the one
+// declaration of the row, which the replays of other packages read too).
+type wbaSignatureAgentVector = vectorio.WBAVerifierRow
 
 type wbaSignatureAgentDoc struct {
 	Draft   string                    `json:"draft"`
@@ -161,7 +146,7 @@ func signWBACaseByHand(t *testing.T, seed []byte, c wbaCase) negRequest {
 // corpus records for it.
 func wbaOracle(t *testing.T, v verifyRequestRow) (out wbaSignatureAgentVector) {
 	t.Helper()
-	out.verifyRequestRow = v
+	out.VerifyRow = v
 	sigs, err := verifyNegRequest(t, v, resolverPubOf(t, v))
 	out.Outcome = corpusOutcome(t, "wba-signature-agent.vectors#"+v.Name, err)
 	if err != nil {

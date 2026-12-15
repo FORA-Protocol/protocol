@@ -76,7 +76,7 @@ func TestWBASignatureAgentCorpus_EachSentinelMatchesItsRefusals(t *testing.T) {
 // replayWBARow holds one row to every column the corpus records for it, through
 // VerifyRequestResolved, and to its outcome through VerifyMultisigRequestResolved,
 // which reads a request carrying one signature the same way.
-func replayWBARow(t *testing.T, r helpers.WBASignatureAgentRow) {
+func replayWBARow(t *testing.T, r vectorio.WBAVerifierRow) {
 	t.Helper()
 	if !strings.Contains(r.SignatureInput, `;keyid="`+r.KeyID+`"`) {
 		t.Errorf("signature_input %q does not declare keyid %q", r.SignatureInput, r.KeyID)
@@ -99,9 +99,9 @@ func replayWBARow(t *testing.T, r helpers.WBASignatureAgentRow) {
 
 // assertWBAMultisig verifies a row's request through VerifyMultisigRequestResolved
 // and holds it to the row's token, or to the row's key directory.
-func assertWBAMultisig(t *testing.T, r helpers.WBASignatureAgentRow, token string) {
+func assertWBAMultisig(t *testing.T, r vectorio.WBAVerifierRow, token string) {
 	t.Helper()
-	req, body := helpers.WBARowRequestForTest(t, r)
+	req, body := wbaRowRequest(t, r)
 	verified, err := helpers.VerifyMultisigRequestResolved(context.Background(), req, body, wbaRowResolver(t, r),
 		helpers.VerifyOptions{Now: time.Unix(r.Now, 0)})
 	if token != "" {
@@ -121,7 +121,7 @@ func assertWBAMultisig(t *testing.T, r helpers.WBASignatureAgentRow, token strin
 // identity, and to the origin the resolver was handed.
 func assertWBAAccepted(
 	t *testing.T,
-	r helpers.WBASignatureAgentRow,
+	r vectorio.WBAVerifierRow,
 	vr *helpers.VerifiedRequest,
 	err error,
 	resolvedIn string,
@@ -145,7 +145,7 @@ func assertWBAAccepted(
 }
 
 // assertWBARefusal holds a refusal to the recorded token and Accept-Signature.
-func assertWBARefusal(t *testing.T, r helpers.WBASignatureAgentRow, token string, err error) {
+func assertWBARefusal(t *testing.T, r vectorio.WBAVerifierRow, token string, err error) {
 	t.Helper()
 	_ = stack.Refused(t, err, token)
 	if accept, _ := helpers.AcceptSignatureFor(err); accept != r.ExpectedAcceptSignature {

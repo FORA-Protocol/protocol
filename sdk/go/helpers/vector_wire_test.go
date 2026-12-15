@@ -1,44 +1,19 @@
 package helpers
 
-// The request a verify vector's wire columns describe, rebuilt in one place for every
-// emitter and replay in this package and, through export_test.go, its external tests.
+// The request a verify vector's wire columns describe. The columns are declared once,
+// in vectorio (VerifyWire), where the replays of every package read them; this file
+// gives them the name the emitters of this package use, and rebuilds the request.
 
 import (
 	"encoding/hex"
-	"maps"
 	"net/http"
-	"slices"
 	"testing"
+
+	"github.com/FORA-Protocol/protocol/sdk/go/internal/vectorio"
 )
 
-// vectorWire is the request a verify vector carries on the wire: the scalar header
-// columns, the covered names it does NOT carry, and the extra field lines added
-// beside the base ones.
-type vectorWire struct {
-	Method         string `json:"method"`
-	URL            string `json:"url"`
-	BodyHex        string `json:"body_hex"`
-	Authorization  string `json:"authorization"`
-	SignatureAgent string `json:"signature_agent"`
-	ContentDigest  string `json:"content_digest"`
-	SignatureInput string `json:"signature_input"`
-	Signature      string `json:"signature"`
-	// OmitHeaders names the header fields the request does NOT carry, deleted after
-	// the base ones are set. ABSENT is not EMPTY: the base is rebuilt from the
-	// request that ARRIVED, so a covered name with no field line under it cannot be
-	// reconstructed at all, while an empty one reconstructs to the empty value the
-	// signer bound. It also pins the one dependency of a multi-signature request
-	// that ADR-002 rule 9 allows a row to carry: the signatures are counted before
-	// any is verified, because the budget bounds that work, so a request over the
-	// budget is refused for it even when a header its signatures cover is missing.
-	OmitHeaders []string `json:"omit_headers,omitempty"`
-	// ExtraHeaders are field lines ADDED after the base ones, never replacing them.
-	// A second line under a covered name joins with ", " before the base is rebuilt,
-	// which is how an unsigned token slipped in beside a signed one is refused. A
-	// replay's header map is keyed by string, so the spelling here MUST differ in
-	// case from the lowercased base key or the two lines collapse into one.
-	ExtraHeaders map[string]string `json:"extra_headers,omitempty"`
-}
+// vectorWire is the request a verify vector carries on the wire (vectorio.VerifyWire).
+type vectorWire = vectorio.VerifyWire
 
 // signedWire is the wire columns of the signed request req with body: its first
 // Authorization line and its signature headers.
@@ -53,23 +28,13 @@ func signedWire(req *http.Request, body []byte) vectorWire {
 	}
 }
 
-// request rebuilds the request w describes, exactly as a replay does, and returns
-// its body too. name labels a failure.
-func (w vectorWire) request(t *testing.T, name string) (*http.Request, []byte) {
+// wireRequest rebuilds the request w describes, exactly as a replay does
+// (VerifyWire.Request), and returns its body too. name labels a failure.
+func wireRequest(t *testing.T, w vectorWire, name string) (*http.Request, []byte) {
 	t.Helper()
-	req, body := vectorRequest(t, name, w.Method, w.URL, w.BodyHex)
-	req.Header.Set("Content-Digest", w.ContentDigest)
-	req.Header.Set("Authorization", w.Authorization)
-	req.Header.Set(SignatureAgentHeader, w.SignatureAgent)
-	req.Header.Set("Signature-Input", w.SignatureInput)
-	req.Header.Set("Signature", w.Signature)
-	for _, h := range w.OmitHeaders {
-		req.Header.Del(h)
-	}
-	// Add, not Set: an extra line lands BESIDE the base one under the same covered
-	// name. Sorted so a rebuilt request is deterministic; map iteration is not.
-	for _, h := range slices.Sorted(maps.Keys(w.ExtraHeaders)) {
-		req.Header.Add(h, w.ExtraHeaders[h])
+	req, body, err := w.Request()
+	if err != nil {
+		t.Fatalf("%s: %v", name, err)
 	}
 	return req, body
 }

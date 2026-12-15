@@ -1,10 +1,13 @@
 package vectorio
 
 import (
+	"context"
+	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"fmt"
 	"io/fs"
+	"maps"
 	"net/http"
 	"regexp"
 	"slices"
@@ -86,30 +89,121 @@ type PopRow struct {
 // delivery-proof test read the refused verifier rows through WBARefusals.
 const WBASignatureAgentFile = "wba-signature-agent-vectors.json"
 
-// WBAMemberRow is a verifier row of WBASignatureAgentFile as a replay outside the
-// helpers package reads it: the request's Signature-Agent field, the signature's
-// Signature-Input, any further field line, and what the Go verifier answers.
-type WBAMemberRow struct {
-	Name           string `json:"name"`
+// VerifyWire is the request a verify vector carries on the wire: the scalar header
+// columns, the covered names it does NOT carry, and the extra field lines added
+// beside the base ones. The helpers emitters write it, and the replays of every
+// package rebuild the request from it (Request).
+type VerifyWire struct {
+	Method         string `json:"method"`
+	URL            string `json:"url"`
+	BodyHex        string `json:"body_hex"`
+	Authorization  string `json:"authorization"`
 	SignatureAgent string `json:"signature_agent"`
+	ContentDigest  string `json:"content_digest"`
 	SignatureInput string `json:"signature_input"`
-	// ExtraHeaders holds the field lines the request carries beside the first one.
+	Signature      string `json:"signature"`
+	// OmitHeaders names the header fields the request does NOT carry, deleted after
+	// the base ones are set. ABSENT is not EMPTY: the base is rebuilt from the
+	// request that ARRIVED, so a covered name with no field line under it cannot be
+	// reconstructed at all, while an empty one reconstructs to the empty value the
+	// signer bound. It also pins the one dependency of a multi-signature request
+	// that ADR-002 rule 9 allows a row to carry: the signatures are counted before
+	// any is verified, because the budget bounds that work, so a request over the
+	// budget is refused for it even when a header its signatures cover is missing.
+	OmitHeaders []string `json:"omit_headers,omitempty"`
+	// ExtraHeaders are field lines ADDED after the base ones, never replacing them.
+	// A second line under a covered name joins with ", " before the base is rebuilt,
+	// which is how an unsigned token slipped in beside a signed one is refused. A
+	// replay's header map is keyed by string, so the spelling here MUST differ in
+	// case from the lowercased base key or the two lines collapse into one.
 	ExtraHeaders map[string]string `json:"extra_headers,omitempty"`
-	// Outcome is "accepted", or "refused:<token>" with the typed refusal.
-	Outcome string `json:"outcome"`
+}
+
+// Request rebuilds the request w describes, exactly as a replay does, and returns
+// its body too.
+func (w VerifyWire) Request() (*http.Request, []byte, error) {
+	req, body, err := NewRequest(w.Method, w.URL, w.BodyHex)
+	if err != nil {
+		return nil, nil, err
+	}
+	req.Header.Set("Content-Digest", w.ContentDigest)
+	req.Header.Set("Authorization", w.Authorization)
+	req.Header.Set("Signature-Agent", w.SignatureAgent)
+	req.Header.Set("Signature-Input", w.SignatureInput)
+	req.Header.Set("Signature", w.Signature)
+	for _, h := range w.OmitHeaders {
+		req.Header.Del(h)
+	}
+	// Add, not Set: an extra line lands BESIDE the base one under the same covered
+	// name. Sorted so a rebuilt request is deterministic; map iteration is not.
+	for _, h := range slices.Sorted(maps.Keys(w.ExtraHeaders)) {
+		req.Header.Add(h, w.ExtraHeaders[h])
+	}
+	return req, body, nil
+}
+
+// NewRequest decodes bodyHex, the body of a vector, and builds the request of method
+// to url with no header set; it returns the body too.
+func NewRequest(method, url, bodyHex string) (*http.Request, []byte, error) {
+	body, err := hex.DecodeString(bodyHex)
+	if err != nil {
+		return nil, nil, fmt.Errorf("decode body: %w", err)
+	}
+	req, err := http.NewRequestWithContext(context.Background(), method, url, nil)
+	if err != nil {
+		return nil, nil, fmt.Errorf("new request: %w", err)
+	}
+	return req, body, nil
+}
+
+// VerifyRow is the request part of every single-signature verify vector: its name,
+// the wire columns (VerifyWire) and the key and clock the verifier is given.
+type VerifyRow struct {
+	Name string `json:"name"`
+	VerifyWire
+	// KeyID is the keyid the request's Signature-Input claims.
+	KeyID string `json:"keyid"`
+	// ResolverKeyID / ResolverPubkeyB64URL describe the key the injected resolver
+	// serves: for most cases resolver_keyid==keyid and the pubkey is the true
+	// signer key; for neg_wrong_key the resolver serves a DIFFERENT (wrong) key so
+	// the crypto check fails.
+	ResolverKeyID        string `json:"resolver_keyid"`
+	ResolverPubkeyB64URL string `json:"resolver_pubkey_b64url"`
+	// Now is the verifier clock the case is pinned to: inside the window, except for
+	// neg_expired, which is past expires, and the created-ahead cases, which are before
+	// created.
+	Now int64 `json:"now"`
+}
+
+// WBAVerifierRow is one verifier row of WBASignatureAgentFile. It has the
+// single-signature verify corpora's shape (VerifyRow), so a port replays it with the
+// machinery it already has, plus what WG-01 adds: the key directory URL, the identity
+// and the outcome.
+type WBAVerifierRow struct {
+	VerifyRow
 	// ExpectedAcceptSignature is the Accept-Signature value a refusal carries.
 	ExpectedAcceptSignature string `json:"expected_accept_signature,omitempty"`
+	// ExpectedSignatureAgent is the key-directory origin an accepted signature names.
+	ExpectedSignatureAgent string `json:"expected_signature_agent,omitempty"`
+	// ExpectedKeyDirectory is the key directory URL an accepted signature names
+	// (VerifiedRequest.KeyDirectory), with a bare origin completed to it.
+	ExpectedKeyDirectory string `json:"expected_key_directory,omitempty"`
+	// ExpectedIdentity is the host of that URL, port included when there is one:
+	// the identity the signature proves, which Requester.domain must name.
+	ExpectedIdentity string `json:"expected_identity,omitempty"`
+	// Outcome is "accepted", or "refused:<token>" with the typed refusal.
+	Outcome string `json:"outcome"`
 }
 
 // WBARefusals reads every refused verifier row of WBASignatureAgentFile in dir, the
 // helpers testdata directory. No such row is an error: a replay over none would check
 // nothing.
-func WBARefusals(dir fs.FS) ([]WBAMemberRow, error) {
-	rows, err := wbaList[WBAMemberRow](dir, "vectors")
+func WBARefusals(dir fs.FS) ([]WBAVerifierRow, error) {
+	rows, err := wbaList[WBAVerifierRow](dir, "vectors")
 	if err != nil {
 		return nil, err
 	}
-	refused := slices.DeleteFunc(rows, func(r WBAMemberRow) bool { return r.Outcome == Accepted })
+	refused := slices.DeleteFunc(rows, func(r WBAVerifierRow) bool { return r.Outcome == Accepted })
 	if len(refused) == 0 {
 		return nil, errors.New("vectorio: the Signature-Agent corpus has no refused verifier row")
 	}
@@ -125,7 +219,7 @@ var memberComponent = regexp.MustCompile(`"signature-agent"(;key="[^"]*")?`)
 // component its signature covers them by. The rest of h stays, its signature too, which
 // no longer verifies: the member rule runs before that check, so the verifier refuses h
 // for its member, as the row records.
-func (r WBAMemberRow) Carry(h http.Header) error {
+func (r WBAVerifierRow) Carry(h http.Header) error {
 	component := memberComponent.FindString(r.SignatureInput)
 	signed := h.Get("Signature-Input")
 	if component == "" || !memberComponent.MatchString(signed) {

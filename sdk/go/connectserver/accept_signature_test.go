@@ -56,7 +56,7 @@ func TestReject_AcceptSignatureNamesWhatTheVerifierRequires(t *testing.T) {
 // row of wba-signature-agent-vectors.json through the server face. The rows' bytes are
 // not sent: their window is fixed, and the server checks freshness against the wall
 // clock. Each request is signed afresh by the SDK signer and then carries the row's
-// member (WBAMemberRow.Carry), so the server refuses it as the row records: the observer
+// member (WBAVerifierRow.Carry), so the server refuses it as the row records: the observer
 // receives an error with the row's reason token and a text of its own, and the 401
 // carries the row's Accept-Signature and the body of a signature that does not verify
 // (badSignatureAnswer).
@@ -231,7 +231,7 @@ func rewriteAgent(sign func(*http.Request) error, value string) func(*http.Reque
 }
 
 // asRow signs with sign and then carries the row r on the request.
-func asRow(sign func(*http.Request) error, r vectorio.WBAMemberRow) func(*http.Request) error {
+func asRow(sign func(*http.Request) error, r vectorio.WBAVerifierRow) func(*http.Request) error {
 	return func(req *http.Request) error {
 		if err := sign(req); err != nil {
 			return err

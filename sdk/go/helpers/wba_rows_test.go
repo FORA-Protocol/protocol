@@ -34,8 +34,8 @@ var wbaSentinels = map[string]error{
 
 // wbaCorpus is the corpus file as the verifier replays read it.
 type wbaCorpus struct {
-	Draft   string                         `json:"draft"`
-	Vectors []helpers.WBASignatureAgentRow `json:"vectors"`
+	Draft   string                    `json:"draft"`
+	Vectors []vectorio.WBAVerifierRow `json:"vectors"`
 }
 
 // loadWBACorpus reads the corpus and refuses one with no verifier row.
@@ -56,7 +56,7 @@ func loadWBACorpus(t *testing.T) wbaCorpus {
 }
 
 // wbaRowResolver is the resolver a row names: its one key, under its keyid.
-func wbaRowResolver(t *testing.T, r helpers.WBASignatureAgentRow) helpers.KeyResolver {
+func wbaRowResolver(t *testing.T, r vectorio.WBAVerifierRow) helpers.KeyResolver {
 	t.Helper()
 	pub, err := base64.RawURLEncoding.DecodeString(r.ResolverPubkeyB64URL)
 	if err != nil {
@@ -65,18 +65,28 @@ func wbaRowResolver(t *testing.T, r helpers.WBASignatureAgentRow) helpers.KeyRes
 	return helpers.NewStaticKeyResolver(map[string]ed25519.PublicKey{r.ResolverKeyID: pub})
 }
 
+// wbaRowRequest rebuilds the request r describes, as the emitter does.
+func wbaRowRequest(t *testing.T, r vectorio.WBAVerifierRow) (*http.Request, []byte) {
+	t.Helper()
+	req, body, err := r.Request()
+	if err != nil {
+		t.Fatalf("%s: %v", r.Name, err)
+	}
+	return req, body
+}
+
 // verifyWBARow verifies a row's request through VerifyRequestResolved with a
 // resolver that records the directory origin it was handed.
 func verifyWBARow(
 	t *testing.T,
-	r helpers.WBASignatureAgentRow,
+	r vectorio.WBAVerifierRow,
 ) (vr *helpers.VerifiedRequest, resolvedIn string, err error) {
 	t.Helper()
 	spy := &signatureAgentSpyResolver{
 		delegate:  wbaRowResolver(t, r),
 		onResolve: func(ctx context.Context, _ string) { resolvedIn = helpers.SignatureAgentFromContext(ctx) },
 	}
-	req, body := helpers.WBARowRequestForTest(t, r)
+	req, body := wbaRowRequest(t, r)
 	vr, err = helpers.VerifyRequestResolved(context.Background(), req, body, spy,
 		helpers.VerifyOptions{Now: time.Unix(r.Now, 0)})
 	return vr, resolvedIn, err
