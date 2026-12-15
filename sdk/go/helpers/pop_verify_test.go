@@ -76,21 +76,36 @@ func requireAcceptSignature(t *testing.T, err error, want string) *helpers.PoPEr
 // proof's Signature-Agent member is read by the reader a request signature's is, so
 // each member wba-signature-agent-vectors.json refuses on a request is refused on a
 // proof, as bad_signature_agent with PoPAcceptSignature, and the refusal's cause, the
-// PoPError's Err, carries the token the corpus records for that member. The corpus's
-// valid proof carries each row's member (WBAVerifierRow.Carry).
+// PoPError's Err, carries the token the corpus records for that member. Each proof is
+// signed afresh with the key of the corpus's valid proof, over the row's member as the
+// row sends it (stack.MemberOf).
 func TestVerifyAgentBinding_RefusesEachMemberAsBadSignatureAgentAndKeepsItsToken(t *testing.T) {
 	rows, err := vectorio.WBARefusals(os.DirFS("testdata"))
 	if err != nil {
 		t.Fatal(err)
 	}
 	v := validPopVector(t)
+	signer, pub := signerFor(t, v.SignerSeedHex, v.AgentID)
+	prove := func(t *testing.T, s helpers.Signer) http.Header {
+		t.Helper()
+		binding, err := helpers.SignAgentBinding(context.Background(), s, pub, helpers.PoPOptions{
+			URL: v.URL, Method: v.Method, Created: v.NowUnix, Expires: v.NowUnix + 60, Nonce: v.Nonce,
+			SignatureAgent: "https://agent.example",
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+		h := http.Header{}
+		binding.Apply(h)
+		return h
+	}
 	verify := func(h http.Header) error {
 		_, err := helpers.VerifyAgentBinding(v.Method, v.URL, h, v.AgentID,
 			helpers.PoPVerifyOptions{Now: time.Unix(v.NowUnix, 0)})
 		return err
 	}
-	if err := verify(popHeaders(v)); err != nil {
-		t.Fatalf("the valid proof is refused: %v", err)
+	if err := verify(prove(t, signer)); err != nil {
+		t.Fatalf("a proof signed with the valid proof's key is refused: %v", err)
 	}
 	for _, r := range rows {
 		t.Run(r.Name, func(t *testing.T) {
@@ -98,8 +113,12 @@ func TestVerifyAgentBinding_RefusesEachMemberAsBadSignatureAgentAndKeepsItsToken
 			if err != nil {
 				t.Fatal(err)
 			}
-			h := popHeaders(v)
-			if err := r.Carry(h); err != nil {
+			member, err := stack.MemberOf(r)
+			if err != nil {
+				t.Fatal(err)
+			}
+			h := prove(t, member.Signer(signer))
+			if err := member.Apply(h); err != nil {
 				t.Fatal(err)
 			}
 			err = verify(h)

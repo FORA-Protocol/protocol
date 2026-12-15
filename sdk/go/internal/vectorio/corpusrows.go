@@ -9,7 +9,6 @@ import (
 	"io/fs"
 	"maps"
 	"net/http"
-	"regexp"
 	"slices"
 )
 
@@ -208,29 +207,6 @@ func WBARefusals(dir fs.FS) ([]WBAVerifierRow, error) {
 		return nil, errors.New("vectorio: the Signature-Agent corpus has no refused verifier row")
 	}
 	return refused, nil
-}
-
-// memberComponent is the covered component of a Signature-Input that names the
-// Signature-Agent member its signature follows: keyed, or plain in the legacy String form.
-var memberComponent = regexp.MustCompile(`"signature-agent"(;key="[^"]*")?`)
-
-// Carry gives h, the header of a request or of a delivery proof an SDK signer signed,
-// what the member rule reads of r: the row's Signature-Agent field lines, and the
-// component its signature covers them by. The rest of h stays, its signature too, which
-// no longer verifies: the member rule runs before that check, so the verifier refuses h
-// for its member, as the row records.
-func (r WBAVerifierRow) Carry(h http.Header) error {
-	component := memberComponent.FindString(r.SignatureInput)
-	signed := h.Get("Signature-Input")
-	if component == "" || !memberComponent.MatchString(signed) {
-		return fmt.Errorf("vectorio: no Signature-Agent component to carry from %q into %q", r.SignatureInput, signed)
-	}
-	h.Set("Signature-Input", memberComponent.ReplaceAllLiteralString(signed, component))
-	h.Set("Signature-Agent", r.SignatureAgent)
-	for name, line := range r.ExtraHeaders {
-		h.Add(name, line)
-	}
-	return nil
 }
 
 // WBASignerRow is one signer case of WBASignatureAgentFile: the value a signer is

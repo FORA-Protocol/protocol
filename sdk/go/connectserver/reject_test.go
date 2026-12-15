@@ -234,15 +234,16 @@ func TestWriteReject_ARefusedMemberReadsAsABadSignature(t *testing.T) {
 	}
 }
 
-// refusedProof is what the delivery-proof verifier answers a proof the SDK signed, once
-// its Signature-Agent member is replaced by one that names value.
+// refusedProof is what the delivery-proof verifier answers a proof the SDK signed over a
+// Signature-Agent member that names value, as that member is sent (stack.Member).
 func refusedProof(t *testing.T, value string) error {
 	t.Helper()
 	const url = "https://cdn.example/doc"
 	now := harness.NewClock(t).Now()
 	key := harness.Key(t, "refused-proof")
 	signer, keyID := stack.Signer(t, key)
-	proof, err := helpers.SignAgentBinding(t.Context(), signer, key.Public, helpers.PoPOptions{
+	member := stack.Member{Lines: []string{`sig1="` + value + `"`}, Component: `"signature-agent";key="sig1"`}
+	proof, err := helpers.SignAgentBinding(t.Context(), member.Signer(signer), key.Public, helpers.PoPOptions{
 		URL: url, Created: now.Unix(), Expires: now.Unix() + 60, SignatureAgent: harness.AgentDirectory,
 	})
 	if err != nil {
@@ -250,7 +251,9 @@ func refusedProof(t *testing.T, value string) error {
 	}
 	h := http.Header{}
 	proof.Apply(h)
-	h.Set(helpers.SignatureAgentHeader, `sig1="`+value+`"`)
+	if err := member.Apply(h); err != nil {
+		t.Fatal(err)
+	}
 	_, err = helpers.VerifyAgentBinding(http.MethodGet, url, h, keyID, helpers.PoPVerifyOptions{Now: now})
 	_ = stack.Refused(t, err, string(helpers.PoPBadSignatureAgent))
 	return err

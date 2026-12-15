@@ -13,7 +13,6 @@ import (
 	"encoding/base64"
 	"encoding/json"
 	"errors"
-	"fmt"
 	"net/http"
 	"os"
 	"path/filepath"
@@ -55,8 +54,8 @@ func TestReject_AcceptSignatureNamesWhatTheVerifierRequires(t *testing.T) {
 // TestReject_ASignatureAgentRefusalCarriesTheRowsToken replays every refused verifier
 // row of wba-signature-agent-vectors.json through the server face. The rows' bytes are
 // not sent: their window is fixed, and the server checks freshness against the wall
-// clock. Each request is signed afresh by the SDK signer and then carries the row's
-// member (WBAVerifierRow.Carry), so the server refuses it as the row records: the observer
+// clock. Each request is signed afresh by the SDK signer over the row's member as the row
+// sends it (stack.MemberOf), so the server refuses it as the row records: the observer
 // receives an error with the row's reason token and a text of its own, and the 401
 // carries the row's Accept-Signature and the body of a signature that does not verify
 // (badSignatureAnswer).
@@ -70,9 +69,13 @@ func TestReject_ASignatureAgentRefusalCarriesTheRowsToken(t *testing.T) {
 	badSignature := badSignatureAnswer(t, f)
 	for _, r := range rows {
 		t.Run(r.Name, func(t *testing.T) {
+			member, err := stack.MemberOf(r)
+			if err != nil {
+				t.Fatal(err)
+			}
 			obs := &capturedReject{}
 			p := newRejectProbe(t, f, foraserver.WithOnReject(obs.observe))
-			resp := p.post(t, asRow(p.signAs(f.signer), r))
+			resp := p.post(t, p.signedOver(f.signer, member))
 			assertAnsweredAsBadSignature(t, resp, badSignature, r.ExpectedAcceptSignature)
 			token, err := vectorio.RefusalOf(r.Outcome)
 			if err != nil {
@@ -230,32 +233,17 @@ func rewriteAgent(sign func(*http.Request) error, value string) func(*http.Reque
 	}
 }
 
-// asRow signs with sign and then carries the row r on the request.
-func asRow(sign func(*http.Request) error, r vectorio.WBAVerifierRow) func(*http.Request) error {
+// signedOver signs as signer over member, the Signature-Agent member as it is sent
+// (stack.Member), and puts that member on the request: the SDK signer writes the
+// well-known URL, so the member it does not write is signed through stack.Member.Signer.
+func (p rejectProbe) signedOver(signer helpers.Signer, member stack.Member) func(*http.Request) error {
+	sign := p.signAs(member.Signer(signer))
 	return func(req *http.Request) error {
 		if err := sign(req); err != nil {
 			return err
 		}
-		return r.Carry(req.Header)
+		return member.Apply(req.Header)
 	}
-}
-
-// originFormSigner signs a base as if its Signature-Agent member were the bare origin
-// sig1="<harness.AgentDirectory>", the form SDK v1.2 and earlier sent and agents still
-// send. helpers.SignRequest completes an origin to the well-known URL, so the test
-// injects this Signer, a collaborator the public API takes: it signs the production
-// base with that one member line set back to the origin, and rewriteAgent sends the
-// member the same way.
-type originFormSigner struct{ helpers.Signer }
-
-func (s originFormSigner) Sign(ctx context.Context, base []byte) ([]byte, error) {
-	const memberLine = `"signature-agent";key="sig1": `
-	origin := bytes.Replace(base, []byte(memberLine+`"`+wellKnownAgent+`"`),
-		[]byte(memberLine+`"`+harness.AgentDirectory+`"`), 1)
-	if bytes.Equal(origin, base) {
-		return nil, fmt.Errorf("the signature base carries no well-known member line:\n%s", base)
-	}
-	return s.Signer.Sign(ctx, origin)
 }
 
 // TestVerify_ReachesTheOriginWithTheKeyDirectory: a request naming the well-known
@@ -269,7 +257,9 @@ func TestVerify_ReachesTheOriginWithTheKeyDirectory(t *testing.T) {
 	p := newRejectProbe(t, f)
 	for form, sign := range map[string]func(*http.Request) error{
 		"well-known URL": p.signAs(f.signer),
-		"bare origin":    rewriteAgent(p.signAs(originFormSigner{f.signer}), `sig1="`+harness.AgentDirectory+`"`),
+		"bare origin": p.signedOver(f.signer, stack.Member{
+			Lines: []string{`sig1="` + harness.AgentDirectory + `"`}, Component: `"signature-agent";key="sig1"`,
+		}),
 	} {
 		if resp := p.post(t, sign); resp.Status != http.StatusOK {
 			t.Errorf("%s: status = %d, want 200", form, resp.Status)

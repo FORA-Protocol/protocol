@@ -548,6 +548,7 @@ languages.
 | A peer that verifies each request with the SDK's server-side verifier | `peers.py` (`verify_with`, `server_verdict`) | `peers.ts` (`verifyWith`); `signed-peer.ts` | |
 | The check, in an origin handler served behind the SDK's server face, that the face verified the caller | | | `harness/stack/verifiedcaller.go` (`RequireVerified`) |
 | A signer that names a key id and an algorithm and holds no key, for the algorithm refusals | | | `harness/stack/algorithmsigner.go` (`AlgorithmSigner`) |
+| A signer that signs a Signature-Agent member as a corpus row sends it, and the field lines that carry it | | | `harness/stack/member.go` (`Member`, `MemberOf`) |
 | Concurrent callers released together, for the single-flight tests | `bursts.py` | | |
 | Case data of the cross-field replay | | `crossfield-instances.ts` | |
 | Transport doubles for the document reads | | `doubles.ts` | |
