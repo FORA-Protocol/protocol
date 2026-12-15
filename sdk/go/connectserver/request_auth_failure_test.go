@@ -10,7 +10,8 @@ package connectserver_test
 // with the reason read back through the client's typed reading (ErrorDetailFrom, then
 // helpers.Reason). No SDK client sends a Signature-Agent member the verifier refuses,
 // so accept_signature_test.go drives those refusals by hand, one for each corpus row,
-// and reads SIGNATURE_INVALID off the answer. The table test below it covers the
+// and requires each answer to equal the one a signature that does not verify gets,
+// whose reason is SIGNATURE_INVALID. The table test below it covers the
 // mapping one sentinel at a time through the exported writer, because several
 // sentinels share each reason and only one of them per reason is cheap to provoke end
 // to end.
