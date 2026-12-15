@@ -72,9 +72,12 @@ Every Signature-Agent refusal of a signer or of a request verifier is a
 (`signature_agent_form`, `signature_agent_ignored`, `signature_agent_not_origin`,
 `signature_agent_not_key_directory`, `signature_agent_required`):
 `helpers.RefusalReason(err)` reads it, and `errors.Is` still matches the `helpers`
-error of the same rule. `connectserver` does not send that rule: it answers a refused
-member with the message of a signature that does not verify, and hands the error to a
-`connectserver.WithOnReject` observer, for the server's log. The delivery-proof verifier,
+error of the same rule. `connectserver` does not send that rule: its signature check
+answers a refused member through `connectserver.WriteReject`, with the message of a
+signature that does not verify, and hands the error to a `connectserver.WithOnReject`
+observer, for the server's log. A server that verifies a request itself and writes its
+own refusal should answer the same way, with the message of `helpers.ErrSignatureVerify`,
+and log the error. The delivery-proof verifier,
 `helpers.VerifyAgentBinding`, refuses a proof whose member a rule refuses as
 `bad_signature_agent` (`helpers.PoPBadSignatureAgent`), and keeps the member's error as
 the refusal's cause (`helpers.PoPError.Err`), where `helpers.RefusalReason` reads the

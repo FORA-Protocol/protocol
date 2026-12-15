@@ -378,10 +378,13 @@ func AcceptSignature() string {
 // wrong tag, a Signature-Agent in a form the profile refuses (an ignored member
 // among them), and a Signature-Agent value that is neither the well-known key
 // directory URL nor the bare origin of an https host. All of them get the same
-// value: Accept-Signature cannot say which URL FORA accepts or which rule refused
-// the member, so the error's reason token says that (RefusalReason). It does not
-// for a signature that is well formed and fails for any other reason: a bad
-// signature, an unknown key, a stale window or a replay.
+// value, and none is answered for a signature that is well formed and fails for any
+// other reason: a bad signature, an unknown key, a stale window or a replay.
+//
+// Accept-Signature cannot say which URL FORA accepts or which rule refused the
+// member. The error's reason token names the rule (RefusalReason), for the server's
+// log, not for the answer: a refused member is answered with the message of
+// ErrSignatureVerify, as connectserver.WriteReject answers it.
 func AcceptSignatureFor(err error) (string, bool) {
 	var proof *PoPError
 	if errors.As(err, &proof) {
