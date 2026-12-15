@@ -26,6 +26,8 @@ GO_PAIR = ("planted/clones/clone_a.go", "planted/clones/clone_b.go")
 TS_PAIR = ("sdk/ts/tests/zz-clone-a.ts", "sdk/ts/tests/zz-clone-b.ts")
 GO_DIGEST = "ad1b8aecf36639a4"
 TS_DIGEST = "d6078cdbf8aab00c"
+# The arguments CI passes: compare with the baseline where the branch left main.
+BASE = ("--base-ref", "main", "--gate", GATE_SCRIPT)
 
 
 def clone(pair: tuple[str, str], digest: str) -> dict[str, object]:
@@ -40,13 +42,28 @@ class JscpdFormatTest(RepoTestCase):
         super().setUp()
         self.report = json.loads(self.repo.sample(JSCPD_SAMPLE))
 
-    def run_report(self, command: str, tool_exit: int = 1) -> subprocess.CompletedProcess[str]:
-        """Run ratchet `command` against a jscpd that prints `self.report`."""
-        return self.repo.run_output(command, "jscpd", json.dumps(self.report), tool_exit=tool_exit)
+    def run_report(
+        self, command: str, *extra: str, tool_exit: int = 1
+    ) -> subprocess.CompletedProcess[str]:
+        """Run ratchet `command` with `extra` against a jscpd that prints `self.report`."""
+        return self.repo.run_output(
+            command, "jscpd", json.dumps(self.report), *extra, tool_exit=tool_exit
+        )
 
     def record_sample(self) -> None:
         proc = self.repo.run_output("record", "jscpd", self.repo.sample(JSCPD_SAMPLE))
         self.assertEqual(proc.returncode, 0, proc.stdout + proc.stderr)
+
+    def move_second_go_copy(self) -> tuple[str, str]:
+        """Record the sample on main, then, on a branch, move the second copy of the Go
+        clone, the one its entry's message names, and return the clone's new pair."""
+        self.repo.introduce_gate()
+        self.record_sample()
+        self.repo.branch_off_main("introduce the gate")
+        go = next(d for d in self.report["duplicates"] if d["format"] == "go")
+        moved = GO_PAIR[1].replace("clone_b.go", "clone_c.go")
+        go["secondFile"]["name"] = moved
+        return (GO_PAIR[0], moved)
 
     def swap_files(self, dup: dict[str, object]) -> None:
         dup["firstFile"], dup["secondFile"] = dup["secondFile"], dup["firstFile"]
@@ -92,8 +109,8 @@ class JscpdFormatTest(RepoTestCase):
         go["firstFile"]["name"], go["secondFile"]["name"] = renamed, GO_PAIR[0]
         go["fragment"] += "\n\n// The next function."
         new = f"{renamed}: [clone] duplicated in {GO_PAIR[0]}, fragment "
-        for extra in ((), ("--base-ref", "main", "--gate", GATE_SCRIPT)):
-            proc = self.repo.run_output("record", "jscpd", json.dumps(self.report), *extra)
+        for extra in ((), BASE):
+            proc = self.run_report("record", *extra)
             self.assert_fails(proc, "findings not in the baseline", new)
 
     def test_a_clone_whose_whitespace_changed_keeps_its_entry(self) -> None:
@@ -127,17 +144,21 @@ class JscpdFormatTest(RepoTestCase):
 
     def test_a_moved_copy_keeps_its_entry_while_jscpd_reports_the_same_fragment(self) -> None:
         # The copy jscpd takes the fragment from (firstFile) stays where it is.
-        self.record_sample()
-        go = next(d for d in self.report["duplicates"] if d["format"] == "go")
-        go["secondFile"]["name"] = go["secondFile"]["name"].replace("clone_b.go", "clone_c.go")
+        moved = self.move_second_go_copy()
         self.assert_fails(self.run_report("check"), "findings that moved to another file")
         proc = self.run_report("record")
         self.assert_passes(proc)
         was = f"(was [clone] duplicated in {GO_PAIR[1]}, fragment {GO_DIGEST})"
         self.assertIn(was, proc.stderr)
-        moved = (GO_PAIR[0], GO_PAIR[1].replace("clone_b.go", "clone_c.go"))
         self.assertIn(clone(moved, GO_DIGEST), self.repo.entries())
         self.assert_passes(self.run_report("check"))
+        self.assert_passes(self.run_report("check", *BASE))
+
+    def test_record_against_main_carries_a_moved_copy(self) -> None:
+        moved = self.move_second_go_copy()
+        self.assert_passes(self.run_report("record", *BASE))
+        self.assertIn(clone(moved, GO_DIGEST), self.repo.entries())
+        self.assert_passes(self.run_report("check", *BASE))
 
     def test_a_second_copy_of_a_baselined_fragment_fails(self) -> None:
         self.record_sample()
