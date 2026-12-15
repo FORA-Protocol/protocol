@@ -115,9 +115,10 @@ Behavior that changes without a change of signature:
   `helpers.RefusalReason` reads the rule.
 - `helpers.AcceptSignatureFor` answers a delivery proof's refusal with the proof's own value,
   `helpers.PoPAcceptSignature`, or with none when the proof carries none, and
-  `connectserver.WriteReject` sends what it answers. It answered a proof with no signature, a
-  refused member or a missing covered component with the RPC value, `helpers.AcceptSignature()`,
-  and a proof with the wrong tag or the wrong covered components with none.
+  `connectserver.WriteReject` sends it in a 401. It answered a proof with no signature, no
+  `Signature-Agent` field or a refused member with the RPC value, `helpers.AcceptSignature()`,
+  and the proof's other refusals that carry a value, a wrong tag or wrong covered components
+  among them, with none.
 - A signature's lifetime is at most 24 hours (`helpers.MaxAcceptedSignatureLifetime`), the
   number of signatures on a request is at most 8 when the verifier sets no budget
   (`helpers.DefaultMaxSignatures`), and a signature may lead the verifier's clock by at most
