@@ -50,12 +50,6 @@ const (
 	reasonRequesterNotSigner = "requester_not_signer"
 )
 
-// signatureAgentValues reads a Signature-Agent value with the reader the helpers
-// signers use, built from the same two helpers errors, so a value the signer would
-// refuse is refused here with the same token.
-var signatureAgentValues = wbadir.NewReader(
-	helpers.ErrSignatureAgentNotOrigin, helpers.ErrSignatureAgentNotKeyDirectory)
-
 // refused is a purchase's local refusal of kind CallMalformed: nothing sent, the
 // reason named by its token. The one refusal of another kind, no signer, builds its
 // CallError itself.
@@ -264,7 +258,7 @@ func requireRoutable(op string, offers []*forav1.Offer) error {
 // The comparison is the recipient-identity rule: exact, case-folded, with an
 // explicit :443 the same as no port. An unset Signature-Agent names no directory
 // at all (helpers.ErrSignatureAgentRequired). The value is read by the reader the
-// signer uses (signatureAgentValues), so a value the signer would refuse is refused
+// signer uses (wbadir.ReadKeyDirectory), so a value the signer would refuse is refused
 // here with the error and token the signer gives it, as is one whose host is not a
 // bare domain (helpers.ErrSignatureAgentNotOrigin). Each of these refusals carries
 // the token of the helpers error it wraps.
@@ -274,7 +268,7 @@ func requireRequesterIsSigner(op string, requester *forav1.Requester, signatureA
 			"%w: a Broker checks that requester.domain names the directory the request is signed from "+
 				"(see WithSignatureAgent)", helpers.ErrSignatureAgentRequired))
 	}
-	origin, err := signatureAgentValues.ReadKeyDirectory(signatureAgent)
+	origin, err := wbadir.ReadKeyDirectory(signatureAgent)
 	if err != nil {
 		return malformed(op, err)
 	}

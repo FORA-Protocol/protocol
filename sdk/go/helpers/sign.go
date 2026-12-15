@@ -10,6 +10,7 @@ import (
 	"strings"
 
 	"github.com/FORA-Protocol/protocol/sdk/go/internal/keylen"
+	"github.com/FORA-Protocol/protocol/sdk/go/internal/wbadir"
 )
 
 // AlgEd25519 is the RFC 9421 alg value for Ed25519 signatures.
@@ -244,7 +245,7 @@ func checkSignOptions(opts SignOptions, label string) (SignOptions, error) {
 }
 
 // checkSignatureAgent refuses a signer's Signature-Agent value that is empty or
-// that a verifier would not read as a key directory (signatureAgentValues), and
+// that a verifier would not read as a key directory (wbadir.ReadKeyDirectory), and
 // returns the value the signer writes: the well-known key directory URL, a bare
 // origin completed to it. No signing path writes the bare origin, which a Web Bot
 // Auth -01 verifier outside FORA would fetch as the key set itself.
@@ -252,7 +253,7 @@ func checkSignatureAgent(value string) (string, error) {
 	if value == "" {
 		return "", ErrSignatureAgentRequired
 	}
-	origin, err := signatureAgentValues.ReadKeyDirectory(value)
+	origin, err := wbadir.ReadKeyDirectory(value)
 	if err != nil {
 		return "", err
 	}

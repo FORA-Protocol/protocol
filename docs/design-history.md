@@ -3705,9 +3705,11 @@ that wraps one with `%w` reports the token with no edit, and `errors.Is` keeps m
 error and its token are one value: a site cannot carry the error without its token. Before, the
 tokens lived in test tables and in the Broker purchase check's own mapping, and each consumer of the
 refusal kept its own list of errors, which a new rule had to be added to by hand. The reader of a
-`Signature-Agent` value sits in an internal package below `helpers`, so it cannot name
-`RefusalError`: it is built with the two errors it wraps, and the package beside it states the five
-tokens and the one predicate that says which refusals are member rules.
+`Signature-Agent` value sits in an internal package below `helpers`, and so does the refusal type,
+which `helpers` names `RefusalError`. The reader's package declares its two errors with their
+tokens, which `helpers` exports under its own names, and states the five tokens and the one
+predicate that says which refusals are member rules. The signers and the Broker purchase check share
+that one reader.
 
 **A delivery proof answers one token for its member.** A proof reads its member with the request
 verifier's reader, so the same rule refuses it and the member's error carries the same token. The
