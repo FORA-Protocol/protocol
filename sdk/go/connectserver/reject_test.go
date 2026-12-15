@@ -208,26 +208,34 @@ func TestWriteReject_BodyCarriesOnlyCodeMessageAndTheTypedDetail(t *testing.T) {
 // TestWriteReject_ARefusedMemberReadsAsABadSignature: the writer takes the error and the
 // code from its caller. For a refused Signature-Agent member, a request's or a delivery
 // proof's, and whichever code it is given, the body is the body for a signature that does
-// not verify.
+// not verify. Under Unauthenticated the answer carries the Accept-Signature of what was
+// refused, the RPC value for a request and PoPAcceptSignature for a proof, and under the
+// other codes none.
 func TestWriteReject_ARefusedMemberReadsAsABadSignature(t *testing.T) {
 	t.Parallel()
 	const value = "https://agent.example/keys"
-	for name, refused := range map[string]error{
-		"request": fmt.Errorf("%w: %q", helpers.ErrSignatureAgentNotKeyDirectory, value),
-		"proof":   refusedProof(t, value),
+	for name, refused := range map[string]struct {
+		err    error
+		accept string
+	}{
+		"request": {fmt.Errorf("%w: %q", helpers.ErrSignatureAgentNotKeyDirectory, value), helpers.AcceptSignature()},
+		"proof":   {refusedProof(t, value), helpers.PoPAcceptSignature},
 	} {
-		if !strings.Contains(refused.Error(), value) {
-			t.Fatalf("%s: the error %q does not name the member it refused", name, refused)
+		if !strings.Contains(refused.err.Error(), value) {
+			t.Fatalf("%s: the error %q does not name the member it refused", name, refused.err)
 		}
-		for _, code := range []connectrpc.Code{
-			connectrpc.CodeUnauthenticated,
-			connectrpc.CodeInvalidArgument,
-			connectrpc.CodeResourceExhausted,
+		for code, accept := range map[connectrpc.Code]string{
+			connectrpc.CodeUnauthenticated:   refused.accept,
+			connectrpc.CodeInvalidArgument:   "",
+			connectrpc.CodeResourceExhausted: "",
 		} {
 			t.Run(name+"/"+code.String(), func(t *testing.T) {
-				got, want := rejectBodyOf(t, code, refused), rejectBodyOf(t, code, helpers.ErrSignatureVerify)
-				if !reflect.DeepEqual(got, want) {
+				header, got := rejectAnswerOf(t, code, refused.err)
+				if want := rejectBodyOf(t, code, helpers.ErrSignatureVerify); !reflect.DeepEqual(got, want) {
 					t.Errorf("body = %v, want that of a signature that does not verify, %v", got, want)
+				}
+				if got := header.Get(helpers.AcceptSignatureHeader); got != accept {
+					t.Errorf("Accept-Signature = %q, want %q", got, accept)
 				}
 			})
 		}

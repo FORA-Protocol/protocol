@@ -87,9 +87,17 @@ func (c *capturedReject) last() error {
 // rejectBodyOf is the decoded body the writer gives the refusal err under code.
 func rejectBodyOf(t *testing.T, code connectrpc.Code, err error) map[string]any {
 	t.Helper()
+	_, body := rejectAnswerOf(t, code, err)
+	return body
+}
+
+// rejectAnswerOf is the header and the decoded body the writer gives the refusal err
+// under code.
+func rejectAnswerOf(t *testing.T, code connectrpc.Code, err error) (http.Header, map[string]any) {
+	t.Helper()
 	rec := httptest.NewRecorder()
 	foraserver.WriteReject(rec, code, err)
-	return answerIn(t, rec.Body.Bytes())
+	return rec.Header(), answerIn(t, rec.Body.Bytes())
 }
 
 // answerIn decodes the body of a refusal, a Connect error.

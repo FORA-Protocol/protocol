@@ -59,7 +59,8 @@ func requireVerifiedBinding(t *testing.T, got *helpers.VerifiedAgentBinding, v p
 }
 
 // requireAcceptSignature requires err to be a *helpers.PoPError whose Accept-Signature
-// is want, and returns it.
+// is want, which AcceptSignatureFor answers err with too, or answers none when want is
+// empty, and returns the PoPError.
 func requireAcceptSignature(t *testing.T, err error, want string) *helpers.PoPError {
 	t.Helper()
 	var perr *helpers.PoPError
@@ -68,6 +69,9 @@ func requireAcceptSignature(t *testing.T, err error, want string) *helpers.PoPEr
 	}
 	if perr.AcceptSignature != want {
 		t.Errorf("Accept-Signature = %q, want %q", perr.AcceptSignature, want)
+	}
+	if got, ok := helpers.AcceptSignatureFor(err); got != want || ok != (want != "") {
+		t.Errorf("AcceptSignatureFor = (%q, %v), want (%q, %v)", got, ok, want, want != "")
 	}
 	return perr
 }

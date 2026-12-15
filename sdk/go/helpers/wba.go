@@ -370,8 +370,10 @@ func AcceptSignature() string {
 }
 
 // AcceptSignatureFor returns the Accept-Signature value a verifier answers err
-// with, and whether it answers with one at all. It does for every refusal the
-// client can fix by signing again as the profile requires: a request carrying no
+// with, and whether it answers with one at all. A delivery proof's refusal is
+// answered with the proof's own value, PoPError.AcceptSignature, or with none when
+// the proof carries none. Any other refusal is answered with one when the client can
+// fix it by signing again as the profile requires: a request carrying no
 // signature, a signature that omits a required component, a signature with the
 // wrong tag, a Signature-Agent in a form the profile refuses (an ignored member
 // among them), and a Signature-Agent value that is neither the well-known key
@@ -381,6 +383,10 @@ func AcceptSignature() string {
 // for a signature that is well formed and fails for any other reason: a bad
 // signature, an unknown key, a stale window or a replay.
 func AcceptSignatureFor(err error) (string, bool) {
+	var proof *PoPError
+	if errors.As(err, &proof) {
+		return proof.AcceptSignature, proof.AcceptSignature != ""
+	}
 	switch {
 	case errors.Is(err, ErrMissingRequiredComponent), errors.Is(err, ErrMissingSignatureInput),
 		errors.Is(err, ErrMissingSignature), errors.Is(err, ErrSignatureTag),

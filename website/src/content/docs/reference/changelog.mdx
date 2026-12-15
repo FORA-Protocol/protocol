@@ -14,10 +14,12 @@ verify face, answers a refused `Signature-Agent` member with the message of a si
 verify, in the Connect envelope and in `ErrorDetail.message`.
 `REQUEST_AUTH_FAILURE_REASON_SIGNATURE_INVALID` and `Accept-Signature` stay. Before, the message was
 the verifier's own error, which named the rule and could quote the refused value. It answers a
-delivery proof refused as `bad_signature_agent` with that message too. The rule and its token stay in
-the error that a `connectserver.WithOnReject` observer receives, so a server that wants them in its
-log sets that option. The Python SDK writes no 401 of its own, and the TypeScript Hono middleware
-answers fixed text, so neither changes.
+delivery proof refused as `bad_signature_agent` with that message too. In a 401 it sends a refused
+delivery proof's own `Accept-Signature`, `helpers.PoPAcceptSignature`, when the refusal carries one,
+as `helpers.AcceptSignatureFor` now answers; before, it sent the RPC value or none. The rule and its
+token stay in the error that a `connectserver.WithOnReject` observer receives, so a server that
+wants them in its log sets that option. The Python SDK writes no 401 of its own, and the TypeScript
+Hono middleware answers fixed text, so neither changes.
 
 **Every tamper row of `multisig-chain-vectors.json` but one is derived from its untampered control
 (corpora and tests; no wire change).** The rows refused for a check past the member rule, a
