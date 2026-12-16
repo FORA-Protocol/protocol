@@ -53,8 +53,9 @@ class Finding:
     finding with no line. A finding that moves within its file keeps its identity,
     unless its message changes with it, as a clone's hash can (`parse_jscpd`); one
     whose line moves to another file has a new one, and carry.py carries its
-    baseline entry there. Two findings of one rule in one file, with the same
-    message, are told apart by their lines.
+    baseline entry there when git reports that file as a rename or a copy of the
+    first. Two findings of one rule in one file, with the same message, are told
+    apart by their lines.
     """
 
     path: str

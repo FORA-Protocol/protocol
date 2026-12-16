@@ -15,7 +15,7 @@ import json
 import unittest
 from typing import TYPE_CHECKING
 
-from ratchet_harness import GATE_SCRIPT, RepoTestCase, entry
+from ratchet_harness import GATE_SCRIPT, NEW, RepoTestCase, entry
 
 if TYPE_CHECKING:
     import subprocess
@@ -54,16 +54,27 @@ class JscpdFormatTest(RepoTestCase):
         proc = self.repo.run_output("record", "jscpd", self.repo.sample(JSCPD_SAMPLE))
         self.assertEqual(proc.returncode, 0, proc.stdout + proc.stderr)
 
-    def move_second_go_copy(self) -> tuple[str, str]:
-        """Record the sample on main, then, on a branch, move the second copy of the Go
-        clone, the one its entry's message names, and return the clone's new pair."""
+    def record_on_main(self) -> None:
+        """Record the sample on main, and continue on a branch."""
         self.repo.introduce_gate()
         self.record_sample()
         self.repo.branch_off_main("introduce the gate")
+
+    def second_go_copy_in(self, path: str) -> tuple[str, str]:
+        """Have jscpd report the second copy of the Go clone, the one its entry's message
+        names, in `path`, and return the clone's new pair."""
         go = next(d for d in self.report["duplicates"] if d["format"] == "go")
-        moved = GO_PAIR[1].replace("clone_b.go", "clone_c.go")
-        go["secondFile"]["name"] = moved
-        return (GO_PAIR[0], moved)
+        go["secondFile"]["name"] = path
+        return (GO_PAIR[0], path)
+
+    def assert_new_clone(self, pair: tuple[str, str]) -> None:
+        """Assert that the Go clone, which jscpd now reports between the files of `pair`,
+        is new: `record --base-ref` refuses it, and so does the --base-ref check of a
+        baseline written to hold it."""
+        new = f"{pair[0]}: [clone] duplicated in {pair[1]}, fragment {GO_DIGEST}"
+        self.assert_fails(self.run_report("record", *BASE), NEW, new)
+        self.repo.write_entries([clone(pair, GO_DIGEST), clone(TS_PAIR, TS_DIGEST)])
+        self.assert_fails(self.run_report("check", *BASE), "baseline entries added since main", new)
 
     def swap_files(self, dup: dict[str, object]) -> None:
         dup["firstFile"], dup["secondFile"] = dup["secondFile"], dup["firstFile"]
@@ -97,10 +108,8 @@ class JscpdFormatTest(RepoTestCase):
     def test_no_record_carries_a_clone_whose_rename_changed_its_fragment(self) -> None:
         # A rename that changes the order jscpd reads the two files in makes it report
         # the other copy, through the token that follows that copy: a new hash, which
-        # neither the move rules nor git's rename carry to the renamed file.
-        self.repo.introduce_gate()
-        self.record_sample()
-        self.repo.branch_off_main("introduce the gate")
+        # git's rename does not carry the entry to.
+        self.record_on_main()
         renamed = "planted/clones/a_clone.go"
         self.repo.git("mv", GO_PAIR[1], renamed)
         status = self.repo.git("diff", "--cached", "-M", "--name-status", "main")
@@ -142,11 +151,14 @@ class JscpdFormatTest(RepoTestCase):
         self.assertNotIn(TS_PAIR[0], proc.stdout)
         self.assertIn("except a clone with a new fragment", proc.stdout)
 
-    def test_a_moved_copy_keeps_its_entry_while_jscpd_reports_the_same_fragment(self) -> None:
+    def test_a_renamed_copy_keeps_its_entry_while_jscpd_reports_the_same_fragment(self) -> None:
         # The copy jscpd takes the fragment from (firstFile) stays where it is.
-        moved = self.move_second_go_copy()
-        self.assert_fails(self.run_report("check"), "findings that moved to another file")
-        proc = self.run_report("record")
+        self.record_on_main()
+        renamed = "planted/clones/clone_c.go"
+        self.repo.git("mv", GO_PAIR[1], renamed)
+        moved = self.second_go_copy_in(renamed)
+        self.assert_fails(self.run_report("check"), "`record --base-ref REF` carries")
+        proc = self.run_report("record", *BASE)
         self.assert_passes(proc)
         was = f"(was [clone] duplicated in {GO_PAIR[1]}, fragment {GO_DIGEST})"
         self.assertIn(was, proc.stderr)
@@ -154,11 +166,23 @@ class JscpdFormatTest(RepoTestCase):
         self.assert_passes(self.run_report("check"))
         self.assert_passes(self.run_report("check", *BASE))
 
-    def test_record_against_main_carries_a_moved_copy(self) -> None:
-        moved = self.move_second_go_copy()
-        self.assert_passes(self.run_report("record", *BASE))
-        self.assertIn(clone(moved, GO_DIGEST), self.repo.entries())
-        self.assert_passes(self.run_report("check", *BASE))
+    def test_the_same_fragment_in_an_unrelated_file_is_a_new_clone(self) -> None:
+        # The second copy leaves its file, and the same code is written in a file that
+        # git reports as neither a rename nor a copy of it.
+        self.record_on_main()
+        other = "planted/clones/other.go"
+        self.repo.write(other, "package clones\n")
+        self.assert_new_clone(self.second_go_copy_in(other))
+
+    def test_the_first_copy_in_an_unrelated_file_is_a_new_clone(self) -> None:
+        # The first copy leaves its file, the one the clone's entry is under, and the same
+        # code is written in an unrelated file. The second copy stays where it is.
+        self.record_on_main()
+        other = "planted/clones/another.go"
+        self.repo.write(other, "package clones\n")
+        go = next(d for d in self.report["duplicates"] if d["format"] == "go")
+        go["firstFile"]["name"] = other
+        self.assert_new_clone((other, GO_PAIR[1]))
 
     def test_a_second_copy_of_a_baselined_fragment_fails(self) -> None:
         self.record_sample()

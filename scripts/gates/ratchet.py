@@ -26,10 +26,11 @@ line it points at, never by its line number: an edit elsewhere in a file does no
 (except a clone's: scan_formats.py), and two findings of one rule in one file are two
 entries. Editing the line a finding points at makes it a new finding. Identical findings
 in one file are counted, and their sizes are compared largest to largest. A finding
-whose line moves to another file unedited keeps its entry, if its format gives it a
-move key (carry.py; by default the rule, message and line text; a suppression has
-none): `record` carries the entry there and the --base-ref check accepts it, as long
-as the findings with that key do not grow in number and none of their sizes worsens.
+whose line moves unedited to a file that git reports as a rename or a copy of the line's
+old file keeps its entry, if its format gives it a move key (carry.py; by default the rule,
+message and line text; a suppression has none): `record --base-ref` carries the entry
+there and the --base-ref check accepts it, as long as the findings with that key do not
+grow in number and none of their sizes worsens. The same finding in any other file is new.
 
 A run whose tool failed fails the gate before any comparison: an exit code the
 tool's format does not list, output the format cannot read, or an exit code that
@@ -47,13 +48,13 @@ script passes its own arguments through unchanged: `gate-x.sh record` records an
 `gate-x.sh --base-ref REF` checks.
 
 `record` writes the baseline. When the baseline file exists, `record` keeps only the
-entries that still occur, carries an entry to where its finding moved with its line (as
-above), lowers each size that shrank, and otherwise never adds an entry or raises a size;
-it creates a baseline only when the file does not exist yet, which is how a gate is
-introduced. With --base-ref, `record` carries what the baseline at the merge base allows
-instead, renamed and copied files included: a finding about a whole file (no line, no move key)
-follows its file when git sees it renamed, and a copy takes its source's entry when the
-source no longer has that finding, unless the format refuses copies (carry.py). An entry
+entries that still occur, lowers each size that shrank, and otherwise never adds an entry
+or raises a size; it creates a baseline only when the file does not exist yet, which is
+how a gate is introduced. With --base-ref, `record` carries what the baseline at the merge
+base allows instead, to the files git sees renamed and copied: a finding with a move key
+as above, and a finding about a whole file (no line, no move key), which follows its file
+when git sees it renamed, and which a copy takes from its source when the source no longer
+has that finding, unless the format refuses copies (carry.py). An entry
 the existing baseline already holds stays no larger than it is there, except where a tool
 change re-keys it (below), and a missing baseline is rebuilt from what the merge base
 allows. Stage new files first, so git sees them.
@@ -333,8 +334,8 @@ def earlier(ref: str, gate: str, fmt: str) -> Earlier | None:
 def grown_since(baseline: State, found: Earlier, policy: Policy) -> list[str]:
     """Return the entries and sizes `baseline` has above the one `found` holds.
 
-    An entry whose finding moved with its line, or with its renamed or copied
-    file, is carried to where it is now first, as `policy` allows (carry.py).
+    An entry whose finding is now in a file git reports as a rename or a copy of
+    its own is carried there first, as `policy` allows (carry.py).
     """
     ref = found.ref
     added, raised = exceeds(baseline, found.carried_to(baseline, policy))
@@ -414,7 +415,7 @@ def write_baseline(
     the identities the findings have now, renames and, as `policy` allows, copies
     included; an entry the existing baseline already holds stays no larger than it is there.
     """
-    prior = None
+    prior = baseline
     if found is not None:
         prior = found.carried_to(current, policy)
         if baseline is not None:
@@ -422,9 +423,6 @@ def write_baseline(
             # no larger than the working baseline holds it.
             kept = restrict(baseline, lambda f: not found.changes.rekeys(f.path))
             prior = cap(prior, kept)
-    elif baseline is not None:
-        prior, carried = carry(baseline, current, policy)
-        report_carried("entries carried to where their finding moved", carried)
     written, refused = record(current, prior)
     path.parent.mkdir(parents=True, exist_ok=True)
     path.write_text(dump_baseline(written))
@@ -438,15 +436,10 @@ def check(current: State, baseline: State, found: Earlier | None, policy: Policy
     """Run `check`: report what `current` and `baseline` disagree on, and the --base-ref check."""
     problems = compare(current, baseline)
     if exceeds(current, baseline)[0] and exceeds(baseline, current)[0]:
-        _, carried = carry(baseline, current, policy)
-        problems += section(
-            "findings that moved to another file (run `record` to carry their entries):",
-            map(str, carried),
-        )
         moved = "renamed or copied" if policy.copies else "renamed"
         problems.append(
             f"if a file was {moved}, or the gate's tool changed in a change of its own, "
-            "`record --base-ref REF` carries their entries too, except a clone with a new fragment"
+            "`record --base-ref REF` carries their entries, except a clone with a new fragment"
         )
     if found is not None:
         problems += grown_since(baseline, found, policy)

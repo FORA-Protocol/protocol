@@ -69,10 +69,16 @@ def parse_lines(out: str) -> list[Reported]:
 CLONE_DIGEST_CHARS = 16
 # What precedes the hash at the end of a clone's message.
 FRAGMENT = ", fragment "
-# The end of a clone's message: the hash of the fragment jscpd reports, the one part
-# of its identity that names neither of its files. carry.py carries a clone's entry
-# by it, to wherever jscpd reports the same hash; `parse_jscpd` says when it does not.
-CLONE_FRAGMENT = re.compile(re.escape(FRAGMENT) + r"(?P<digest>[0-9a-f]+)$")
+# A clone's message, as `parse_jscpd` writes it: the file of its other copy, unless that
+# is the clone's own, and the hash of the fragment jscpd reports, the one part of its
+# identity that names neither of its files. carry.py carries a clone's entry by the hash,
+# to the files git reports the clone's two renamed or copied to; `parse_jscpd` says when
+# jscpd does not report the same hash.
+CLONE = re.compile(
+    r"^duplicated (?:in (?P<other>.+)|within this file)"
+    + re.escape(FRAGMENT)
+    + r"(?P<digest>[0-9a-f]+)$"
+)
 
 
 def parse_jscpd(out: str) -> list[Reported]:

@@ -13,8 +13,8 @@
 #
 # Usage:  scripts/gates/gate-proto-prose.sh [--base-ref REF]          check the tree
 #         scripts/gates/gate-proto-prose.sh record [--base-ref REF]   shrink the baseline
-# record carries the entry of a finding that moved; with --base-ref, also across a
-# renamed or copied file, and across a change of the gate's tool alone: a file passed
+# record --base-ref carries a finding's entry to the file git sees its file renamed or
+# copied to, and across a change of the gate's tool alone: a file passed
 # with --tool-file below, a pin that node-tools.sh passes, or its format's reader
 # (see formats.py).
 
