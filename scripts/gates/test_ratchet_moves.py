@@ -24,8 +24,9 @@ if TYPE_CHECKING:
 # The code that follows H in pkg/a.go on main, and moves with it. It is most of the file,
 # so git reports a new file that holds H and this code as a copy of pkg/a.go.
 REST = "func k() { m() }\nfunc m() { n() }\nfunc n() { o() }\nfunc o() {}\n"
-# A file that main holds too. Git reports an edit to it, never a rename or a copy.
+# A file that main holds too, and its code there, which is none of pkg/a.go's.
 OTHER = "pkg/other.go"
+OTHER_GO = "package a\n\nfunc q() { r() }\nfunc r() {}\n"
 ADDED = "baseline entries added since main"
 
 
@@ -40,7 +41,7 @@ class MoveCase(RepoTestCase):
         super().setUp()
         self.repo.introduce_gate()
         self.repo.write("pkg/a.go", A_GO + REST)
-        self.repo.write(OTHER, "package a\n")
+        self.repo.write(OTHER, OTHER_GO)
         self.record_rows([self.at("pkg/a.go", F, self.f_size), self.at("pkg/a.go", H, self.h_size)])
         self.repo.branch_off_main("introduce the gate")
 
@@ -113,6 +114,14 @@ class MoveTest(MoveCase):
         self.move_h_to(OTHER)
         self.assert_git_reports("M", OTHER)
         self.assert_new([self.at("pkg/a.go", F), self.at(OTHER, H)], OTHER)
+
+    def test_a_line_in_a_file_renamed_from_another_file_is_a_new_finding(self) -> None:
+        # The line leaves pkg/a.go. The file that holds it now is a rename, but of
+        # pkg/other.go, not of the file the line was in.
+        self.repo.git("mv", OTHER, "pkg/b.go")
+        self.move_h_to("pkg/b.go", rest="")
+        self.assert_git_reports("R", OTHER, "pkg/b.go")
+        self.assert_new([self.at("pkg/a.go", F), self.at("pkg/b.go", H)], "pkg/b.go")
 
     def test_the_same_line_in_an_unrelated_new_file_is_a_new_finding(self) -> None:
         # The change removes the line from pkg/a.go and writes it in a file that holds

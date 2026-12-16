@@ -67,6 +67,15 @@ class JscpdFormatTest(RepoTestCase):
         go["secondFile"]["name"] = path
         return (GO_PAIR[0], path)
 
+    def assert_new_clone(self, pair: tuple[str, str]) -> None:
+        """Assert that the Go clone, which jscpd now reports between the files of `pair`,
+        is new: `record --base-ref` refuses it, and so does the --base-ref check of a
+        baseline written to hold it."""
+        new = f"{pair[0]}: [clone] duplicated in {pair[1]}, fragment {GO_DIGEST}"
+        self.assert_fails(self.run_report("record", *BASE), NEW, new)
+        self.repo.write_entries([clone(pair, GO_DIGEST), clone(TS_PAIR, TS_DIGEST)])
+        self.assert_fails(self.run_report("check", *BASE), "baseline entries added since main", new)
+
     def swap_files(self, dup: dict[str, object]) -> None:
         dup["firstFile"], dup["secondFile"] = dup["secondFile"], dup["firstFile"]
 
@@ -163,11 +172,17 @@ class JscpdFormatTest(RepoTestCase):
         self.record_on_main()
         other = "planted/clones/other.go"
         self.repo.write(other, "package clones\n")
-        moved = self.second_go_copy_in(other)
-        new = f"{GO_PAIR[0]}: [clone] duplicated in {other}, fragment {GO_DIGEST}"
-        self.assert_fails(self.run_report("record", *BASE), NEW, new)
-        self.repo.write_entries([clone(moved, GO_DIGEST), clone(TS_PAIR, TS_DIGEST)])
-        self.assert_fails(self.run_report("check", *BASE), "baseline entries added since main", new)
+        self.assert_new_clone(self.second_go_copy_in(other))
+
+    def test_the_first_copy_in_an_unrelated_file_is_a_new_clone(self) -> None:
+        # The first copy leaves its file, the one the clone's entry is under, and the same
+        # code is written in an unrelated file. The second copy stays where it is.
+        self.record_on_main()
+        other = "planted/clones/another.go"
+        self.repo.write(other, "package clones\n")
+        go = next(d for d in self.report["duplicates"] if d["format"] == "go")
+        go["firstFile"]["name"] = other
+        self.assert_new_clone((other, GO_PAIR[1]))
 
     def test_a_second_copy_of_a_baselined_fragment_fails(self) -> None:
         self.record_sample()
