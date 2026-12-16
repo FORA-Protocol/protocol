@@ -14,8 +14,9 @@
 #
 # Usage:  scripts/gates/gate-duplication.sh [--base-ref REF]          check the tree
 #         scripts/gates/gate-duplication.sh record [--base-ref REF]   shrink the baseline
-# record carries a clone's entry to the files jscpd now reports its hash in; with
-# --base-ref, also across a change of the gate's tool alone: a file
+# record --base-ref carries a clone's entry to the files jscpd now reports its hash in,
+# when git sees each of the clone's files that changed renamed or copied there, and
+# across a change of the gate's tool alone: a file
 # passed with --tool-file below, a pin that node-tools.sh passes (jscpd's is
 # scripts/gates/package.json, locked in package-lock.json), or the reader in
 # scan_formats.py.

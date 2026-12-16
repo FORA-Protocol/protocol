@@ -49,19 +49,23 @@ duplicated blocks.
    A finding is identified by its path, rule, and message, and by the text of the
    line it points at, not by its line number. So unrelated edits do not change
    the baseline, and two findings of one rule in one file are two entries.
-   Editing the line a finding points at makes it a new finding. A line that
-   moves to another file unedited keeps its entry. `record` carries the entry to
-   the new file, as long as the findings with that rule, message, and line text
-   do not grow in number and none of their sizes gets worse. The duplication
-   gate reports a clone with no line, so a clone is identified by its two files
-   and a hash of the fragment jscpd reports: the text of one of its two copies,
-   picked by the order jscpd reads the files in, through the token after it.
-   `record` carries a clone's entry to wherever jscpd reports the same hash. A
-   rename or a move that changes that order, or an edit right after the copy,
-   can change the hash. The inherited clone is then new, and neither the move
-   rules nor git's renames carry it. The decision accepts this and does not
-   design around it: the duplication baseline holds inherited clones only until
-   someone removes them, and the change that turns a clone new removes it.
+   Editing the line a finding points at makes it a new finding. A line that moves
+   to another file unedited keeps its entry only when git reports the new file as
+   a rename or a copy of the old file. `record --base-ref` then carries the entry
+   to the new file, as long as the findings with that rule, message, and line
+   text do not grow in number and none of their sizes gets worse. The same line
+   in any other file is a new finding: an identical line does not show that the
+   code moved. The duplication gate reports a clone with no line, so a clone is
+   identified by its two files and a hash of the fragment jscpd reports: the text
+   of one of its two copies, picked by the order jscpd reads the files in,
+   through the token after it. `record --base-ref` carries a clone's entry to the
+   files jscpd reports the same hash in, when git reports each of the clone's
+   files that changed as a rename or a copy. A rename or a move that changes that
+   order, or an edit right after the copy, can change the hash. The inherited
+   clone is then new, and no rule carries its entry. The decision accepts this
+   and does not design around it: the duplication baseline holds inherited clones
+   only until someone removes them, and the change that turns a clone new removes
+   it.
 
    Some files decide what a gate's tool reports: the tool's version pin, its
    config, its scanner (each passed by the gate script or the helper it runs),
@@ -143,18 +147,24 @@ duplicated blocks.
 - A rule a tool cannot check lives in `AGENTS.md` and in review. When a rule
   keeps being broken in review, the remedy is to enforce it by the strongest
   means that can express it (decision 11), not more text.
-- A baseline entry names a path and a message. When the line a finding points
-  at moves to another file unedited, by a rename, a split or a move, `record`
-  carries the entry, and the baseline diff shows the move. The findings with
-  one rule, message and line text never grow in number, so a finding can take
-  the place of an identical one that left another file in the same change, as
-  identical findings in one file are counted together. A finding about a whole
-  file has no line to move with: it follows its file when git sees the file
-  renamed, and a file git sees as a copy takes its source's entry when the
-  source no longer has that finding; `record --base-ref` carries those. A file
-  renamed and rewritten until git no longer sees the rename keeps nothing. A
-  clone follows neither rule: a rename, a split or a move keeps its entry only
-  while jscpd reports the same hash for it (decision 3).
+- A baseline entry names a path and a message. An entry moves to another file
+  only on git's report that the file was renamed or copied. When git reports a
+  file as a rename or a copy, `record --base-ref` carries the entry of each line
+  that moved to the new file unedited, and the baseline diff shows the move. An
+  identical finding in any other file fails as a new finding, even when the same
+  change removes the finding from its old file. So a function that moves between
+  two files that both existed at the base, or into a new file that git does not
+  report as a copy, takes no entry with it, and the change that moves it fixes
+  its findings. Git reports a rename or a copy by how similar two files are. The
+  rule accepts that report and does not prove more: it cannot tell a moved block
+  from a block someone deleted and wrote again in the file git reports. A
+  finding about a whole file has no line to move with: it follows its file when
+  git sees the file renamed, and a file git sees as a copy takes its source's
+  entry when the source no longer has that finding. A file renamed and rewritten
+  until git no longer sees the rename keeps nothing. A clone names two files: a
+  rename or a split keeps its entry only while jscpd reports the same hash for
+  it, and git reports each of its files that changed as a rename or a copy
+  (decision 3).
 - A change to a gate's tool re-keys the baseline only when the change edits
   nothing else but baselines. A tool that reads several files at once (a type
   checker, a duplication finder) can report a finding in one file that an edit

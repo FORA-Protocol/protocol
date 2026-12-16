@@ -57,9 +57,15 @@ The quality gates live in `scripts/gates/`. Each gate is one file named
 - A finding is identified by its file, rule, message, and the text of the line
   it points at, not by its line number, so each function's finding is its own
   entry. Editing that line makes the finding a different entry. A line that
-  moves to another file unedited, in a split or a move, keeps its entry:
-  `record` carries the entry to the new file, and the baseline diff shows the
-  move. Two kinds of finding are exceptions:
+  moves to another file unedited keeps its entry only when git reports the new
+  file as a rename or a copy of the old file. `record --base-ref <base>` then
+  carries the entry to the new file, and the baseline diff shows the move. Git
+  reports a new file as a copy when the new file and a file that the same
+  change edits are at least 50% similar. The same line in any other file is a
+  new finding, even when the change removes the line from its old file. So a
+  function that moves between two files that both existed at the base, or into
+  a new file that git does not report as a copy, takes no entry with it. Fix
+  its findings in the change that moves it. Two kinds of finding are exceptions:
   - An inline suppression's entry never moves to another file. It follows its
     file only when git sees the file renamed.
   - The duplication gate reports a clone with no line. The clone's entry holds a
@@ -68,18 +74,21 @@ The quality gates live in `scripts/gates/`. Each gate is one file named
     after it. A rename or a move that changes that order, or an edit right after
     a copy, can change the hash. The inherited clone is then a different
     entry, `record` does not carry the old entry, and CI refuses a baseline that
-    gains one. Remove the copy.
+    gains one. Remove the copy. A clone names two files. While jscpd reports
+    the same hash, `record --base-ref <base>` carries the clone's entry only
+    when git reports each of the two files that changed as a rename or a copy.
 - A finding that measures something (a function's length or complexity, an
   argument count, a file's length) is baselined at its size. The size may
   shrink, and the build fails if it grows. A maintainability index works the
   other way: it may rise, and the build fails if it falls.
-- After you fix, shrink, or move a baselined finding, run the gate's `record`
-  command (`scripts/gates/gate-<name>.sh record`) to lower or carry its entry,
+- After you fix or shrink a baselined finding, run the gate's `record`
+  command (`scripts/gates/gate-<name>.sh record`) to remove or lower its entry,
   and commit the baseline with the change. Until you do, the gate fails, so the
   baseline always matches the tree. After you rename or split a file, stage the
   change and run `scripts/gates/gate-<name>.sh record --base-ref <base>`. That
-  command also carries an entry about a whole file, such as its length, to where
-  git sees the file renamed or copied. It does not carry a clone whose hash the
+  command carries the file's entries to where git sees the file renamed or
+  copied: the entries of the findings on its lines, and an entry about the
+  whole file, such as its length. It does not carry a clone whose hash the
   rename or the split changed (see the clone rule earlier in this list).
 - Change a gate's tool, its version pin, or its config in a change of its own
   that edits nothing else. A gate script passes each file that decides what its

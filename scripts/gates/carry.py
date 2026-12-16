@@ -1,29 +1,33 @@
-"""Carrying a baseline entry to the identity its finding has after its code moved.
+"""Carrying a baseline entry to the identity its finding has after its file moved.
 
 A finding's identity names its file (format_model.Finding), so a finding whose code
 moved to another file reads as a new finding, and its old entry as one that no
 longer occurs. `carry` restates what a reference baseline allows in the
 identities another state has now, by these rules, none of which lets the count of
-findings grow:
+findings grow. Git says where a file went (Changes, which the --base-ref commands
+read). No rule carries an entry to another file because the finding reads the same
+there: an identical finding in a file git does not report as a rename or a copy is
+a new finding.
 
 - An identity that occurs in both keeps the reference's allowance for it, as
   before: as many findings as both hold, each paired with the reference's sizes
   worst to worst.
 - A move: a finding the reference does not hold at its identity takes the place
   of one the reference holds to spare (one that no longer occurs where it was)
-  with the same move key, at any path. A format's Policy (POLICIES) names its
-  key; the default key is the rule, the message and the text of the line, so the
-  finding moved with its line; a finding with no line has no key. Under the
-  jscpd policy every clone has a key, the hash of its fragment (clone_move_key),
-  so git's renames and copies carry no clone. The spare entries of a key are
-  paired with the findings that need one, worst size to worst size, so a moved
-  finding may not be worse than the entry it takes.
-- A rename or a copy, which only the --base-ref commands know of (Changes, from
-  git): an entry with no key follows its file when git sees the file renamed, and
-  a file git sees as a copy takes the entry of its source when the source no
-  longer has that finding, unless the format's Policy refuses copies. A file
-  renamed and rewritten until git no longer sees the rename keeps nothing, which
-  is the safe direction.
+  with the same move key, when git reports the finding's file as a rename of the
+  spare one's file, or as a copy of it unless the format's Policy refuses copies.
+  A format's Policy (POLICIES) names its key; the default key is the rule, the
+  message and the text of the line, so the finding moved with its line; a finding
+  with no line has no key. Under the jscpd policy every clone has a key, the hash
+  of its fragment (clone_move_key), and names two files (clone_files): its entry
+  moves when git reports a rename or a copy for each of the two that changed. The
+  spare entries are paired with the findings that need one, worst size to worst
+  size, so a moved finding may not be worse than the entry it takes.
+- A finding with no key: its entry follows its file when git sees the file
+  renamed, and a file git sees as a copy takes the entry of its source when the
+  source no longer has that finding, unless the format's Policy refuses copies.
+- A file renamed and rewritten until git no longer sees the rename keeps nothing,
+  which is the safe direction.
 - A tool change, which the --base-ref commands also report (Changes.tool_changed),
   only for a change that edits nothing but the gate's tool files and baselines,
   and of a file named in part nothing beyond the tool's part (ratchet.py,
@@ -42,20 +46,22 @@ here runs a program or reads a file.
 
 from __future__ import annotations
 
+import itertools
 import math
 from collections import defaultdict
 from dataclasses import dataclass, field, replace
 from typing import TYPE_CHECKING
 
 from baseline import State, describe, partition
-from scan_formats import CLONE_FRAGMENT
+from scan_formats import CLONE
 
 if TYPE_CHECKING:
-    from collections.abc import Callable, Hashable, Mapping
+    from collections.abc import Callable, Collection, Hashable, Mapping
 
     from format_model import Finding
 
     MoveKey = Callable[[Finding], Hashable | None]
+    Files = Callable[[Finding], tuple[str, ...]]
     # (badness, finding) pairs: a size as State holds it, and the finding it is of.
     Held = list[tuple[float, Finding]]
     # The sizes of the findings of each identity that the other side does not match.
@@ -72,16 +78,24 @@ def default_move_key(f: Finding) -> tuple[str, str, str] | None:
     return (f.rule, f.message, f.source) if f.source else None
 
 
+def own_file(f: Finding) -> tuple[str, ...]:
+    """Return the files a finding names: its own."""
+    return (f.path,)
+
+
 @dataclass(frozen=True)
 class Policy:
     """How the entries of one format's findings follow their code to another file.
 
     `move_key` names what a finding keeps when its line moves to another file;
-    a finding it gives no key moves only with its file. `copies` says whether a
-    file git sees as a copy takes its source's entry.
+    a finding it gives no key moves only with its file. `files` names the files a
+    finding is in, each of which git has to report renamed or copied for the
+    entry to move. `copies` says whether a file git sees as a copy takes its
+    source's entry.
     """
 
     move_key: MoveKey = default_move_key
+    files: Files = own_file
     copies: bool = True
 
 
@@ -99,8 +113,15 @@ def clone_move_key(f: Finding) -> tuple[str, str] | None:
     files in, or the token after the copy, gives a new hash, and nothing carries
     the entry.
     """
-    m = CLONE_FRAGMENT.search(f.message)
+    m = CLONE.search(f.message)
     return (f.rule, str(m["digest"])) if m else None
+
+
+def clone_files(f: Finding) -> tuple[str, ...]:
+    """Return the two files a clone names: its path, and the file its message names,
+    which is its path again for a clone within one file."""
+    m = CLONE.search(f.message)
+    return (f.path, str(m["other"]) if m and m["other"] else f.path)
 
 
 # The Policy of each format that does not carry by the default, by its --format name.
@@ -110,9 +131,9 @@ POLICIES: dict[str, Policy] = {
     # code it was never written for; it follows its file when git sees the file
     # renamed.
     "suppressions": Policy(move_key=no_move_key, copies=False),
-    # A clone's entry moves by the hash of its fragment, to any pair of files; across
-    # a rename it keeps its entry only if jscpd reports the same hash.
-    "jscpd": Policy(move_key=clone_move_key),
+    # A clone's entry moves by the hash of its fragment, so across a rename or a copy
+    # of either of its files it keeps its entry only if jscpd reports the same hash.
+    "jscpd": Policy(move_key=clone_move_key, files=clone_files),
 }
 
 
@@ -154,6 +175,10 @@ class Changes:
     def rekeys(self, path: str) -> bool:
         """Say whether a tool change re-keys the findings of `path`: it is unchanged."""
         return self.tool_changed and path in self.at_base and path not in self.changed
+
+    def went(self, copies: bool) -> frozenset[tuple[str, str]]:
+        """Return each rename, and if `copies` each copy, as (old path, new path)."""
+        return frozenset(self.renames.items()) | frozenset(self.copies if copies else ())
 
 
 def _worst_first(items: Held) -> Held:
@@ -285,46 +310,58 @@ def _copied(
     return carried
 
 
+def _followed(
+    old: tuple[str, ...], new: tuple[str, ...], went: Collection[tuple[str, str]]
+) -> bool:
+    """Say whether each file of `old` is a file of `new`, or `went` there, one to one."""
+    return any(
+        all(a == b or (a, b) in went for a, b in zip(old, order, strict=True))
+        for order in itertools.permutations(new)
+    )
+
+
 def _moved(
-    spare: Unmatched, need: Unmatched, allowed: State, ref: State, move_key: MoveKey
+    spare: Unmatched, need: Unmatched, allowed: State, ref: State, policy: Policy, changes: Changes
 ) -> list[Carried]:
-    """Give each finding that needs an entry a spare one with the same move key."""
+    """Give each finding that needs an entry a spare one with the same move key, whose
+    files git reports renamed or copied to the finding's, worst size to worst size."""
+    went = changes.went(policy.copies)
     offered: dict[Hashable, Held] = defaultdict(list)
-    wanted: dict[Hashable, Held] = defaultdict(list)
     for f, sizes in spare.items():
-        if (key := move_key(f)) is not None:
+        if (key := policy.move_key(f)) is not None:
             offered[key] += [(s, f) for s in sizes]
-    for f, sizes in need.items():
-        if (key := move_key(f)) is not None:
-            wanted[key] += [(s, f) for s in sizes]
     carried: list[Carried] = []
-    for key in sorted(wanted, key=repr):
-        carried += _pair(offered.get(key, []), wanted[key], allowed, ref)
+    for _, f in _worst_first([(s, f) for f, sizes in need.items() for s in sizes]):
+        # A finding with no key finds no entry here: no entry is offered under None.
+        entries = offered.get(policy.move_key(f), [])
+        files = policy.files(f)
+        took = next(
+            (e for e in _worst_first(entries) if _followed(policy.files(e[1]), files, went)), None
+        )
+        if took is not None:
+            entries.remove(took)
+            _allow(allowed, f, [took[0]], took[1] in ref.lower)
+            carried.append(Carried(took[1], f))
     return carried
 
 
-def carry(
-    ref: State, now: State, policy: Policy, changes: Changes | None = None
-) -> tuple[State, list[Carried]]:
+def carry(ref: State, now: State, policy: Policy, changes: Changes) -> tuple[State, list[Carried]]:
     """Return what `ref` allows, restated in `now`'s identities, and the entries carried.
 
-    `policy` is how the format's entries move. `changes`, which only a --base-ref
-    command has, adds a tool change's re-keying, the renames and the copies.
+    `policy` is how the format's entries move, and `changes` what git reports since
+    `ref`'s commit: the renames and the copies, and a tool change's re-keying.
     """
     move_key = policy.move_key
-    origins: dict[Finding, Finding] = {}
     allowed = State(lower=set(ref.lower))
-    carried: list[Carried] = []
-    if changes is not None:
-        rekeyed_ref, ref = partition(ref, lambda f: changes.rekeys(f.path))
-        rekeyed_now, now = partition(now, lambda f: changes.rekeys(f.path))
-        carried += _rekeyed(rekeyed_ref, rekeyed_now, allowed)
-        ref, origins = _renamed(ref, changes.renames, move_key)
+    rekeyed_ref, ref = partition(ref, lambda f: changes.rekeys(f.path))
+    rekeyed_now, now = partition(now, lambda f: changes.rekeys(f.path))
+    carried = _rekeyed(rekeyed_ref, rekeyed_now, allowed)
+    ref, origins = _renamed(ref, changes.renames, move_key)
     spare, need = _match(ref, now, allowed)
     carried += [Carried(origins[f], f) for f in sorted(origins) if f in now.counts]
-    if changes is not None and policy.copies:
+    if policy.copies:
         carried += _copied(spare, need, allowed, ref, changes, move_key)
-    carried += _moved(spare, need, allowed, ref, move_key)
+    carried += _moved(spare, need, allowed, ref, policy, changes)
     for f, sizes in spare.items():
         if move_key(f) is None:
             # A whole-file entry that went nowhere stays where it was, allowing what it did.
