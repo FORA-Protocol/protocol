@@ -6,6 +6,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/FORA-Protocol/protocol/sdk/go/internal/harness"
 	"github.com/FORA-Protocol/protocol/sdk/go/internal/vectorio"
 )
 
@@ -178,31 +179,31 @@ func (f chainFixture) rawSyntaxCases() []chainCase {
 		"%d",
 		int64(exp),
 	) + `,"scope":"quote:*","cnf":{"jkt":"` + holder + `"}}`
-	rawGood := signCompactRaw(issuer, rawHeader, rawPayload)
+	rawGood := harness.SignCompactRaw(issuer, rawHeader, rawPayload)
 	return []chainCase{
 		c("raw_baseline", "the raw-signed root every raw syntax case starts from", rawGood, ok([]string{"quote:*"}, 1)),
 		c(
 			"payload_trailing_object",
 			"a second JSON object after the claims object, under a valid signature",
-			signCompactRaw(issuer, rawHeader, rawPayload+` {"scope":"*"}`),
+			harness.SignCompactRaw(issuer, rawHeader, rawPayload+` {"scope":"*"}`),
 			fail(DelegationMalformed, 0),
 		),
 		c(
 			"payload_trailing_text",
 			"text after the claims object, under a valid signature",
-			signCompactRaw(issuer, rawHeader, rawPayload+`junk`),
+			harness.SignCompactRaw(issuer, rawHeader, rawPayload+`junk`),
 			fail(DelegationMalformed, 0),
 		),
 		c(
 			"payload_not_object",
 			"a JSON array as payload",
-			signCompactRaw(issuer, rawHeader, `[1]`),
+			harness.SignCompactRaw(issuer, rawHeader, `[1]`),
 			fail(DelegationMalformed, 0),
 		),
 		c(
 			"header_b64_false",
 			"RFC 7797 b64:false without crit",
-			signCompactRaw(issuer, `{"alg":"EdDSA","typ":"fora-delegation+jwt","b64":false}`, rawPayload),
+			harness.SignCompactRaw(issuer, `{"alg":"EdDSA","typ":"fora-delegation+jwt","b64":false}`, rawPayload),
 			fail(DelegationMalformed, 0),
 		),
 		c("signature_crlf", "CR LF appended to the signature segment", rawGood+"\r\n", fail(DelegationMalformed, 0)),
@@ -215,19 +216,19 @@ func (f chainFixture) rawSyntaxCases() []chainCase {
 		c(
 			"exp_beyond_numeric_date_range",
 			"exp 1e100 is finite but no date the profile can return",
-			signCompactRaw(issuer, rawHeader, strings.Replace(rawPayload, fmt.Sprintf("%d", int64(exp)), "1e100", 1)),
+			harness.SignCompactRaw(issuer, rawHeader, strings.Replace(rawPayload, fmt.Sprintf("%d", int64(exp)), "1e100", 1)),
 			fail(DelegationBadClaim, 0),
 		),
 		c(
 			"exp_negative",
 			"",
-			signCompactRaw(issuer, rawHeader, strings.Replace(rawPayload, fmt.Sprintf("%d", int64(exp)), "-1", 1)),
+			harness.SignCompactRaw(issuer, rawHeader, strings.Replace(rawPayload, fmt.Sprintf("%d", int64(exp)), "-1", 1)),
 			fail(DelegationBadClaim, 0),
 		),
 		c(
 			"exp_at_numeric_date_max",
 			"253402300799 is the last accepted second",
-			signCompactRaw(
+			harness.SignCompactRaw(
 				issuer,
 				rawHeader,
 				strings.Replace(rawPayload, fmt.Sprintf("%d", int64(exp)), "253402300799", 1),

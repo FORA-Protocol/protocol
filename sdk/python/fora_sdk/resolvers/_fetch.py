@@ -14,7 +14,7 @@ the client's.
 from __future__ import annotations
 
 import threading
-from dataclasses import dataclass, field
+from dataclasses import dataclass
 from typing import TYPE_CHECKING
 
 import httpx
@@ -25,6 +25,7 @@ from fora_sdk.resolvers.errors import (
     DirectoryUnavailableError,
     DocumentNotFoundError,
     RedirectRefusedError,
+    _DocumentUnavailableError,
 )
 
 if TYPE_CHECKING:
@@ -84,7 +85,6 @@ class _Answer:
     status: int
     body: bytes
     content_type: str | None
-    headers: dict[str, str] = field(default_factory=dict)
     #: The ``Location`` of a 3xx a read follows, ``None`` for any other answer and for a 3xx
     #: that names no target.
     location: str | None = None
@@ -140,9 +140,7 @@ def _stream_bounded(client: httpx.Client, request: httpx.Request) -> _Answer:
             if total > _MAX_DOC_BYTES:
                 raise _TooLargeError(f"document exceeds the {_MAX_DOC_BYTES} byte cap")
             chunks.append(chunk)
-        # httpx joins a repeated field's lines with ", ", the RFC 9421 reading of a header.
-        headers = dict(resp.headers.items())
-        return _Answer(_HTTP_OK, b"".join(chunks), content_type, headers)
+        return _Answer(_HTTP_OK, b"".join(chunks), content_type)
     finally:
         resp.close()
 
@@ -199,9 +197,6 @@ class Fetched:
     #: The ``Content-Type`` essence (type/subtype), lowercased, parameters stripped.
     #: ``None`` when the response carried none.
     media_type: str | None
-    #: The response headers, lowercase-keyed, a repeated field's lines joined with
-    #: ", ". A key directory's response signatures are read from them.
-    headers: dict[str, str] = field(default_factory=dict)
 
 
 def media_type_essence(header: str | None) -> str | None:
@@ -263,13 +258,11 @@ def fetch_document(client: httpx.Client, url: str, *, follow_redirects: bool = T
             )
         if answer.status == _HTTP_NOT_FOUND:
             raise DocumentNotFoundError(f"status {answer.status} for {url}")
-        message = f"status {answer.status} for {url}"
-        raise DirectoryUnavailableError(message) from RefusalError("document_unavailable", message)
+        raise _DocumentUnavailableError(f"status {answer.status} for {url}")
     return Fetched(
         url=url,
         body=answer.body,
         media_type=media_type_essence(answer.content_type),
-        headers=answer.headers,
     )
 
 

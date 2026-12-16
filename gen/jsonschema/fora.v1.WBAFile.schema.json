@@ -39,7 +39,7 @@
         },
         "x": {
           "default": "",
-          "description": "base64url-encoded 32-byte Ed25519 public key.",
+          "description": "base64url-encoded 32-byte Ed25519 public key. A key that encodes a point of\n low order: see \"Key Directory\" on the authentication page.",
           "type": "string"
         }
       },

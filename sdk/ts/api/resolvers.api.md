@@ -72,7 +72,7 @@ export class DigestMismatch extends ResolverError {
     readonly reasonToken = "digest_mismatch";
 }
 
-// @public
+// @public @deprecated
 export class DirectoryResponseUnsigned extends ResolverError {
     constructor(message: string, options?: {
         cause?: unknown;
@@ -326,7 +326,7 @@ export const WBA_DIRECTORY_PATH = "/.well-known/http-message-signatures-director
 // @public
 export function wbaDirectoryURL(scheme: string, host: string): string;
 
-// @public (undocumented)
+// @public
 export type WBAFile = ReturnType<typeof WBAFileSchema.parse>;
 
 // @public

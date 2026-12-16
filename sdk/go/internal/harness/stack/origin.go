@@ -1,9 +1,12 @@
 package stack
 
 import (
+	"encoding/json"
 	"sync"
 	"sync/atomic"
 	"testing"
+
+	"google.golang.org/protobuf/proto"
 
 	"github.com/FORA-Protocol/protocol/sdk/go/helpers"
 	"github.com/FORA-Protocol/protocol/sdk/go/internal/harness"
@@ -12,7 +15,10 @@ import (
 // Origin is a peer that serves the well-known documents of the protocol.
 type Origin struct {
 	*harness.Peer
-	manifestHits atomic.Int64
+	manifestHits       atomic.Int64
+	entitlementKeyHits atomic.Int64
+	revocationHits     atomic.Int64
+	directoryHits      atomic.Int64
 }
 
 // NewOrigin starts an Origin. Its document routes answer 404 until a test serves one.
@@ -26,24 +32,48 @@ func NewOrigin(tb testing.TB, opts ...harness.Option) *Origin {
 // malformed one, or a func() any that returns either, called per request so a test can
 // revise the served document between calls and prove a read went back to the network.
 func (o *Origin) Manifest(doc any) {
-	o.RouteFunc(helpers.WellKnownPath, func(harness.Request) harness.Answer {
-		o.manifestHits.Add(1)
-		if current, ok := doc.(func() any); ok {
-			return asAnswer(current())
-		}
-		return asAnswer(doc)
-	})
+	o.serveDocument(helpers.WellKnownPath, doc, jsonMediaType, &o.manifestHits)
 }
 
 // ManifestHits returns how many times the manifest was fetched: how a test tells a
 // second resolve that hit the cache from one that went back to the network.
 func (o *Origin) ManifestHits() int64 { return o.manifestHits.Load() }
 
-func asAnswer(doc any) harness.Answer {
-	if a, ok := doc.(harness.Answer); ok {
-		return a
+// jsonMediaType is the media type of a well-known document the profile gives no own one.
+const jsonMediaType = "application/json"
+
+// serveDocument serves doc at path, as Manifest describes doc, and counts each fetch in
+// hits. A document value is served under mediaType.
+func (o *Origin) serveDocument(path string, doc any, mediaType string, hits *atomic.Int64) {
+	o.RouteFunc(path, func(harness.Request) harness.Answer {
+		hits.Add(1)
+		if current, ok := doc.(func() any); ok {
+			return documentAnswer(current(), mediaType)
+		}
+		return documentAnswer(doc, mediaType)
+	})
+}
+
+// documentAnswer is the answer that serves doc under mediaType: an harness.Answer as it
+// is, a proto message as protojson (harness.ProtoJSON), bytes as they are, and any other
+// value as JSON.
+func documentAnswer(doc any, mediaType string) harness.Answer {
+	var body []byte
+	switch d := doc.(type) {
+	case harness.Answer:
+		return d
+	case proto.Message:
+		body = harness.ProtoJSON(d)
+	case []byte:
+		body = d
+	default:
+		b, err := json.Marshal(d)
+		if err != nil {
+			panic("stack: a document a test serves does not encode as JSON: " + err.Error())
+		}
+		body = b
 	}
-	return harness.JSON(doc)
+	return harness.Bytes(body).WithHeader("Content-Type", mediaType)
 }
 
 // ManifestDoc is the manifest of an Exchange at endpoint, with extra members: the

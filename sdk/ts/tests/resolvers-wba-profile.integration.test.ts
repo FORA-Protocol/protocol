@@ -21,42 +21,28 @@ import { expect, test } from "./harness/test.ts";
 
 // The Web Bot Auth profile at the resolver (ported from Go
 // wbakeyresolver_profile_test.go): a directory is fetched with no redirect, must be
-// served as WBA_DIRECTORY_MEDIA_TYPE, and only the keys that signed its response are
-// handed out; each signature is resolved in the directory its own member names.
+// served as WBA_DIRECTORY_MEDIA_TYPE, and every key it lists is handed out, whether or not
+// it signed the response; each signature is resolved in the directory its own member names.
 describe("createWBAKeyResolver under the Web Bot Auth profile", () => {
-	test("hands out only the keys that signed the response", async ({ keys, origin, clock }) => {
+	test("hands out a listed key that did not sign the response", async ({ keys, origin, clock }) => {
 		const signed = await keys("signed");
 		const unsigned = await keys("unsigned");
 		origin.directory(wbaDirectory([signed, unsigned]), [String(signed.jwk.x)]);
 
 		const r = createWBAKeyResolver({ ca: origin.trust, now: clock().now });
 		expect(await r.resolve(signed.thumbprint, origin.host)).toEqual(signed.pub);
-		expect(await r.resolve(unsigned.thumbprint, origin.host)).toBeUndefined();
+		expect(await r.resolve(unsigned.thumbprint, origin.host)).toEqual(unsigned.pub);
 	});
 
-	test("the offer-key cache selects among the signing keys only, and refuses an unsigned directory", async ({
-		keys,
-		origin,
-		clock,
-	}) => {
+	test("the offer-key cache selects among every listed key, signed or not", async ({ keys, origin, clock }) => {
 		const signed = await keys("signed");
 		const unsigned = await keys("unsigned");
 		// The exchange domain is the origin's host, its port included, as an offer names it. The
-		// unsigned key is listed first, so a read that kept it would select it.
+		// key that did not sign is listed first, so a read that kept it selects it.
 		const offerKeys = () => createCachedOfferKeyResolver({ ca: origin.trust, now: clock().now });
 
 		origin.directory(wbaDirectory([unsigned, signed]), [String(signed.jwk.x)]);
-		expect(await offerKeys().resolve(origin.host)).toEqual(signed.pub);
-
-		origin.directory(wbaDirectory([signed]), []);
-		await expect(offerKeys().resolve(origin.host)).rejects.toBeInstanceOf(DirectoryUnavailable);
-	});
-
-	test("refuses a directory with no response signature at all", async ({ keys, origin, clock }) => {
-		const k = await keys("k");
-		origin.directory(wbaDirectory([k]), []);
-		const r = createWBAKeyResolver({ ca: origin.trust, now: clock().now });
-		await expect(r.resolve(k.thumbprint, origin.host)).rejects.toBeInstanceOf(DirectoryUnavailable);
+		expect(await offerKeys().resolve(origin.host)).toEqual(unsigned.pub);
 	});
 
 	test("refuses a directory served under another media type, application/jwk-set+json included", async ({

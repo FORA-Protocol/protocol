@@ -7,6 +7,7 @@ import (
 	"time"
 
 	"github.com/FORA-Protocol/protocol/sdk/go/helpers"
+	"github.com/FORA-Protocol/protocol/sdk/go/internal/harness/stack"
 )
 
 // TestWBAKeyResolver_JWKAlgIsNotRead pins what the resolver does with a key's
@@ -20,11 +21,11 @@ func TestWBAKeyResolver_JWKAlgIsNotRead(t *testing.T) {
 	for _, alg := range []string{"EdDSA", "ed25519", ""} {
 		priv, jwk := newSigningKey("alg-"+alg, wbaAnchor.Add(-time.Hour), wbaAnchor.Add(time.Hour))
 		jwk.Alg = alg
-		origin := newWBAOrigin(t)
-		origin.setWBA(marshalWBA(jwk))
+		origin := stack.NewOrigin(t)
+		origin.Directory(marshalWBA(jwk))
 
 		r := wbaResolver(origin.Trust)
-		ctx := helpers.WithSignatureAgent(context.Background(), origin.url)
+		ctx := helpers.WithSignatureAgent(context.Background(), origin.URL)
 		got, err := r.Resolve(ctx, mustThumbprint(t, priv.Public().(ed25519.PublicKey)))
 		if err != nil {
 			t.Fatalf("alg %q: Resolve: %v", alg, err)

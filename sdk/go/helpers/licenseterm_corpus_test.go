@@ -134,7 +134,7 @@ func TestLicenseTermCorpus_Validate(t *testing.T) {
 			t.Fatalf("%s: decode term: %v", v.Name, err)
 		}
 		warnings, err := helpers.ValidateLicenseTerm(&term)
-		if got := vectorio.Outcome(helpers.RefusalReason(err)); got != v.Outcome {
+		if got := vectorio.OutcomeOf(t, v.Name, err, helpers.RefusalReason); got != v.Outcome {
 			t.Errorf("%s: outcome = %s, want %s", v.Name, got, v.Outcome)
 		}
 		assertTermFinding(t, v.Name, v.Finding, err)

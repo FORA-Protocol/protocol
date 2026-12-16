@@ -25,17 +25,23 @@ var wbaAnchor = time.Date(2026, 5, 1, 12, 0, 0, 0, time.UTC)
 // string so the same seed always yields the same key across test runs. Keys
 // carry no kid — they are identified by RFC 7638 thumbprint.
 func newSigningKey(seed string, notBefore, notAfter time.Time) (ed25519.PrivateKey, *forav1.JsonWebKey) {
+	priv, jwk := newUnsignedKey(seed, notBefore, notAfter)
+	stack.RegisterDirectoryKey(priv)
+	return priv, jwk
+}
+
+// newUnsignedKey is newSigningKey for a key no served directory is signed by, though a
+// directory lists it: stack.NewDirectoryResponse leaves it out of the response signature.
+func newUnsignedKey(seed string, notBefore, notAfter time.Time) (ed25519.PrivateKey, *forav1.JsonWebKey) {
 	raw := make([]byte, ed25519.SeedSize)
 	copy(raw, []byte(seed))
 	priv, pub := harness.KeyFromSeedBytes(raw).Pair()
-	registerDirectoryKey(priv)
-	jwk := harness.JWK(pub, notBefore, notAfter)
-	return priv, jwk
+	return priv, harness.JWK(pub, notBefore, notAfter)
 }
 
 // mustThumbprint is the RFC 7638 thumbprint of pub, the SDK's (helpers.Thumbprint),
 // through stack.Thumbprint, which fails the test on error.
-func mustThumbprint(t *testing.T, pub ed25519.PublicKey) string {
+func mustThumbprint(t testing.TB, pub ed25519.PublicKey) string {
 	t.Helper()
 	return stack.Thumbprint(t, harness.KeyPair{Public: pub})
 }

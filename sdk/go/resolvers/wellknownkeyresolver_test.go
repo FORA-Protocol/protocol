@@ -2,7 +2,6 @@ package resolvers_test
 
 import (
 	"context"
-	"crypto/ed25519"
 	"encoding/base64"
 	"errors"
 	"fmt"
@@ -12,20 +11,21 @@ import (
 	"testing"
 	"time"
 
+	forav1 "github.com/FORA-Protocol/protocol/gen/go/fora/v1"
 	"github.com/FORA-Protocol/protocol/sdk/go/helpers"
 	"github.com/FORA-Protocol/protocol/sdk/go/internal/harness"
 	"github.com/FORA-Protocol/protocol/sdk/go/resolvers"
 )
 
 // servedKeys starts a peer that answers every path with the key set of keys.
-func servedKeys(t *testing.T, keys map[string]ed25519.PublicKey) *harness.Peer {
+func servedKeys(t *testing.T, keys ...*forav1.JsonWebKey) *harness.Peer {
 	t.Helper()
-	return harness.AnsweringPeer(t, jwksAnswer(keys))
+	return harness.AnsweringPeer(t, jwksAnswer(keys...))
 }
 
 func TestWellKnownKeyResolver_fetchCacheMiss(t *testing.T) {
 	pub := harness.Key(t, "wellknown-cache-miss").Public
-	srv := servedKeys(t, map[string]ed25519.PublicKey{"ex.v1": pub})
+	srv := servedKeys(t, ed25519Member("ex.v1", pub))
 
 	r := resolvers.NewWellKnownKeyResolver(srv.URL, resolvers.WellKnownOptions{TTL: time.Hour, RootCAs: srv.Trust})
 	got, err := r.Resolve(context.Background(), "ex.v1")
@@ -47,7 +47,7 @@ func TestWellKnownKeyResolver_fetchCacheMiss(t *testing.T) {
 
 func TestWellKnownKeyResolver_ttlRefresh(t *testing.T) {
 	pub := harness.Key(t, "wellknown-ttl-refresh").Public
-	srv := servedKeys(t, map[string]ed25519.PublicKey{"ex.v1": pub})
+	srv := servedKeys(t, ed25519Member("ex.v1", pub))
 
 	clock := harness.NewClock(t)
 	r := resolvers.NewWellKnownKeyResolver(srv.URL, resolvers.WellKnownOptions{
@@ -69,7 +69,7 @@ func TestWellKnownKeyResolver_ttlRefresh(t *testing.T) {
 
 func TestWellKnownKeyResolver_allowlist(t *testing.T) {
 	pub := harness.Key(t, "wellknown-allowlist").Public
-	srv := servedKeys(t, map[string]ed25519.PublicKey{"ex.v1": pub})
+	srv := servedKeys(t, ed25519Member("ex.v1", pub))
 	r := resolvers.NewWellKnownKeyResolver(srv.URL, resolvers.WellKnownOptions{
 		Allow:   func(k string) bool { return k == "allowed" },
 		RootCAs: srv.Trust,
@@ -112,7 +112,7 @@ func TestWellKnownKeyResolver_isNotGatedOnAManifestVersion(t *testing.T) {
 func TestWellKnownKeyResolver_defaultCapsRedirects(t *testing.T) {
 	t.Parallel()
 	pub := harness.Key(t, "wellknown-redirects").Public
-	srv, chain := resolvers.RedirectChainForTest(t, jwksAnswer(map[string]ed25519.PublicKey{"ex.v1": pub}))
+	srv, chain := resolvers.RedirectChainForTest(t, jwksAnswer(ed25519Member("ex.v1", pub)))
 
 	opts := resolvers.WellKnownOptions{RootCAs: srv.Trust}
 	r := resolvers.NewWellKnownKeyResolver(chain(resolvers.MaxRedirectsForTest), opts)

@@ -2,9 +2,11 @@
 
 from __future__ import annotations
 
+from contextlib import contextmanager
 from datetime import UTC, datetime
 from typing import TYPE_CHECKING, Any
 
+import pytest
 from cryptography.exceptions import InvalidSignature
 from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PublicKey
 from wire.models import WBAFile
@@ -12,19 +14,25 @@ from wire.models import WBAFile
 from fora_sdk.resolvers import (
     WBA_DIRECTORY_MEDIA_TYPE,
     WBA_DIRECTORY_PATH,
+    CachedOfferKeyResolver,
     WBAKeyResolver,
     WBAKeyResolverOptions,
+    guarded_client,
 )
 from fora_sdk.wire import WellKnownManifestVersion, WellKnownPath
 
 from .answers import Answer
 from .clocks import ANCHOR, HOUR
+from .corpus import call_outcome
 from .keys import sign_listed_directory
 from .peers import Handler, Peer
 
 if TYPE_CHECKING:
+    from collections.abc import Callable, Generator
+
     from .answers import Request
     from .clocks import Clock
+    from .keys import KeyPair
 
 # Well-known paths the origin serves beside the SDK's WBA_DIRECTORY_PATH and
 # WellKnownPath. The JWKS key doc sits apart from the endpoint manifest so the key
@@ -234,3 +242,48 @@ class PooledOrigin(Origin):
 
 def _answer_of(document: dict[str, Any] | Answer) -> Answer:
     return document if isinstance(document, Answer) else Answer.json(document)
+
+
+def face_outcome(
+    face: str, origin: Origin, clock: Clock, key: KeyPair
+) -> tuple[str, BaseException | None]:
+    """The corpus outcome of resolving ``key``, which ``origin``'s directory lists, through
+    the resolver ``face`` a directory-reading row names, ``wba_key_resolver`` or
+    ``offer_key_resolver``, with the failure it raised, if any, for the assertion message
+    (:func:`face_resolver`, :func:`face_verdict`)."""
+    with face_resolver(face, origin, clock, key) as resolve:
+        return face_verdict(face, key, resolve)
+
+
+@contextmanager
+def face_resolver(
+    face: str, origin: Origin, clock: Clock, key: KeyPair
+) -> Generator[Callable[[], bytes | None]]:
+    """A resolve of ``key``, which ``origin``'s directory lists, through one resolver of
+    ``face``, so a test can resolve again with the same resolver after moving ``clock``.
+
+    Each resolver reads through the client the SDK builds, trusting the run's test CA, and
+    reads its time off ``clock``: ``CachedOfferKeyResolver`` takes the CA as ``verify=``,
+    and ``WBAKeyResolver``, which takes no ``verify``, reads through
+    ``guarded_client(verify=...)``, the SDK's own guarded client, which is closed when the
+    block ends. A face the corpus does not name fails the test."""
+    if face == "wba_key_resolver":
+        with guarded_client(verify=origin.trust) as http:
+            wba = wba_resolver(http, clock)
+            yield lambda: wba.resolve(key.thumbprint, origin.url)
+    elif face == "offer_key_resolver":
+        offer = CachedOfferKeyResolver(verify=origin.trust, now=clock.now)
+        yield lambda: offer.resolve(origin.host)
+    else:
+        pytest.fail(f"face {face!r} is neither resolver")
+
+
+def face_verdict(
+    face: str, key: KeyPair, resolve: Callable[[], bytes | None]
+) -> tuple[str, BaseException | None]:
+    """The corpus outcome of one ``resolve`` (:func:`~harness.corpus.call_outcome`), with
+    the failure it raised, if any. A key handed out must be ``key``."""
+    outcome, got, failure = call_outcome(resolve)
+    if failure is None and got != key.public:
+        pytest.fail(f"{face}: the resolver handed out {got!r}, not the listed key")
+    return outcome, failure

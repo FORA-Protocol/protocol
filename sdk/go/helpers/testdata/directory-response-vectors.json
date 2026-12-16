@@ -125,6 +125,28 @@
       "outcome": "accepted"
     },
     {
+      "name": "low_order_key_listed",
+      "authority": "research.example",
+      "body": "{\"keys\":[{\"kty\":\"OKP\",\"crv\":\"Ed25519\",\"alg\":\"EdDSA\",\"x\":\"AQAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA\"},{\"kty\":\"OKP\",\"crv\":\"Ed25519\",\"alg\":\"EdDSA\",\"x\":\"11qYAYKxCrfVS_7TyWQHOg7hcvPapiMlrwIaaPcHURo\"}]}",
+      "content_digest": "sha-256=:jYtXmLtHrKDmpUVZRLvmaxBUnj3FWeCjGPKar7ArGO4=:",
+      "signature_input": "sig1=(\"@authority\";req \"content-digest\");created=1790812200;expires=1790815800;keyid=\"kPrK_qmxVWaYVA9wwBF6Iuo3vVzz7TxHCTwXBygrS4k\";alg=\"ed25519\";tag=\"http-message-signatures-directory\"",
+      "signature": "sig1=:ZXeedXGiIJdefCoN58xvksNvC43LGGY9tewbm3v23eec7qj6JVwSQZR30ebtE0nSxjwJiTROROS05pkpsEBRAg==:",
+      "keys": [
+        "AQAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA",
+        "11qYAYKxCrfVS_7TyWQHOg7hcvPapiMlrwIaaPcHURo"
+      ],
+      "signer_seeds_hex": [
+        "9d61b19deffd5a60ba844af492ec2cc44449c5697b326919703bac031cae7f60"
+      ],
+      "created": 1790812200,
+      "expires": 1790815800,
+      "now": 1790812300,
+      "verified_keys": [
+        "kPrK_qmxVWaYVA9wwBF6Iuo3vVzz7TxHCTwXBygrS4k"
+      ],
+      "outcome": "accepted"
+    },
+    {
       "name": "signed_for_another_authority",
       "authority": "research.example",
       "body": "{\n  \"keys\": [\n    {\n      \"kty\": \"OKP\",\n      \"crv\": \"Ed25519\",\n      \"use\": \"sig\",\n      \"alg\": \"EdDSA\",\n      \"x\": \"11qYAYKxCrfVS_7TyWQHOg7hcvPapiMlrwIaaPcHURo\",\n      \"not_before\": \"2026-07-01T00:00:00Z\",\n      \"not_after\": \"2027-01-01T00:00:00Z\"\n    }\n  ],\n  \"revocation_url\": \"https://research.example/.well-known/fora-invalidations.json\"\n}",

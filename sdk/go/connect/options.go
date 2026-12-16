@@ -82,8 +82,9 @@ func WithKeyResolver(r helpers.KeyResolver) ClientOption {
 }
 
 // WithHTTPClient injects a custom *http.Client (proxy, mTLS, pooling) for the home
-// leg. The SDK composes its signing RoundTripper onto the client's transport, so a
-// custom transport is preserved as the base, used as given and the caller's
+// leg, which NewIdentifiedBrokerClient also reads the Broker's identity directory over.
+// The SDK composes its signing RoundTripper onto the client's transport, so a custom
+// transport is preserved as the base, used as given and the caller's
 // responsibility (AGENTS.md, "SDK code"), under the https check every signing leg
 // keeps: a home address that is not https is refused with scheme_refused before
 // anything is sent. The address itself is the operator's, so no address guard applies.
@@ -118,11 +119,13 @@ func WithInterceptors(is ...connectrpc.Interceptor) ClientOption {
 // — so the client stamps it on every query that names none and on every purchase,
 // where the detached offer acceptance also binds it.
 //
-// It is client-level rather than per-call on purpose: the requester IS the
-// identity the injected Signer already fixes for the transport signature, so a
-// per-call requester would let the two disagree about who is buying — the exact
-// ambiguity the acceptance exists to remove. A verifying Broker refuses a
-// requester whose domain does not name the signer's own directory host.
+// It is the client's default: a call may name its own requester in its place
+// (WithCallRequester), to carry a fresh Requester.delegation, and the client checks
+// that one as it checks this one. Either way the requester names the identity the
+// injected Signer fixes for the transport signature, so its domain must name the
+// signer's own directory host. A verifying Broker refuses a requester whose domain
+// does not, and the Broker client refuses it before it sends a purchase; a direct
+// purchase checks only that the domain is set.
 //
 // The message is cloned here, so a later mutation by the caller cannot reach a
 // request already in flight.
@@ -196,10 +199,10 @@ func WithSignWindow(w core.Window) ClientOption {
 // anything is sent, and a value that names no key directory is refused the same
 // way (helpers.ErrSignatureAgentNotOrigin, helpers.ErrSignatureAgentNotKeyDirectory).
 //
-// One value per client, because one client speaks for one agent — the same reason
-// WithRequester is held rather than passed per call. An application signing as
-// several agents builds a client per agent, or composes core.NewSigningTransport
-// with core.WithSignerSource.
+// One value per client, because one client speaks for one agent: a call may name its
+// own requester (WithCallRequester), and it still signs with the client's signer
+// under this directory. An application signing as several agents builds a client per
+// agent, or composes core.NewSigningTransport with core.WithSignerSource.
 func WithSignatureAgent(dir string) ClientOption {
 	return func(c *clientConfig) { c.signatureAgent = dir }
 }
@@ -259,13 +262,14 @@ func WithRegistrationRequirements(r RegistrationRequirementsReader) ClientOption
 
 // WithGuardedBaseTransport carries the caller's own transport settings — a tuned
 // connection pool, client certificates via TLSClientConfig — UNDERNEATH the SSRF
-// guard on both legs that dial an address another party named: the content fetch,
-// and the RPCs that route to the Exchange an offer identified.
+// guard on the legs that dial an address another party named: the content fetch, the
+// RPCs that route to the Exchange an offer identified, and an EntitlementClient's
+// calls and a Renewer's fora.json read, at a host a publisher named.
 //
 // The base sits under the guard, so the dial-time address pin and the https-only
 // scheme check apply over it. That is the difference from WithPeerTransport, which
 // supplies the caller's own transport in place of the guarded one; when both are
-// set, WithPeerTransport wins and this base is unused on those two legs.
+// set, WithPeerTransport wins and this base is unused on those legs.
 //
 // Two settings are dropped rather than carried. A proxy would tunnel the dial past
 // the address check, and the SDK honours none. A custom TLS
@@ -281,10 +285,11 @@ func WithGuardedBaseTransport(base *http.Transport) ClientOption {
 	return func(c *clientConfig) { c.guardedBase = base }
 }
 
-// WithPeerTransport supplies the caller's own round-tripper for the two legs that
-// dial an address another party named, the content fetch and the RPCs that route to
-// the Exchange an offer identified, IN PLACE of the guarded transport the client
-// builds. WithGuardedBaseTransport and WithRootCAs are then unused on those two legs.
+// WithPeerTransport supplies the caller's own round-tripper for the legs that dial an
+// address another party named (the content fetch, the RPCs that route to the Exchange
+// an offer identified, and an EntitlementClient's calls and a Renewer's fora.json
+// read), IN PLACE of the guarded transport the client builds. WithGuardedBaseTransport
+// and WithRootCAs are then unused on those legs.
 // Nil keeps the guarded default. A nil pointer in the interface, such as a nil
 // *http.Transport, is not nil: it is used as given, as http.Client uses one.
 //
@@ -316,9 +321,11 @@ func contentFetchOptions(cfg clientConfig) resolvers.ContentFetchOptions {
 // WithRootCAs makes pool the only set of roots a peer's certificate chain is
 // verified against, in place of the system pool, on every leg a client builds
 // itself: the home leg of NewClient, NewBrokerClient, NewCatalogClient and
-// NewAdminClient when WithHTTPClient supplied no transport of its own, and the
-// exchange client's offer-derived leg, delivery fetch, and default endpoint
-// resolver and registration-requirements reader. A client, resolver, reader or
+// NewAdminClient, and NewIdentifiedBrokerClient's read of the identity directory on
+// that leg, when WithHTTPClient supplied no transport of its own, the exchange
+// client's offer-derived leg, delivery fetch, and default endpoint resolver and
+// registration-requirements reader, and an EntitlementClient's calls and a Renewer's
+// fora.json read. A client, resolver, reader or
 // WithPeerTransport transport the caller supplies is the caller's own and keeps its
 // trust. Over
 // WithGuardedBaseTransport, pool replaces only the base's root set.
@@ -381,6 +388,32 @@ func (c clientConfig) homeTransport() http.RoundTripper {
 // contentFetchOptions hands the delivery leg, so both legs follow one rule.
 func (c clientConfig) peerRoundTripper() http.RoundTripper {
 	return peerleg.New(c.peerTransport, c.guardedBase, c.rootCAs, resolvers.NewGuardedTransport)
+}
+
+// peerReadOptions configures a document read the client makes on the offer-derived
+// leg: over rt, that leg's base (peerRoundTripper), and bounded as a call on the leg is
+// (peerTimeout), with no cookie jar. The read still requires https and follows no
+// redirect where the document's rules say so.
+func (c clientConfig) peerReadOptions(rt http.RoundTripper) resolvers.ReadOptions {
+	return resolvers.ReadOptions{Client: &http.Client{Transport: rt, Timeout: c.peerTimeout()}}
+}
+
+// homeReadClient is the client a document read on the home leg goes over: a copy of
+// WithHTTPClient's client, its Timeout and cookie jar included, over homeTransport. The
+// read still requires https and follows no redirect where the document's rules say so.
+func (c clientConfig) homeReadClient() *http.Client {
+	home := *c.httpClient
+	home.Transport = c.homeTransport()
+	return &home
+}
+
+// peerTimeout bounds one request on the offer-derived leg: WithHTTPClient's Timeout
+// when it sets one, else DefaultCallTimeout.
+func (c clientConfig) peerTimeout() time.Duration {
+	if c.httpClient.Timeout > 0 {
+		return c.httpClient.Timeout
+	}
+	return DefaultCallTimeout
 }
 
 // resolveEndpointResolver returns the resolver an offer-derived call routes

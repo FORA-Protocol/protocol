@@ -32,8 +32,6 @@ import (
 	"crypto/ed25519"
 	"encoding/base64"
 	"fmt"
-	"io"
-	"log/slog"
 	"strings"
 	"testing"
 	"time"
@@ -44,13 +42,6 @@ import (
 	forav1 "github.com/FORA-Protocol/protocol/gen/go/fora/v1"
 	"github.com/FORA-Protocol/protocol/sdk/go/resolvers"
 )
-
-// discardActiveKeyLog silences the selector's bounded-exhaustion warning during
-// emit: the corpus locks the RETURN verdict, and each language asserts the log
-// separately, so the emitter itself must stay quiet.
-func discardActiveKeyLog() *slog.Logger {
-	return slog.New(slog.NewTextHandler(io.Discard, nil))
-}
 
 // activeKeyJWK is one served directory key (snake_case, protojson shape). Only
 // the members the selector reads are emitted, plus alg on the vectors that pin
@@ -240,7 +231,10 @@ func selectActiveKey(t *testing.T, dir *forav1.WBAFile, c activeKeyCase) (ed2551
 	t.Helper()
 	var opts []resolvers.ActiveKeyScanOptions
 	if c.maxScan != nil {
-		opts = []resolvers.ActiveKeyScanOptions{{MaxScan: c.maxScan, Logger: discardActiveKeyLog()}}
+		// The emitter drops the selector's bounded-exhaustion warning: the corpus locks
+		// the returned verdict, and each language asserts the log separately.
+		var dropped *harness.Logs
+		opts = []resolvers.ActiveKeyScanOptions{{MaxScan: c.maxScan, Logger: dropped.Logger()}}
 	}
 	pred := revokedPredicate(c.revoked)
 
@@ -328,6 +322,7 @@ func buildActiveKeyCorpus(t *testing.T) activeKeyCorpus {
 	t.Helper()
 	vectors := buildBasicVectors(t)
 	vectors = append(vectors, buildBase64Vectors(t)...)
+	vectors = append(vectors, buildKeyTypeVectors(t)...)
 	vectors = append(vectors, buildJWKAlgVectors(t)...)
 	vectors = append(vectors, buildTimestampVectors(t)...)
 	vectors = append(vectors, buildScanVectors(t)...)

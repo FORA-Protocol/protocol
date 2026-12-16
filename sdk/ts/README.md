@@ -112,20 +112,26 @@ proof it can ask for again with 401 and `Accept-Signature`.
 through the guarded transport, refuse the wrong media type (`MediaTypeRefused`) and a body
 the strict contract refuses (`StrictViolation`), and resolve to the parsed model with its
 URL, bytes and media type; the license reader also verifies the bytes against
-`uri_digest` (`DigestMismatch`). A key directory is fetched with no redirect, must be
-served as `application/http-message-signatures-directory+json`, and must carry a response
-signature by every key it lists (`DirectoryResponseUnsigned`); the WBA key resolver hands
-out only the keys that signed. A failed read throws `DirectoryUnavailable`, and two say
+`uri_digest` (`DigestMismatch`). A key directory is fetched with no redirect and must be
+served as `application/http-message-signatures-directory+json`; its response signature,
+present or not, is not read, so the WBA key resolver uses every key it lists. A failed read
+throws `DirectoryUnavailable`, and two say
 which: `DocumentNotFound` for a 404 and `RedirectRefused` for a key directory that answers
 with any 3xx, both subclasses of it. Every read is https, the first URL and each hop, on a
 transport you supply as on one the SDK builds, and a directory reference is an https origin
 or a bare host: a plaintext URL is refused with the token `scheme_refused` before anything is
-dialled. `readWBADirectory` and `createCachedOfferKeyResolver` take `now`, the clock in epoch
-milliseconds a directory's response signatures are judged at. The offer-key cache reads each
+dialled. `createCachedOfferKeyResolver` takes `now`, the clock in epoch milliseconds its key
+selection is judged at; the `now` of `readWBADirectory` is deprecated, because no reader
+reads it. A revocation list and the manifest may follow up to five redirects here, though
+profile 1.1 reads both with no redirect, as the Go SDK does; this SDK's expected failures of
+the document-fetch corpus record the difference. The offer-key cache reads each
 exchange's directory itself, with those checks, and screens its keys against that exchange's own
 revocation list: a directory whose `revocation_url` is on its own host and cannot be read fails
 closed with `RevocationUnevaluated` (token `revocation_unevaluated`) on every resolver, and a
-`revocation_url` on another host names no channel. A read that fails throws, as
+`revocation_url` on another host names no channel. That is the profile 1.0 rule, which this
+SDK still applies; profile 1.1 makes such a directory a discovery failure, as the Go SDK does,
+and this SDK's expected failures of the revocation-evaluation corpus record the difference. A
+read that fails throws, as
 `DirectoryUnavailable` or `RevocationUnevaluated`, and `core`'s `Verifier` turns it into the
 rejection of that one offer. `checkStrict(message, payload)` from
 `@fora-protocol/sdk/client` applies the same check to any decoded message. The strict

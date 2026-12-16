@@ -1,4 +1,4 @@
-package resolvers
+package resolvers_test
 
 // Golden-vector emitter for the document-fetch corpus.
 //
@@ -10,24 +10,28 @@ package resolvers
 // for a followable status carrying a Location, while the other two SDKs see every
 // 3xx. This corpus makes the three answer the same statuses with the same verdict.
 //
-// document-fetch-vectors.json: {name, read, status, location, verdict}. read is
-// "key_directory" (a read that refuses every redirect) or "document" (one that may
-// follow them); location "" means the answer carries none; verdict is one of
+// document-fetch-vectors.json: {name, read, status, location, outcome}. read is
+// "key_directory" (a read that refuses every redirect), "document" (one that may follow
+// them), or "manifest" and "revocation_list", the public readers of /.well-known/fora.json
+// and of a revocation list, which profile 1.1 reads with no redirect; location "" means
+// the answer carries none; outcome is accepted, the answer is read, or one of
 //
-//	ok                the answer is read
-//	not_found         a 404, which is also unavailable
-//	redirect_refused  a 3xx answering a key-directory read, which is also unavailable
-//	unavailable       any other failure
+//	refused:document_not_found    a 404, which is also unavailable
+//	refused:redirect_refused      a 3xx answering a read that follows no redirect, which
+//	                              is also unavailable
+//	refused:document_unavailable  any other failure
 //
-// Only terminal answers are recorded: a read that follows a redirect needs a second
-// answer, and following is not this decision. A Location the HTTP client cannot parse
-// is left out too, because it never reaches this decision: the client each SDK builds
-// refuses that answer as malformed_url before the read sees its status, and a client
-// the caller supplies refuses it in its own way (net/http with an error that carries no
-// token). Go pins the refusal of the client it builds on a key-directory read in
-// TestPeerKeyDirectoryReadRefusesAnUnparseableLocation.
+// A key_directory or document row records a terminal answer only: a read that follows a
+// redirect needs a second answer, and following is not this decision. A manifest or
+// revocation_list row that answers with a redirect points it at the same document on the
+// same origin (movedPath), so the redirect is its one fault: a read that followed it would
+// read the document. A Location the HTTP client cannot parse is left out, because it never
+// reaches this decision: the client each SDK builds refuses that answer as malformed_url
+// before the read sees its status, and a client the caller supplies refuses it in its own
+// way (net/http with an error that carries no token). Go pins the refusal of the client it
+// builds on a key-directory read in TestPeerKeyDirectoryReadRefusesAnUnparseableLocation.
 //
-// The verdicts are emitted by RUNNING the shared GET against a server that answers each
+// The outcomes are emitted by RUNNING each read against a server that answers each
 // case — Go is the oracle, never a hand-authored table. `go test` asserts the committed
 // file matches a fresh emit; a mismatch leaves a .got file beside the corpus
 // (vectorio.Check).
@@ -36,11 +40,12 @@ import (
 	"errors"
 	"net/http"
 	"path/filepath"
+	"slices"
 	"testing"
 
 	"github.com/FORA-Protocol/protocol/sdk/go/helpers"
-
 	"github.com/FORA-Protocol/protocol/sdk/go/internal/vectorio"
+	"github.com/FORA-Protocol/protocol/sdk/go/resolvers"
 )
 
 // elsewhereDirectory is a Location naming another origin's key directory.
@@ -51,15 +56,15 @@ func documentFetchCases() []documentFetchVector {
 	dir := func(name string, status int, location string) documentFetchVector {
 		return documentFetchVector{
 			Name:     "key_directory_" + name,
-			Read:     "key_directory",
+			Read:     readKeyDirectory,
 			Status:   status,
 			Location: location,
 		}
 	}
 	doc := func(name string, status int, location string) documentFetchVector {
-		return documentFetchVector{Name: "document_" + name, Read: "document", Status: status, Location: location}
+		return documentFetchVector{Name: "document_" + name, Read: readDocument, Status: status, Location: location}
 	}
-	return []documentFetchVector{
+	terminal := []documentFetchVector{
 		// The controls: an answer each read takes.
 		dir("ok", http.StatusOK, ""),
 		doc("ok", http.StatusOK, ""),
@@ -97,6 +102,34 @@ func documentFetchCases() []documentFetchVector {
 		doc("multiple_choices", http.StatusMultipleChoices, elsewhereDirectory),
 		doc("not_modified", http.StatusNotModified, ""),
 	}
+	return slices.Concat(terminal, noRedirectReadCases())
+}
+
+// noRedirectReadCases are the rows of the reads profile 1.1 moved to no redirect: a
+// control each, and every redirect a client would follow, to the same document on the
+// same origin.
+func noRedirectReadCases() []documentFetchVector {
+	reads := []string{readManifest, readRevocationList}
+	redirects := []struct {
+		name   string
+		status int
+	}{
+		{"moved_permanently", http.StatusMovedPermanently},
+		{"found", http.StatusFound},
+		{"see_other", http.StatusSeeOther},
+		{"temporary_redirect", http.StatusTemporaryRedirect},
+		{"permanent_redirect", http.StatusPermanentRedirect},
+	}
+	out := make([]documentFetchVector, 0, len(reads)*(1+len(redirects)))
+	for _, read := range reads {
+		out = append(out, documentFetchVector{Name: read + "_ok", Read: read, Status: http.StatusOK})
+		for _, r := range redirects {
+			out = append(out, documentFetchVector{
+				Name: read + "_" + r.name, Read: read, Status: r.status, Location: movedPath,
+			})
+		}
+	}
+	return out
 }
 
 // TestPeerGenerateDocumentFetchVectors emits the document-fetch golden corpus.
@@ -104,32 +137,27 @@ func TestPeerGenerateDocumentFetchVectors(t *testing.T) {
 	cases := documentFetchCases()
 	vectors := make([]documentFetchVector, 0, len(cases))
 	for _, c := range cases {
-		outcome, ok := documentFetchOutcome(readDocumentAnswer(t, c))
-		if !ok {
-			t.Fatalf("%s: the read failed with an error the corpus has no verdict for", c.Name)
-		}
-		c.Outcome = outcome
+		c.Outcome = documentFetchOutcome(t, c.Name, readDocumentAnswer(t, c))
 		vectors = append(vectors, c)
 	}
 	vectorio.Require(t, filepath.Join("testdata", "document-fetch-vectors.json"), map[string]any{
 		"note": "The verdict a document read reports for each status it can be answered with, " +
 			"derived by driving the shared GET. A key_directory read refuses every 3xx; a " +
 			"document read may follow redirects, so only the 3xx answers it does not follow " +
-			"are recorded. not_found and redirect_refused are also unavailable.",
+			"are recorded. Under profile 1.1 a manifest read and a revocation_list read refuse " +
+			"every 3xx too, each redirect pointing at the same document on the same origin. " +
+			"not_found and redirect_refused are also unavailable.",
 		"vectors": vectors,
 	})
 }
 
-// documentFetchOutcome names the outcome err carries, the most specific first. ok is
-// false for a failure that is not ErrDirectoryUnavailable, which the emitter refuses
-// to record rather than invent a word for.
-func documentFetchOutcome(err error) (outcome string, ok bool) {
-	switch {
-	case err == nil:
-		return vectorio.Accepted, true
-	case !errors.Is(err, ErrDirectoryUnavailable):
-		return "", false
-	default:
-		return vectorio.Outcome(helpers.RefusalReason(err)), true
+// documentFetchOutcome names the outcome err carries (vectorio.OutcomeOf). A failure that
+// is not resolvers.ErrDirectoryUnavailable fails t, as the emitter refuses to record it
+// rather than invent a word for it.
+func documentFetchOutcome(t *testing.T, name string, err error) string {
+	t.Helper()
+	if err != nil && !errors.Is(err, resolvers.ErrDirectoryUnavailable) {
+		t.Fatalf("%s: the read failed with an error the corpus has no verdict for: %v", name, err)
 	}
+	return vectorio.OutcomeOf(t, name, err, helpers.RefusalReason)
 }

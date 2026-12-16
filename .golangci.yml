@@ -207,6 +207,19 @@ linters:
               desc: sdk/go/core sets no TLS of its own; TLS and dialers belong to the I/O tier
             - pkg: github.com/FORA-Protocol/protocol/sdk/go/internal/trust
               desc: sdk/go/core sets no trust of its own; the trust transport belongs to the I/O tier
+        singleflight-in-coalesce-only:
+          # A call that several callers share must run without the first caller's
+          # cancellation, under a bound of its own, and turn a panic into its error, or one
+          # caller's cancelled request fails every other caller and a panic ends the
+          # process. sdk/go/internal/coalesce does that once over singleflight. This rule
+          # refuses singleflight in every other file; it cannot see a call shared without
+          # singleflight, such as behind a mutex.
+          files:
+            - $all
+            - '!**/sdk/go/internal/coalesce/**'
+          deny:
+            - pkg: golang.org/x/sync/singleflight
+              desc: share a call through sdk/go/internal/coalesce, which bounds it and keeps each caller's context
     gosec:
       excludes:
         - G104 # handled by errcheck

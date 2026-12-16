@@ -8,6 +8,7 @@ import {
 	KeyExpired,
 	KeyRevoked,
 	RevocationUnevaluated,
+	WBA_DIRECTORY_PATH,
 	type WBAKeyResolver,
 	type WBAKeyResolverOptions,
 } from "../resolvers/index.ts";
@@ -188,7 +189,9 @@ describe("createWBAKeyResolver.resolve", () => {
 	// A directory that declares an anchored revocation_url whose list cannot be read leaves
 	// revocation UNEVALUATED, and resolve always fails closed with RevocationUnevaluated, whose
 	// token is revocation_unevaluated — DISTINCT from KeyRevoked ("evaluated, revoked"). No
-	// option turns this off. Once the list is served, the same resolver hands the key out.
+	// option turns this off. A failed first read is a discovery failure, so the resolver keeps
+	// nothing from it: once the list is served, the same resolver reads the directory and its
+	// list again, within the directory's cache lifetime, and hands the key out.
 	test("fails closed with RevocationUnevaluated while the anchored list cannot be read", async ({
 		origin,
 		keys,
@@ -207,8 +210,25 @@ describe("createWBAKeyResolver.resolve", () => {
 		expect(refusalReason(err)).toBe("revocation_unevaluated");
 
 		origin.revocations(revocations(iso(ANCHOR_MS), []));
-		expireTtl(c); // the directory is read again, and with it the list
 		expect(await r.resolve(k.thumbprint, origin.url)).toEqual(k.pub);
+		expect(origin.hits(WBA_DIRECTORY_PATH)).toBe(3);
+	});
+});
+
+describe("createWBAKeyResolver's shared directory read", () => {
+	// A directory is cached only once its list has been read. A second lookup that arrives
+	// while the first lookup's list read is held does not find a directory whose list is
+	// unread, which it would refuse: it waits for the shared read and gets the key. Both
+	// lookups share one directory read and one list read.
+	test("a lookup during the first list read waits for it", async ({ origin, keys, clock }) => {
+		const k = await keys("k");
+		origin.directory(wbaDirectory([k], origin.urlFor(REVOCATION_PATH), longJwk));
+		origin.revocations(revocations(iso(ANCHOR_MS), []));
+		const gate = origin.hold(REVOCATION_PATH);
+		const r = resolverOf(origin, clock());
+
+		expect(await gate.callTwice(() => r.resolve(k.thumbprint, origin.url))).toEqual([k.pub, k.pub]);
+		expect([origin.hits(WBA_DIRECTORY_PATH), origin.hits(REVOCATION_PATH)]).toEqual([1, 1]);
 	});
 });
 

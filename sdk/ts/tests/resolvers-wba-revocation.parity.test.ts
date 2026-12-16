@@ -12,9 +12,8 @@
 // a list answers only for its own directory, and A's key still resolves against A
 // after B's list has loaded.
 //
-// A directory is served signed by every key it lists, as the profile requires: the Go
-// emitter derives A's key from the fixed seed "present.v1" (zero-padded to 32 bytes),
-// so the test takes the same seed from `keys.fromSeed`. B lists no key, so it has nothing to sign.
+// The Go emitter derives A's key from the fixed seed "present.v1" (zero-padded to 32
+// bytes), so the test takes the same seed from `keys.fromSeed`. B lists no key.
 import { describe } from "vitest";
 import vector from "../../go/resolvers/testdata/revocation-membership-vectors.json";
 import { createWBAKeyResolver } from "../resolvers/index.ts";

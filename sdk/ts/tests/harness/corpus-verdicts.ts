@@ -16,9 +16,9 @@ import { DirectoryResponseError, verifyDirectoryResponse } from "../../core/dire
 import { createVerifier } from "../../core/verifier.ts";
 import { verifyRequestServer } from "../../core/verify-request.ts";
 import { utf8Bytes } from "../../src/base64url.ts";
-import { AGENT_KEY_HEADER, verifyAgentBinding } from "../../src/pop.ts";
+import { verifyAgentBinding } from "../../src/pop.ts";
 import { b64urlToBytes } from "./keys.ts";
-import { headersFor, memoryReplayStore, requestOfRow, verifySignedUrlRow } from "./requests.ts";
+import { headersFor, memoryReplayStore, popRowHeaders, requestOfRow, verifySignedUrlRow } from "./requests.ts";
 
 /** Every row's verdict, keyed by the row's pointer, <corpus>#<row>. */
 export type Verdicts = Record<string, string>;
@@ -44,15 +44,10 @@ async function signedUrls(out: Verdicts): Promise<void> {
 
 async function proofs(out: Verdicts): Promise<void> {
 	for (const v of popVectors) {
-		const headers = new Headers();
-		headers.set(AGENT_KEY_HEADER, v.presented_key_b64url);
-		if (v.signature_input !== "") headers.set("signature-input", v.signature_input);
-		if (v.signature !== "") headers.set("signature", v.signature);
-		if (v.signature_agent !== "") headers.set("signature-agent", v.signature_agent);
 		const r = await verifyAgentBinding({
 			method: v.method,
 			url: v.url,
-			headers,
+			headers: popRowHeaders(v),
 			agentId: v.agent_id,
 			now: () => v.now_unix * 1000,
 		});

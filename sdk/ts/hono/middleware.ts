@@ -17,11 +17,9 @@
 // running Hono app and stays byte-neutral to the web standard.
 
 import { checkReplay, type ReplayStore, requireReplayStore } from "../core/replay.ts";
-import { decodeBase64Url } from "../src/base64url.ts";
 import { unixSeconds } from "../src/clock.ts";
-import { ED25519_PUBLIC_KEY_BYTES } from "../src/ed25519-key.ts";
-import { AGENT_KEY_HEADER, verifyAgentBinding } from "../src/pop.ts";
-import { thumbprint } from "../src/thumbprint.ts";
+import { verifyAgentBinding } from "../src/pop.ts";
+import { readPresentedKey } from "../src/presented-key.ts";
 import { AcceptSignatureHeader } from "../src/wire.ts";
 
 /**
@@ -84,15 +82,16 @@ async function refusalOf(req: Request, opts: ForaVerifyOptions): Promise<Respons
 	// The presented key is the PoP authority; its thumbprint is the identity the
 	// 3-way check anchors on (keyid == thumbprint(presented) == agent_id). Derive
 	// agent_id from the presented key so a request that omits the URL param still
-	// verifies self-consistently.
-	const presentedRaw = req.headers.get(AGENT_KEY_HEADER);
-	const presented = presentedRaw ? decodeBase64Url(presentedRaw) : undefined;
-	if (!presented || presented.length !== ED25519_PUBLIC_KEY_BYTES) return deny();
+	// verifies self-consistently. A presented key that has no thumbprint, one of low
+	// order, identifies no agent and is denied.
+	const presented = await readPresentedKey(req.headers);
+	if (!presented.ok || presented.agentId === undefined) return deny();
+	const agentId = presented.agentId;
 	const result = await verifyAgentBinding({
 		url: req.url,
 		method: req.method,
 		headers: req.headers,
-		agentId: await thumbprint(presented),
+		agentId,
 		...(opts.now ? { now: opts.now } : {}),
 	});
 	if (!result.ok || result.proof === undefined) {

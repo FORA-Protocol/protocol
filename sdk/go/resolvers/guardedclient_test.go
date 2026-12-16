@@ -25,7 +25,7 @@ import (
 func refusedWith(t *testing.T, client harness.Doer, url, outcome string) {
 	t.Helper()
 	err := resolvers.GuardedGetForTest(t, client, url)
-	if got := vectorio.Outcome(helpers.RefusalReason(err)); got != outcome {
+	if got := vectorio.OutcomeOf(t, url, err, helpers.RefusalReason); got != outcome {
 		t.Fatalf("GET %s: refused as %s (%v), want %s", url, got, err, outcome)
 	}
 }

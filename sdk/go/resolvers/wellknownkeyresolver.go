@@ -4,6 +4,7 @@ import (
 	"context"
 	"crypto/ed25519"
 	"crypto/x509"
+	"encoding/json"
 	"fmt"
 	"net"
 	"net/http"
@@ -12,10 +13,9 @@ import (
 	"sync"
 	"time"
 
-	jose "github.com/go-jose/go-jose/v4"
-
 	"github.com/FORA-Protocol/protocol/sdk/go/helpers"
 	"github.com/FORA-Protocol/protocol/sdk/go/internal/clock"
+	"github.com/FORA-Protocol/protocol/sdk/go/internal/coalesce"
 	"github.com/FORA-Protocol/protocol/sdk/go/internal/trust"
 	"github.com/FORA-Protocol/protocol/sdk/go/internal/urlref"
 )
@@ -33,15 +33,17 @@ import (
 // (WBADirectoryPath) by RFC 7638 thumbprint with validity windows and
 // revocation; this resolver remains for fixed-URL JWKS documents.
 type WellKnownKeyResolver struct {
-	url         string
-	http        *http.Client
-	ttl         time.Duration
-	now         func() time.Time
-	allow       func(keyID string) bool
-	mu          sync.RWMutex
-	cache       map[string]ed25519.PublicKey
-	cacheExp    time.Time
-	fetchSingle sync.Mutex
+	url      string
+	http     *http.Client
+	ttl      time.Duration
+	now      func() time.Time
+	allow    func(keyID string) bool
+	mu       sync.RWMutex
+	cache    map[string]ed25519.PublicKey
+	cacheExp time.Time
+	// refreshes shares one JWK Set read among the callers whose cache misses at once
+	// (refresh).
+	refreshes coalesce.Group[struct{}]
 }
 
 // WellKnownOptions tune the resolver. Zero values are safe defaults.
@@ -53,10 +55,14 @@ type WellKnownOptions struct {
 	// port through the SSRF guard; WellKnownEndpointResolver and WellKnownRequirementsReader fetch a
 	// REQUEST-DERIVED or caller-named host, so they default to the SSRF-guarded
 	// client NewGuardedClient builds (same threat shape as the WBA directory
-	// fetch). No default client takes a proxy from the environment. Every default
-	// follows at most five redirects and gives up after ten seconds. On a client the
-	// caller supplies, the address check and TLS trust are the caller's (AGENTS.md,
-	// "SDK code"); every read still requires https and caps the redirects.
+	// fetch). No default client takes a proxy from the environment, and every default
+	// gives up after ten seconds. WellKnownKeyResolver's JWK Set read follows at most
+	// five redirects; the endpoint resolver and the requirements reader read
+	// /.well-known/fora.json with no redirect, and refuse any 3xx as
+	// ErrRedirectRefused. On a client the caller supplies, the address check and TLS
+	// trust are the caller's (AGENTS.md, "SDK code"); every read still requires https,
+	// the JWK Set read still caps the redirects, and a fora.json read still follows
+	// none.
 	HTTP *http.Client
 	// RootCAs, when non-nil, is the only set of roots the default client verifies the
 	// server's certificate chain against, in place of the system pool. It applies to
@@ -167,20 +173,35 @@ func (r *WellKnownKeyResolver) cachedKey(keyID string) (ed25519.PublicKey, bool)
 	return pub, ok
 }
 
+// refresh reads the JWK Set again and caches its keys. A burst of callers whose cache
+// missed at once shares ONE read (coalesce.Group): the read does not end with the
+// context of the caller that started it, so one caller giving up fails no other, it is
+// bounded by maxDocumentFetch whatever client was supplied, and each caller stops
+// waiting when its own context ends.
 func (r *WellKnownKeyResolver) refresh(ctx context.Context) error {
-	r.fetchSingle.Lock()
-	defer r.fetchSingle.Unlock()
+	_, err := r.refreshes.Do(ctx, r.url, maxDocumentFetch, func(ctx context.Context) (struct{}, error) {
+		return struct{}{}, r.fetchKeys(ctx)
+	})
+	if err != nil && ctx.Err() != nil {
+		return fmt.Errorf("resolvers: well-known: %w", err)
+	}
+	return err
+}
+
+// fetchKeys is the body of the shared read. It checks the cache first: a caller that
+// missed may arrive after another read filled it.
+func (r *WellKnownKeyResolver) fetchKeys(ctx context.Context) error {
 	r.mu.RLock()
 	fresh := r.now().Before(r.cacheExp)
 	r.mu.RUnlock()
 	if fresh {
-		return nil // another goroutine refreshed while we waited
+		return nil
 	}
-	doc, err := fetchWellKnownDoc(ctx, r.http, r.url)
+	keys, err := fetchJWKS(ctx, r.http, r.url)
 	if err != nil {
 		return err
 	}
-	next := ed25519KeysFromJWKS(doc.JSONWebKeySet)
+	next := ed25519KeysFromJWKS(keys)
 	r.mu.Lock()
 	r.cache = next
 	r.cacheExp = r.now().Add(r.ttl)
@@ -188,23 +209,31 @@ func (r *WellKnownKeyResolver) refresh(ctx context.Context) error {
 	return nil
 }
 
-// ed25519KeysFromJWKS extracts the Ed25519 (OKP/crv=Ed25519) public keys from a
-// go-jose-parsed JWK Set, keyed by kid. go-jose decodes the JWK `x` member into
-// an ed25519.PublicKey on the JSONWebKey.Key field when kty=OKP and
-// crv=Ed25519; any other key type (or a missing kid) is skipped, preserving the
-// resolver's accept-only-Ed25519-keyed-by-kid behavior.
-func ed25519KeysFromJWKS(set jose.JSONWebKeySet) map[string]ed25519.PublicKey {
-	out := make(map[string]ed25519.PublicKey, len(set.Keys))
-	for i := range set.Keys {
-		k := set.Keys[i]
-		if k.KeyID == "" {
+// fetchJWKS GETs url and reads the keys member of the RFC 7517 JWK Set it serves: the
+// key face's read, which may follow redirects within the document reads' rules
+// (fetchDocument). Lenient by design: only `keys` is read, and no media type is checked.
+// Each key stays a raw JSON member, for ed25519KeysFromJWKS to decide on its own. A body
+// that is not a key set (decodeKeySet) is ErrDirectoryUnavailable.
+func fetchJWKS(ctx context.Context, client *http.Client, url string) ([]json.RawMessage, error) {
+	f, err := fetchDocument(ctx, client, url)
+	if err != nil {
+		return nil, fmt.Errorf("resolvers: well-known: %w", err)
+	}
+	return decodeKeySet(f, nil)
+}
+
+// ed25519KeysFromJWKS decodes each key of a JWK Set through the one JWK decoder
+// (decodeJWK) and keeps the keys that carry a kid, keyed by it. Each key is decided on
+// its own: one the decoder refuses, or one with no kid, is skipped, and the set's other
+// keys still resolve.
+func ed25519KeysFromJWKS(keys []json.RawMessage) map[string]ed25519.PublicKey {
+	out := make(map[string]ed25519.PublicKey, len(keys))
+	for _, raw := range keys {
+		k, pub, err := decodeJWK(raw)
+		if err != nil || k.GetKid() == "" {
 			continue
 		}
-		pub, ok := k.Key.(ed25519.PublicKey)
-		if !ok || len(pub) != ed25519.PublicKeySize {
-			continue
-		}
-		out[k.KeyID] = pub
+		out[k.GetKid()] = pub
 	}
 	return out
 }

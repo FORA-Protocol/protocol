@@ -2,12 +2,13 @@ package helpers
 
 // Host-rule golden-vector emitter.
 //
-// The three routing predicates — HostOf, IsBareHost, HostAnchored — decide where
-// a signed call is allowed to go, from values a network party supplied. They are
+// The three structural predicates — HostOf, IsBareHost, HostAnchored — read values
+// a network party supplied: the host a reference names, whether a value is exactly a
+// host, and whether an endpoint is anchored to the host that advertised it. They are
 // pure string work, so they are expressible as data, and the repo's rule for a
 // rule that is expressible as data is that it is corpus-locked rather than
 // asserted three times (docs/design-history.md, "SSRF-guarded fetch"). The
-// residual wiring — that a resolver actually calls them — stays a behavioural
+// residual wiring — that a caller actually calls them — stays a behavioural
 // test in each language.
 //
 // Locking them matters more here than the shape rule next door, because the three
@@ -83,7 +84,10 @@ func buildHostOfVectors(t *testing.T) []hostOfVector {
 		}
 		out = append(
 			out,
-			hostOfVector{Name: c.name, Ref: c.ref, Host: host, Outcome: corpusOutcome(t, "host-rule.host_of#"+c.name, err)},
+			hostOfVector{
+				Name: c.name, Ref: c.ref, Host: host,
+				Outcome: vectorio.OutcomeOf(t, "host-rule.host_of#"+c.name, err, RefusalReason),
+			},
 		)
 	}
 	return out
@@ -270,7 +274,7 @@ func escapeHostOfCases() []hostOfCase {
 // underscore label, a leading hyphen, a root dot and a bracketed IPv6 literal are
 // all usable hosts and none is a value the contract admits as a recipient. The
 // two predicates answer different questions and audience_test pins them as
-// diverging on purpose; this corpus carries the routing half of that pair.
+// diverging on purpose; this corpus carries the structural half of that pair.
 func buildIsBareHostVectors(t *testing.T) []isBareHostVector {
 	t.Helper()
 	cases := []struct {
@@ -350,7 +354,7 @@ func buildIsBareHostVectors(t *testing.T) []isBareHostVector {
 				Name:    c.name,
 				Ref:     c.ref,
 				Bare:    bare,
-				Outcome: corpusOutcome(t, "host-rule.is_bare_host#"+c.name, err),
+				Outcome: vectorio.OutcomeOf(t, "host-rule.is_bare_host#"+c.name, err, RefusalReason),
 			},
 		)
 	}

@@ -59,3 +59,22 @@ describe("createWBAKeyResolver unknown-thumbprint debounce", () => {
 		expect(origin.hits(WBA_DIRECTORY_PATH)).toBe(1);
 	});
 });
+
+describe("createWBAKeyResolver inside the debounce window", () => {
+	// The directory rotates to a key the cached copy does not list. The first lookup for it
+	// refetches the directory. A second lookup for it, inside the debounce window while that
+	// refetch is held, starts no fetch of its own: it waits for the refetch and gets the new
+	// key, where answering from the old copy would report it unknown.
+	test("lookups during a rotation both get the new key", async ({ keys, origin, clock }) => {
+		const [old, rotated] = [await keys("old"), await keys("rotated")];
+		origin.directory(wbaDirectory([old], undefined, longJwk));
+		const r = createWBAKeyResolver({ ca: origin.trust, ttlMs: HOUR_MS, now: clock().now });
+		expect(await r.resolve(old.thumbprint, origin.url)).toEqual(old.pub);
+		origin.directory(wbaDirectory([rotated], undefined, longJwk));
+		const gate = origin.hold(WBA_DIRECTORY_PATH);
+
+		const got = await gate.callTwice(() => r.resolve(rotated.thumbprint, origin.url));
+		expect(got).toEqual([rotated.pub, rotated.pub]);
+		expect(origin.hits(WBA_DIRECTORY_PATH)).toBe(2);
+	});
+});

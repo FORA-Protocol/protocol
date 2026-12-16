@@ -135,7 +135,7 @@ const RESOLVER_LEGS: readonly Leg[] = [
 		name: "readWBADirectory",
 		path: WBA_DIRECTORY_PATH,
 		answer: (peer) => directory(peer),
-		drive: (target, trust) => readWBADirectory(target.host, { ...trust, now: () => ANCHOR_MS }),
+		drive: (target, trust) => readWBADirectory(target.host, trust),
 		accepted: (value) => expect(value).toMatchObject({ message: { keys: [{ x: key.x }] } }),
 	},
 	{

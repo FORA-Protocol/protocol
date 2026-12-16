@@ -3735,7 +3735,8 @@ message JsonWebKey {
   // Signing algorithm. FORA v1.0: MUST be "EdDSA".
   string alg = 5;
 
-  // base64url-encoded 32-byte Ed25519 public key.
+  // base64url-encoded 32-byte Ed25519 public key. A key that encodes a point of
+  // low order: see "Key Directory" on the authentication page.
   string x = 6;
 
   // REQUIRED. RFC3339 timestamp. Key is invalid before this instant.
@@ -3972,11 +3973,9 @@ message WellKnownManifest {
   // to, or the terms_digest it echoes and its signature covers.
   //
   // It binds every consumer of this document rather than one use of it. In the
-  // SDK that is both manifest-reading faces, in all three languages — the
-  // endpoint resolver and the registration-requirements reader — each applying
-  // it at its own call site, pinned to one corpus. The key face is exempt
-  // because it reads a plain JWK Set, which carries no version of this document
-  // and never will.
+  // SDK, every face that reads this document applies it, in all three
+  // languages, pinned to one corpus. The key face is exempt because it reads a
+  // plain JWK Set, which carries no version of this document and never will.
   string ver = 1;
 
   // Role this manifest describes.

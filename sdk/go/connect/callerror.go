@@ -38,8 +38,10 @@ const (
 	// plain-hostname, same-host or dial-time guard, so nothing left the process
 	// and no signature was exposed.
 	CallNotSent
-	// CallMalformed is a request that could not be built or signed faithfully.
-	// Nothing left the process.
+	// CallMalformed is a request that could not be built or signed faithfully, or an
+	// answer this client would not read as the protocol defines it, such as one strict
+	// decoding refused or an enroll_uri off its endpoint's origin. Nothing was acted
+	// on.
 	CallMalformed
 	// CallTooLarge is a response body past the configured cap.
 	CallTooLarge

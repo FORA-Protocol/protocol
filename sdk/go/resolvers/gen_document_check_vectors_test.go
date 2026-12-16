@@ -317,17 +317,8 @@ func documentCheckKind(name string) (docKind, proto.Message) {
 	}
 }
 
-// documentOutcome is the corpus's outcome for what acceptDocument answered: "accepted", or
-// "refused:" and the reason token its refusal carries. A refusal with no token fails the
-// emitter rather than reading as an acceptance.
-func documentOutcome(err error) string {
-	if err != nil && helpers.RefusalReason(err) == "" {
-		panic("document-check: a refusal without a reason token: " + err.Error())
-	}
-	return vectorio.Outcome(helpers.RefusalReason(err))
-}
-
-func buildDocumentCheckCorpus() documentCheckCorpus {
+func buildDocumentCheckCorpus(t *testing.T) documentCheckCorpus {
+	t.Helper()
 	vectors := documentCheckInputs()
 	for i := range vectors {
 		v := &vectors[i]
@@ -338,7 +329,7 @@ func buildDocumentCheckCorpus() documentCheckCorpus {
 			mediaType: mediaTypeEssence(v.ContentType),
 		}
 		_, err := acceptDocument(kind, f, msg)
-		v.Outcome = documentOutcome(err)
+		v.Outcome = vectorio.OutcomeOf(t, "document-check#"+v.Label, err, helpers.RefusalReason)
 	}
 	return documentCheckCorpus{
 		Note: "The verdict each document reader reaches for the bytes and the Content-Type a party served, produced by " +
@@ -347,7 +338,8 @@ func buildDocumentCheckCorpus() documentCheckCorpus {
 	}
 }
 
-func buildLicenseDigestCorpus() licenseDigestCorpus {
+func buildLicenseDigestCorpus(t *testing.T) licenseDigestCorpus {
+	t.Helper()
 	const text = "Licensed for retrieval-augmented answers, attribution required.\n"
 	s256 := sha256.Sum256([]byte(text))
 	s384 := sha512.Sum384([]byte(text))
@@ -372,7 +364,7 @@ func buildLicenseDigestCorpus() licenseDigestCorpus {
 			v.URIDigest,
 			fetchedDocument{url: "https://publisher.example/terms", body: []byte(v.Body)},
 		)
-		v.Outcome = documentOutcome(err)
+		v.Outcome = vectorio.OutcomeOf(t, "license-digest#"+v.Label, err, helpers.RefusalReason)
 		if err == nil {
 			v.Digest = doc.Digest
 		}
@@ -386,10 +378,10 @@ func buildLicenseDigestCorpus() licenseDigestCorpus {
 
 func TestGenerateDocumentCheckVectors(t *testing.T) {
 	t.Parallel()
-	vectorio.Require(t, filepath.Join("testdata", "document-check-vectors.json"), buildDocumentCheckCorpus())
+	vectorio.Require(t, filepath.Join("testdata", "document-check-vectors.json"), buildDocumentCheckCorpus(t))
 }
 
 func TestGenerateLicenseDigestVectors(t *testing.T) {
 	t.Parallel()
-	vectorio.Require(t, filepath.Join("testdata", "license-digest-vectors.json"), buildLicenseDigestCorpus())
+	vectorio.Require(t, filepath.Join("testdata", "license-digest-vectors.json"), buildLicenseDigestCorpus(t))
 }

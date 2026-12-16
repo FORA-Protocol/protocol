@@ -145,18 +145,18 @@ func stampAddressed(op string, ver *string, exchange string) error {
 // away. It is a refusal to send, not a malformed message: the same verdict a
 // report or a dispute with no routable recipient gets.
 //
-// The predicate is IsBareDomain, the SHAPE rule, not the routing rule IsBareHost.
+// The predicate is IsBareDomain, the SHAPE rule, not the structural IsBareHost.
 // The only question it answers is whether the value is the form the contract
 // admits, which is the protovalidate pattern `exchange` carries and the same rule
 // the Exchange's own audience check applies on arrival. Whether the value can be
 // DIALLED is a separate question with a separate answer: a catalog client is built
 // against an address the publisher configured and never asks it, while the account
-// verbs resolve this domain through its own manifest and ask it there, under the
-// routing predicate.
-// The routing predicate is deliberately wider: an underscore, a trailing root dot
-// and a bracketed IPv6 literal are all usable hosts and none of them is a value
-// this field may hold, so vetting with it would sign and send a request the
-// recipient can only refuse — the round trip this check exists to save.
+// verbs resolve this domain through its own manifest and ask it there, in the
+// routed call, which reads the host with helpers.ParseHost, under this same shape.
+// IsBareHost is deliberately wider: an underscore, a trailing root dot and a
+// bracketed IPv6 literal are all usable hosts and none of them is a value this
+// field may hold, so vetting with it would sign and send a request the recipient
+// can only refuse — the round trip this check exists to save.
 //
 // The refused value is redacted before it is named. A reference carrying userinfo
 // is a verdict rather than a parse failure, so it reaches the message below

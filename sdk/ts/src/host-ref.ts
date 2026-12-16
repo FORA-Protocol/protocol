@@ -1,4 +1,4 @@
-// The one reading of a host reference, shared by the routing predicates in
+// The one reading of a host reference, shared by the structural predicates in
 // hosts.ts and by the endpoint rule in the resolvers tier.
 //
 // It is a module of its own, and deliberately absent from both package export maps
@@ -14,7 +14,8 @@
 import { HTTP_DEFAULT_PORT, HTTPS_DEFAULT_PORT } from "./ports.ts";
 import { RefusalError } from "./refusal.ts";
 
-/** A reference that cannot be read as a host at all. The Go oracle exposes an
+/** A reference that is not a usable host: one that cannot be read as a host at all, or one
+ * whose shape a read that takes the host as the wire carries one refuses. The Go oracle exposes an
  * errors.Is sentinel here; this port throws, as the audience check above does,
  * because a sentinel is not how a caller in this language distinguishes causes.
  *

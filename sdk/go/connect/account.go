@@ -154,9 +154,8 @@ func (c *Client) applyRegistrationRequirements(
 ) error {
 	reqs, err := c.requirements.ResolveRegistrationRequirements(ctx, sent.GetExchange())
 	if err != nil {
-		kind := resolutionKind(err, helpers.ErrInvalidHost, resolvers.ErrExchangeNotPermitted,
+		return readFailure(op, err, helpers.ErrInvalidHost, resolvers.ErrExchangeNotPermitted,
 			resolvers.ErrManifestNotExchange, resolvers.ErrManifestUnusable)
-		return &CallError{Kind: kind, Op: op, Err: err}
 	}
 	sent.TermsDigest = reqs.TermsDigest
 	// A nil validator reports no failures, which is the behaviour the contract

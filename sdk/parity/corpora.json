@@ -57,8 +57,18 @@
       "list": "",
       "row_key": "id"
     },
+    "directory-key-read": {
+      "file": "sdk/go/resolvers/testdata/directory-key-read-vectors.json",
+      "list": "vectors",
+      "row_key": "name"
+    },
     "directory-response": {
       "file": "sdk/go/helpers/testdata/directory-response-vectors.json",
+      "list": "vectors",
+      "row_key": "name"
+    },
+    "directory-signature": {
+      "file": "sdk/go/resolvers/testdata/directory-signature-vectors.json",
       "list": "vectors",
       "row_key": "name"
     },
@@ -150,6 +160,11 @@
     "licenseterm.validate": {
       "file": "sdk/go/helpers/testdata/licenseterm-vectors.json",
       "list": "validate",
+      "row_key": "name"
+    },
+    "manifest-host": {
+      "file": "sdk/go/resolvers/testdata/manifest-host-vectors.json",
+      "list": "vectors",
       "row_key": "name"
     },
     "manifest-version": {
@@ -356,6 +371,11 @@
       "file": "sdk/go/resolvers/testdata/wba-url-vectors.json",
       "list": "vectors",
       "row_key": "label"
+    },
+    "wellknown-key-set": {
+      "file": "sdk/go/resolvers/testdata/wellknown-key-set-vectors.json",
+      "list": "vectors",
+      "row_key": "name"
     },
     "wire-canonical": {
       "file": "sdk/go/helpers/testdata/wire-canonical-vectors.json",

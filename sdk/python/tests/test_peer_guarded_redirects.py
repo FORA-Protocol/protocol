@@ -39,6 +39,7 @@ from harness.corpus import (
     cases,
     expected_outcome,
     refusal_outcome,
+    row_refusal,
     url_host,
 )
 from harness.origin import PlainOrigin
@@ -183,6 +184,13 @@ def test_a_redirect_with_no_location_is_the_answer(
 # The scheme corpus at the request URL: each row a scheme, and the outcome of a request to
 # a URL of it. The redirect hook applies the same allowlist to a redirect target; the
 # redirect-scheme corpus below replays it there.
+def _read_refusal(want: str) -> str:
+    """The token of a well-known key read that ends as ``want`` says: a URL the corpus
+    accepts is dialled, and its empty 200 is not a key set (``document_unavailable``); a
+    refused one carries the row's token."""
+    return "document_unavailable" if want == ACCEPTED else row_refusal({"outcome": want})
+
+
 @pytest.mark.parametrize(("pointer", "row"), cases("ssrf-scheme", SCHEME_ROWS))
 def test_the_well_known_key_resolver_reads_each_scheme_as_the_corpus_records(
     pointer: str, row: dict[str, Any], origins: Callable[..., Peer]
@@ -198,7 +206,10 @@ def test_the_well_known_key_resolver_reads_each_scheme_as_the_corpus_records(
     resolver = WellKnownKeyResolver(f"{row['scheme']}://{authority}/0", verify=peer.trust)
     with pytest.raises(DirectoryUnavailableError) as caught:
         resolver.resolve("any-key")
-    assert refusal_outcome(caught.value) == want, repr(caught.value)
+    # The read always fails: an accepted URL is dialled, and its empty 200 is not a key set,
+    # refused as document_unavailable. So a refused row's token is compared with the
+    # failure's, and the dial is shown by the peer's paths.
+    assert refusal_reason(caught.value) == _read_refusal(want), repr(caught.value)
     if want != ACCEPTED:
         assert peer.connections == 0, "the refused URL was dialled"
     else:
@@ -214,7 +225,7 @@ def test_the_plain_client_follows_each_redirect_hop_as_the_corpus_records(
     serves TLS when ``to`` is https and plaintext otherwise, so a target httpx would dial as
     http (ws) reaches it if followed. The well-known key resolver's default client follows
     the hop or refuses it, by the token, as the corpus records: a hop it follows reaches the
-    second peer's /0, whose empty 200 then fails to decode with no token, and a hop it
+    second peer's /0, whose empty 200 is then refused as document_unavailable, and a hop it
     refuses never connects to the second peer. The first peer received /start when it is
     served over https, so the redirect was answered; a plaintext first URL is refused
     before a dial."""
@@ -229,7 +240,9 @@ def test_the_plain_client_follows_each_redirect_hop_as_the_corpus_records(
         resolver.resolve("any-key")
 
     assert _paths(start) == (["/start"] if row["from"] == "https" else [])
-    assert refusal_outcome(caught.value) == want, repr(caught.value)
+    # A hop that is followed ends in an empty 200 that is not a key set, so a refused row's
+    # token is compared with the failure's.
+    assert refusal_reason(caught.value) == _read_refusal(want), repr(caught.value)
     if want == ACCEPTED:
         assert _paths(target) == ["/0"]
     else:
@@ -268,7 +281,7 @@ def test_the_key_resolver_follows_a_redirect_to_another_port_through_the_guard(
         resolver.resolve("any-key")
 
     assert _paths(target) == ["/0"]
-    assert refusal_outcome(caught.value) == "accepted", "the empty 200 fails to decode, no token"
+    assert refusal_reason(caught.value) == "document_unavailable", "the empty 200 is not a key set"
 
 
 @pytest.mark.parametrize("row", REDIRECT_CHAINS, ids=lambda v: v["name"])

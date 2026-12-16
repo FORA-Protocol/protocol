@@ -21,7 +21,8 @@ type RevocationList = ReturnType<typeof KeyRevocationListSchema.parse>;
 
 interface RevSet {
 	thumbprints: Set<string>;
-	asOf: number;
+	/** The list's as_of in epoch ms, clamped; undefined when the list carries none. */
+	asOf: number | undefined;
 }
 
 export class RevocationBook {
@@ -69,16 +70,20 @@ export class RevocationBook {
 		this.apply(host, list);
 	}
 
+	/** Keeps `list` as host's snapshot unless it is a rollback.
+	 *
+	 * Monotonic guard: when both the list held and the list just read carry as_of, the new
+	 * one replaces the held one only when its as_of is strictly later; one that is not is a
+	 * rollback and is ignored, so a revoked thumbprint is never silently un-revoked. as_of is
+	 * optional in KeyRevocationList, and a list without one is never older than the list
+	 * held, so it replaces it, as does any list that follows a list without one. A host's
+	 * first list is always stored. Port of the Go oracle's revocationBook.store. */
 	private apply(host: string, list: RevocationList): void {
-		let asOf = list.as_of ? Date.parse(list.as_of) : 0;
-		if (Number.isNaN(asOf)) asOf = 0;
+		let asOf = list.as_of ? Date.parse(list.as_of) : undefined;
 		const ceiling = this.now() + AS_OF_SKEW_MS;
-		if (asOf > ceiling) asOf = ceiling; // clamp a far-future baseline (first-poll integrity)
+		if (asOf !== undefined && asOf > ceiling) asOf = ceiling; // clamp a far-future baseline (first-poll integrity)
 		const prev = this.sets.get(host);
-		// Monotonic guard: a snapshot whose as_of is not STRICTLY newer than the one
-		// held is a rollback and is ignored — a revoked thumbprint is never silently
-		// un-revoked. The first seed is always accepted.
-		if (prev !== undefined && asOf <= prev.asOf) return;
+		if (prev?.asOf !== undefined && asOf !== undefined && asOf <= prev.asOf) return;
 		this.makeRoom(host);
 		this.sets.set(host, { thumbprints: new Set(list.revoked ?? []), asOf });
 	}

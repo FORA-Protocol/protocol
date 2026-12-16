@@ -10,6 +10,7 @@ import type { OutboundInit, OutboundSend } from "@fora-protocol/sdk-l1/core/sign
 import { type MultisigVerifyHeaders, verifyMultisigRequestServer } from "../../core/verify-multisig-request.ts";
 import type { ReplayStore, RequestKeyResolver, VerifyRequestHeaders } from "../../core/verify-request.ts";
 import { wbaDirectoryURL } from "../../resolvers/edge.ts";
+import { AGENT_KEY_HEADER } from "../../src/pop.ts";
 import { type VerifyDeps, type VerifyResult, verifyEd25519SignedUrl } from "../../src/verify.ts";
 import { SignatureAgentHeader } from "../../src/wire.ts";
 import type { NewClock } from "./clocks.ts";
@@ -267,6 +268,25 @@ export async function verifySignedUrlRow(
  * verdict. */
 export function keyDirectoryOf(verdict: { signatureAgent?: string }): string {
 	return wbaDirectoryURL("https", new URL(verdict.signatureAgent ?? "").host);
+}
+
+/** The columns of a row of pop-vectors.json that become the delivery fetch's headers. */
+export type PopRowHeaderColumns = {
+	presented_key_b64url: string;
+	signature_input: string;
+	signature: string;
+	signature_agent: string;
+};
+
+/** The headers of the delivery fetch a row of pop-vectors.json describes: the presented key
+ * and, when the row carries them, the three signature headers ("" means absent). */
+export function popRowHeaders(v: PopRowHeaderColumns): Headers {
+	const h = new Headers();
+	h.set(AGENT_KEY_HEADER, v.presented_key_b64url);
+	if (v.signature_input !== "") h.set("signature-input", v.signature_input);
+	if (v.signature !== "") h.set("signature", v.signature);
+	if (v.signature_agent !== "") h.set("signature-agent", v.signature_agent);
+	return h;
 }
 
 /** A row of sign-request-vectors.json: a request, the signer that signed it, and what it signed and sent. */

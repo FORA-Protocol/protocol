@@ -2,11 +2,13 @@ package helpers
 
 import (
 	"crypto/ed25519"
-	"encoding/json"
 	"errors"
 	"fmt"
 	"math"
 	"time"
+
+	jose "github.com/go-jose/go-jose/v4"
+	"github.com/go-jose/go-jose/v4/jwt"
 )
 
 // Delegation chain verification — the FORA holder-bound JWT profile.
@@ -102,7 +104,11 @@ type VerifiedDelegation struct {
 // and for the shared chain cases.
 type DelegationFailure string
 
-// The reasons a delegation chain is refused, one per DelegationFailure value.
+// The reasons a delegation chain is refused, one per DelegationFailure value. The
+// tokens are read through go-jose, which parses a protected jwk header with the rest of
+// the header: a jwk go-jose cannot parse, such as one on a curve it does not support,
+// makes the token DelegationMalformed, and DelegationBadJWK is a child with no jwk or
+// with a parsed key that is not an Ed25519 public key.
 const (
 	DelegationOversized              DelegationFailure = "oversized"
 	DelegationMalformed              DelegationFailure = "malformed"
@@ -169,18 +175,16 @@ var delegationCaps = []string{"fora_max_spend_cents", "fora_max_accesses", "fora
 
 // delegationToken is one decoded token of the chain.
 type delegationToken struct {
-	signingInput []byte
-	signature    []byte
-	alg          string
-	jwk          json.RawMessage // protected jwk header, nil when absent
-	claims       map[string]any
-	iss          string
-	aud          map[string]bool // normalized recipient identities
-	jkt          string
-	exp, nbf     float64
-	hasNbf       bool
-	scopes       []string
-	parent       string
+	parsed   *jwt.JSONWebToken // the token as go-jose parsed it, its signature unverified
+	jwk      *jose.JSONWebKey  // protected jwk header, nil when absent
+	claims   map[string]any
+	iss      string
+	aud      map[Host]bool // recipient hosts under the one host comparison rule
+	jkt      string
+	exp, nbf float64
+	hasNbf   bool
+	scopes   []string
+	parent   string
 }
 
 // VerifyDelegation verifies a delegation chain against the profile and returns

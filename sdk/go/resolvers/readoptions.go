@@ -4,8 +4,6 @@ import (
 	"crypto/x509"
 	"net/http"
 	"time"
-
-	"github.com/FORA-Protocol/protocol/sdk/go/internal/clock"
 )
 
 // ReadOptions configures a document reader. The zero value reads over https
@@ -15,22 +13,21 @@ type ReadOptions struct {
 	// the dial-time SSRF guard refuses loopback, private and metadata addresses and
 	// the scheme guard refuses anything but https. That client takes no proxy from
 	// the environment. On a client the caller supplies, the address check and TLS
-	// trust are the caller's (AGENTS.md, "SDK code"); the read still requires https
-	// on the first URL and every redirect, and caps the redirects.
+	// trust are the caller's (AGENTS.md, "SDK code"); the read still requires https.
+	// ReadLicenseDocument follows at most five redirects, each over https, and the
+	// manifest, key-directory and revocation-list reads follow none.
 	Client *http.Client
 	// RootCAs, when non-nil, is the only set of roots the default client verifies the
 	// server's certificate chain against, in place of the system pool. It applies
 	// only when Client is nil; an injected client is the caller's own and keeps its
 	// trust.
 	RootCAs *x509.CertPool
-	// Now is the instant a key directory's response signatures are judged at; the
-	// zero value is the wall clock at the read. Only ReadWBADirectory reads it, so a
-	// ReadOptions built once and reused leaves it zero.
+	// Now was the instant ReadWBADirectory judged a key directory's response
+	// signatures at.
+	//
+	// Deprecated: no reader reads it. A key directory's response signature is not
+	// checked, so a read has no instant to judge.
 	Now time.Time
 }
 
 func (o ReadOptions) client() *http.Client { return clientOr(o.Client, o.RootCAs) }
-
-func (o ReadOptions) now() time.Time {
-	return clock.At(o.Now)
-}

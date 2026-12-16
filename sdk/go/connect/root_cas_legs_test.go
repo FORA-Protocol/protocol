@@ -7,7 +7,8 @@ package connect_test
 //   - the home leg of each client, when WithHTTPClient supplies no transport:
 //     Client.Discover, BrokerClient.Resolve, CatalogClient.PushResources and
 //     AdminClient.SetTenantFeeRate. The home leg dials the base URL its caller
-//     configured, so it is built without the SSRF guard (Unguarded);
+//     configured, so it is built without the SSRF guard (Unguarded), and so is the read
+//     of the Broker's identity directory, NewIdentifiedBrokerClient, on the same leg;
 //   - the offer-derived leg: ReportUsage, routed through an injected endpoint
 //     resolver that fetches nothing, so the leg's own trust is the only one in
 //     play;
@@ -16,7 +17,9 @@ package connect_test
 //     the base's other TLS settings (harness.UntrustingBase);
 //   - the default endpoint resolver: ReportUsage;
 //   - the default registration-requirements reader: Register;
-//   - the delivery fetch: Fetch.
+//   - the delivery fetch: Fetch;
+//   - an EntitlementClient's calls: IssueEntitlements;
+//   - a Renewer's read of a site's fora.json: Renew.
 //
 // Two tests drive this one table: TestEveryClientLegKeepsTheGuardUnderRootCAs in
 // process (stack.KeepGuard), and TestEveryClientLegTrustsOnlyItsRootCAs in
@@ -28,6 +31,8 @@ import (
 	foraconnect "github.com/FORA-Protocol/protocol/sdk/go/connect"
 	"github.com/FORA-Protocol/protocol/sdk/go/helpers"
 	"github.com/FORA-Protocol/protocol/sdk/go/internal/harness"
+	"github.com/FORA-Protocol/protocol/sdk/go/internal/harness/stack"
+	"github.com/FORA-Protocol/protocol/sdk/go/resolvers"
 )
 
 // reportAtTarget sends a ReportUsage naming the call's target as its Exchange, from a client
@@ -68,6 +73,16 @@ func clientLegs() []harness.Leg {
 			Drive:     func(c harness.Call) error { return face.call(c.T.Context(), c.Target.URL, roots(c)...) },
 		})
 	}
+	legs = append(legs, harness.Leg{
+		Name:      "home Broker identity",
+		Path:      resolvers.WBADirectoryPath,
+		Unguarded: true,
+		Drive: func(c harness.Call) error {
+			_, err := foraconnect.NewIdentifiedBrokerClient(c.T.Context(), stack.Host(c.T, c.Target.Host),
+				"https://broker.test/", roots(c)...)
+			return err
+		},
+	})
 	return append(legs, offerLegs()...)
 }
 
@@ -99,5 +114,28 @@ func offerLegs() []harness.Leg {
 			_, err := client.Fetch(c.T.Context(), c.Target.URL+"/content")
 			return err
 		}},
+		{Name: "entitlement client", Path: forav1connect.EntitlementServiceIssueEntitlementsProcedure, Drive: issueAtTarget},
+		{Name: "renewal's fora.json read", Path: helpers.WellKnownPath, Drive: func(c harness.Call) error {
+			r, err := foraconnect.NewRenewer(foraconnect.RenewerConfig{
+				EntitlementKeys: resolvers.NewEntitlementKeyResolver(resolvers.EntitlementKeyResolverOptions{}),
+				ClientOptions:   append(roots(c), foraconnect.WithSignatureAgent(harness.AgentDirectory)),
+			})
+			if err != nil {
+				return err
+			}
+			_, err = r.Renew(c.T.Context(), c.Target.URL+"/articles/1")
+			return err
+		}},
 	}
+}
+
+// issueAtTarget calls IssueEntitlements at the call's target, from an EntitlementClient
+// built with the call's trust parameter.
+func issueAtTarget(c harness.Call) error {
+	client, err := foraconnect.NewEntitlementClient(stack.EntitlementEndpoint(c.T, c.Target.URL+"/"), roots(c)...)
+	if err != nil {
+		return err
+	}
+	_, err = client.IssueEntitlements(c.T.Context())
+	return err
 }

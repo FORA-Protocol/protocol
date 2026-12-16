@@ -8,6 +8,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/FORA-Protocol/protocol/sdk/go/internal/harness"
 	"github.com/FORA-Protocol/protocol/sdk/go/internal/vectorio"
 )
 
@@ -271,7 +272,7 @@ func linkageRefusals(t *testing.T) []delegationRefusal {
 	return []delegationRefusal{
 		{"child_without_jwk", chain2(tokenSpec{header: map[string]any{"jwk": nil}}), DelegationBadJWK},
 		{"child_jwk_ec", chain2(tokenSpec{header: map[string]any{"jwk": ecJWK}}), DelegationBadJWK},
-		{"child_jwk_ed448", chain2(tokenSpec{header: map[string]any{"jwk": ed448JWK}}), DelegationBadJWK},
+		{"child_jwk_ed448", chain2(tokenSpec{header: map[string]any{"jwk": ed448JWK}}), DelegationMalformed},
 		{
 			"child_jwk_not_parents_cnf",
 			chain2(tokenSpec{header: map[string]any{"jwk": publicJWK(dOtherPub)}}),
@@ -339,18 +340,29 @@ func TestVerifyDelegation_RawSyntax(t *testing.T) {
 	exp := strconv.FormatInt(int64(dExp), 10)
 	payload := `{"iss":"marketdata.example","aud":["` + vectorio.ExchangeHost + `"],"exp":` + exp +
 		`,"scope":"quote:*","cnf":{"jkt":"` + mustThumbprint(t, dHolderPub) + `"}}`
-	good := signCompactRaw(dIssuerPriv, header, payload)
+	raw := func(header, payload string) string { return harness.SignCompactRaw(dIssuerPriv, header, payload) }
+	good := raw(header, payload)
 	if _, err := dVerify(t, good); err != nil {
 		t.Fatalf("baseline raw token must verify: %v", err)
 	}
 	runRefusals(t, []delegationRefusal{
-		{"trailing_second_object", signCompactRaw(dIssuerPriv, header, payload+` {"scope":"*"}`), DelegationMalformed},
-		{"trailing_garbage", signCompactRaw(dIssuerPriv, header, payload+`junk`), DelegationMalformed},
-		{"payload_not_an_object", signCompactRaw(dIssuerPriv, header, `[1]`), DelegationMalformed},
-		{"header_trailing_garbage", signCompactRaw(dIssuerPriv, header+`x`, payload), DelegationMalformed},
+		{"trailing_second_object", raw(header, payload+` {"scope":"*"}`), DelegationMalformed},
+		{"trailing_garbage", raw(header, payload+`junk`), DelegationMalformed},
+		{"payload_not_an_object", raw(header, `[1]`), DelegationMalformed},
+		{"header_trailing_garbage", raw(header+`x`, payload), DelegationMalformed},
+		{
+			"duplicate_claim",
+			raw(header, strings.Replace(payload, `"scope":"quote:*"`, `"scope":"quote:*","scope":"*"`, 1)),
+			DelegationMalformed,
+		},
+		{
+			"duplicate_header_member",
+			raw(`{"alg":"EdDSA","typ":"fora-delegation+jwt","typ":"fora-delegation+jwt"}`, payload),
+			DelegationMalformed,
+		},
 		{
 			"b64_false_without_crit",
-			signCompactRaw(dIssuerPriv, `{"alg":"EdDSA","typ":"fora-delegation+jwt","b64":false}`, payload),
+			raw(`{"alg":"EdDSA","typ":"fora-delegation+jwt","b64":false}`, payload),
 			DelegationMalformed,
 		},
 		{"crlf_after_signature", good + "\r\n", DelegationMalformed},
@@ -359,21 +371,21 @@ func TestVerifyDelegation_RawSyntax(t *testing.T) {
 		{"empty_segment", strings.Replace(good, ".", "..", 1), DelegationMalformed},
 		{
 			"exp_1e100",
-			signCompactRaw(dIssuerPriv, header, strings.Replace(payload, exp, "1e100", 1)),
+			raw(header, strings.Replace(payload, exp, "1e100", 1)),
 			DelegationBadClaim,
 		},
 		{
 			"exp_negative",
-			signCompactRaw(dIssuerPriv, header, strings.Replace(payload, exp, "-1", 1)),
+			raw(header, strings.Replace(payload, exp, "-1", 1)),
 			DelegationBadClaim,
 		},
 		{
 			"nbf_beyond_range",
-			signCompactRaw(dIssuerPriv, header, strings.Replace(payload, `"scope"`, `"nbf":253402300800,"scope"`, 1)),
+			raw(header, strings.Replace(payload, `"scope"`, `"nbf":253402300800,"scope"`, 1)),
 			DelegationBadClaim,
 		},
 	})
-	max := signCompactRaw(dIssuerPriv, header, strings.Replace(payload, exp, "253402300799", 1))
+	max := raw(header, strings.Replace(payload, exp, "253402300799", 1))
 	got, err := dVerify(t, max)
 	if err != nil || got.ExpiresAt.Year() != 9999 {
 		t.Fatalf("the largest NumericDate must verify and convert exactly: %v %v", got, err)

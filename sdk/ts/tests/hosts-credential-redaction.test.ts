@@ -20,6 +20,7 @@
 import { describe } from "vitest";
 import { createWellKnownEndpointResolver } from "../resolvers/index.ts";
 import { hostAnchored, hostOf } from "../src/hosts.ts";
+import { refusalReason } from "../src/refusal.ts";
 import { Answer } from "./harness/answers.ts";
 import { rejection, thrown } from "./harness/client.ts";
 import { MANIFEST_HEADERS, manifestJson, type Origin } from "./harness/origin.ts";
@@ -88,15 +89,15 @@ describe("a refusal never names a credential", () => {
 
 	// The SERVING HOST, not the advertised endpoint. Every case above feeds the
 	// credential in as the endpoint, and no arrangement of them reaches this branch:
-	// a host carrying userinfo PARSES, so isBareHost answers false instead of
-	// throwing, and the refusal that names it is the resolver's own. That value is
+	// a host carrying userinfo is not a bare domain, so isBareDomain answers false, and
+	// the refusal that names it is the resolver's own. That value is
 	// network-supplied in the real flow — it is the exchange domain an offer named.
 	for (const host of [`user:${SECRET}@${HOST}`, `u:${SECRET}@${HOST}:8443`]) {
 		test(`keeps a credential in the serving host ${JSON.stringify(host)} out of the refusal`, async ({ origin }) => {
 			const r = resolverAdvertising(origin, `https://${origin.host}`);
-			const { message } = await rejection(r.resolveEndpoint(host), Error);
-			expect(message).not.toContain(SECRET);
-			expect(message).toContain("not a bare host");
+			const err = await rejection(r.resolveEndpoint(host), Error);
+			expect(err.message).not.toContain(SECRET);
+			expect(refusalReason(err)).toBe("invalid_host");
 			expect(origin.requests, "refused before the network, so the fetch is never reached").toEqual([]);
 		});
 	}

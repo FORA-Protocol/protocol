@@ -138,8 +138,7 @@ type WellKnownRequirementsReader struct {
 // configuration — so this is the same threat shape as the endpoint resolver's
 // fetch and takes the same guarded default, NOT http.DefaultClient. A client
 // supplied through opts.HTTP is used as given and is the caller's responsibility; the
-// manifest read still requires https on the first URL and every redirect, follows at
-// most five redirects and none that carries credentials.
+// manifest read still requires https and follows no redirect.
 //
 // opts.TTL and opts.Now are accepted and ignored: this reader caches nothing, so
 // it has no freshness to compute. They are not errors, so one WellKnownOptions
@@ -159,13 +158,13 @@ func NewWellKnownRequirementsReader(opts WellKnownOptions) *WellKnownRequirement
 // caller's plans, and a second caller — or one that forgot — would otherwise fetch
 // whatever domain an authenticated agent named.
 //
-// The SHAPE predicate is IsBareDomain, the contract's rule, and not the routing
-// tier's IsBareHost. The two are kept apart deliberately and this leg is where the
-// difference bites: nothing upstream of here has run the contract's rule, and the
-// URL below is built by concatenation, so a value carrying a path or userinfo
-// would choose WHAT is fetched rather than merely where from. A trailing root dot,
-// a leading or trailing hyphen, an underscore and a bracketed IPv6 literal are all
-// usable hosts that the wire rule refuses.
+// The SHAPE predicate is helpers.ParseHost, which applies IsBareDomain, the
+// contract's rule, and not the structural IsBareHost. The two are kept apart
+// deliberately and this leg is where the difference bites: nothing upstream of here
+// has run the contract's rule. A trailing root dot, a leading or trailing hyphen, an
+// underscore and a bracketed IPv6 literal are all usable hosts that the wire rule
+// refuses. The manifest is read from the parsed host's origin, so no value can carry
+// a path or userinfo into the URL.
 //
 // The document's own version is read BEFORE any other member, which is the rule the
 // contract states for every consumer of this document and not only for the face that
@@ -178,10 +177,9 @@ func NewWellKnownRequirementsReader(opts WellKnownOptions) *WellKnownRequirement
 func (r *WellKnownRequirementsReader) ResolveRegistrationRequirements(
 	ctx context.Context, exchange string,
 ) (RegistrationRequirements, error) {
-	if !helpers.IsBareDomain(exchange) {
-		return RegistrationRequirements{}, fmt.Errorf(
-			"resolvers: registration requirements: %w: %q is not a bare domain",
-			helpers.ErrInvalidHost, exchange)
+	host, err := helpers.ParseHost(exchange)
+	if err != nil {
+		return RegistrationRequirements{}, fmt.Errorf("resolvers: registration requirements: %w", err)
 	}
 	if r.allow != nil && !r.allow(exchange) {
 		return RegistrationRequirements{}, fmt.Errorf("%w: %q", ErrExchangeNotPermitted, exchange)
@@ -191,25 +189,23 @@ func (r *WellKnownRequirementsReader) ResolveRegistrationRequirements(
 	// is the endpoint resolver's, so both manifest fetches wait the same.
 	fetchCtx, cancel := context.WithTimeout(ctx, maxManifestFetch)
 	defer cancel()
-	url := "https://" + exchange + helpers.WellKnownPath
-	doc, err := fetchWellKnownDoc(fetchCtx, r.http, url)
-	if err != nil {
-		return RegistrationRequirements{}, fmt.Errorf(
-			"resolvers: registration requirements for %q: %w", exchange, err)
-	}
-	// The document version gate, before any other member is read — the contract's own
-	// ordering, and the same gate the endpoint face runs. It is applied per face rather
-	// than inside fetchWellKnownDoc because the key face shares that fetch and may be
-	// pointed at a document carrying no manifest version at all.
+	// The document version gate runs before any other member is read
+	// (readManifestMembers) — the contract's own ordering, and the same gate the
+	// endpoint face runs.
 	//
 	// The refusal wears THIS seam's verdict, not the endpoint seam's sentinel. The two
 	// vocabularies are disjoint on purpose: one answers whether an endpoint may be
 	// dialled, this one whether a document can be read for what a registration owes.
-	// %v rather than %w on the inner error keeps it that way — the reason text reaches
+	// %s rather than %w on the inner error keeps it that way — the reason text reaches
 	// the operator, and ErrManifestVersionRefused stays unreachable through errors.Is
 	// on this seam, which is what stops a caller classifying against the wrong contract.
-	if verr := helpers.CheckWellKnownManifestVersion(manifestVer(doc.Ver)); verr != nil {
-		return RegistrationRequirements{}, fmt.Errorf("%w: %s", ErrManifestUnusable, verr.Error())
+	doc, err := readManifestMembers(fetchCtx, r.http, host)
+	if errors.Is(err, ErrManifestVersionRefused) {
+		return RegistrationRequirements{}, fmt.Errorf("%w: %s", ErrManifestUnusable, err.Error())
+	}
+	if err != nil {
+		return RegistrationRequirements{}, fmt.Errorf(
+			"resolvers: registration requirements for %q: %w", exchange, err)
 	}
 	if !doc.describesExchange() {
 		return RegistrationRequirements{}, fmt.Errorf("%w: host=%q", ErrManifestNotExchange, exchange)
@@ -235,13 +231,13 @@ const roleExchangeNumber = "2"
 // describesExchange reports whether the manifest names the Exchange role. An
 // absent or unparsable role is not an Exchange: the contract makes the field
 // required, and reading silence as assent would leave the check advisory.
-func (d *wellKnownDoc) describesExchange() bool {
+func (d manifestMembers) describesExchange() bool {
 	var s string
-	if err := json.Unmarshal(d.Role, &s); err == nil {
+	if err := json.Unmarshal(d["role"], &s); err == nil {
 		return s == roleExchange
 	}
 	var n json.Number
-	if err := json.Unmarshal(d.Role, &n); err == nil {
+	if err := json.Unmarshal(d["role"], &n); err == nil {
 		return n.String() == roleExchangeNumber
 	}
 	return false
@@ -262,15 +258,15 @@ func absentMember(raw json.RawMessage) bool {
 // A member carrying anything but a string reads as ABSENT rather than as a fault.
 // The manifest is a third party's document and this is one optional member of it,
 // so the alternative is failing a document the endpoint and key faces would have
-// read fine — see the wellKnownDoc field comment. It is also what both ports
+// read fine — see readManifestMembers. It is also what both ports
 // already do with the same member, so the three agree on the answer rather than
 // on an error.
-func (d *wellKnownDoc) termsDigest() *string {
-	if absentMember(d.TermsDigest) {
+func (d manifestMembers) termsDigest() *string {
+	if absentMember(d["terms_digest"]) {
 		return nil
 	}
 	var s string
-	if err := json.Unmarshal(d.TermsDigest, &s); err != nil {
+	if err := json.Unmarshal(d["terms_digest"], &s); err != nil {
 		return nil
 	}
 	return &s
@@ -283,12 +279,12 @@ func (d *wellKnownDoc) termsDigest() *string {
 // defines blankness rather than a rule invented at this layer.
 //
 // A block that is not an object reads as absent, for the reason termsDigest gives.
-func (d *wellKnownDoc) registrationSchemaBytes() []byte {
-	if absentMember(d.AccountRegistration) {
+func (d manifestMembers) registrationSchemaBytes() []byte {
+	if absentMember(d["account_registration"]) {
 		return nil
 	}
 	var block accountRegistration
-	if err := json.Unmarshal(d.AccountRegistration, &block); err != nil {
+	if err := json.Unmarshal(d["account_registration"], &block); err != nil {
 		return nil
 	}
 	return block.DataSchema

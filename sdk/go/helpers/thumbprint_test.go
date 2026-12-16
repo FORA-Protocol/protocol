@@ -16,11 +16,14 @@ import (
 // by the service-internal implementations this L1 helper relocates.
 const sharedVectors = "testdata/thumbprint-vectors.json"
 
+type thumbprintVector struct {
+	Outcome         string `json:"outcome"`
+	PublicKeyB64URL string `json:"public_key_b64url"`
+	Thumbprint      string `json:"thumbprint"`
+}
+
 type vectorFile struct {
-	Vectors []struct {
-		PublicKeyB64URL string `json:"public_key_b64url"`
-		Thumbprint      string `json:"thumbprint"`
-	} `json:"vectors"`
+	Vectors []thumbprintVector `json:"vectors"`
 }
 
 func loadVectors(t *testing.T) vectorFile {
@@ -39,15 +42,15 @@ func TestThumbprintSharedVectors(t *testing.T) {
 	t.Parallel()
 	vf := loadVectors(t)
 	for _, v := range vf.Vectors {
-		t.Run(v.Thumbprint, func(t *testing.T) {
+		t.Run(vectorio.Pointer("thumbprint", v.PublicKeyB64URL), func(t *testing.T) {
 			t.Parallel()
 			pub, err := base64.RawURLEncoding.DecodeString(v.PublicKeyB64URL)
 			if err != nil {
 				t.Fatalf("decode pubkey fixture: %v", err)
 			}
 			got, err := helpers.Thumbprint(ed25519.PublicKey(pub))
-			if err != nil {
-				t.Fatalf("Thumbprint: %v", err)
+			if outcome := vectorio.OutcomeOf(t, v.PublicKeyB64URL, err, helpers.RefusalReason); outcome != v.Outcome {
+				t.Fatalf("outcome %s, want %s (err %v)", outcome, v.Outcome, err)
 			}
 			if got != v.Thumbprint {
 				t.Errorf("thumbprint mismatch\n got: %s\nwant: %s", got, v.Thumbprint)
@@ -58,8 +61,7 @@ func TestThumbprintSharedVectors(t *testing.T) {
 
 func TestThumbprintBytesMatchesString(t *testing.T) {
 	t.Parallel()
-	vf := loadVectors(t)
-	v := vf.Vectors[0]
+	v := firstAccepted(t, loadVectors(t))
 	pub, err := base64.RawURLEncoding.DecodeString(v.PublicKeyB64URL)
 	if err != nil {
 		t.Fatalf("decode pubkey fixture: %v", err)
@@ -71,6 +73,17 @@ func TestThumbprintBytesMatchesString(t *testing.T) {
 	if got := base64.RawURLEncoding.EncodeToString(sum[:]); got != v.Thumbprint {
 		t.Errorf("base64url(ThumbprintBytes) = %s, want %s", got, v.Thumbprint)
 	}
+}
+
+func firstAccepted(t *testing.T, vf vectorFile) thumbprintVector {
+	t.Helper()
+	for _, v := range vf.Vectors {
+		if v.Outcome == vectorio.Accepted {
+			return v
+		}
+	}
+	t.Fatal("shared vectors file has no accepted vector")
+	return thumbprintVector{}
 }
 
 func TestThumbprintRejectsBadLength(t *testing.T) {

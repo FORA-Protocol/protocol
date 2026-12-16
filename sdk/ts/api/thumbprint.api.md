@@ -7,7 +7,7 @@
 // @public
 export function exportRawPublicKey(key: CryptoKey): Promise<Uint8Array<ArrayBuffer>>;
 
-// @public (undocumented)
+// @public
 export function thumbprint(pubkey: Uint8Array): Promise<string>;
 
 // (No @packageDocumentation comment for this package)

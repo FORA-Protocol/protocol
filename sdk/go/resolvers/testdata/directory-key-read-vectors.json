@@ -1,0 +1,191 @@
+{
+  "note": "Whether a resolver hands out the valid key a key directory lists when the directory, served as is, has one fault: another key listed first whose x is a number (mistyped_key_beside_valid) or that encodes a point of low order (low_order_key_beside_valid); a keys member that is the valid key itself rather than an array (keys_not_array); or a revocation_url that is a number (mistyped_revocation_url). Each key is decided on its own, so the valid key resolves beside a bad one, and a body that is not a key set is a discovery failure, which the resolver reports as document_unavailable.",
+  "vectors": [
+    {
+      "name": "wba_key_resolver/mistyped_key_beside_valid",
+      "face": "wba_key_resolver",
+      "directory": {
+        "keys": [
+          {
+            "alg": "EdDSA",
+            "crv": "Ed25519",
+            "kty": "OKP",
+            "not_after": "2026-05-01T13:00:00Z",
+            "not_before": "2026-05-01T11:00:00Z",
+            "use": "sig",
+            "x": 12345
+          },
+          {
+            "alg": "EdDSA",
+            "crv": "Ed25519",
+            "kty": "OKP",
+            "not_after": "2026-05-01T13:00:00Z",
+            "not_before": "2026-05-01T11:00:00Z",
+            "use": "sig",
+            "x": "iEUVrgu_tKDuHSlgaIGDyQWY_vqWZRDFg5zroBbus9E"
+          }
+        ]
+      },
+      "resolved": "iEUVrgu_tKDuHSlgaIGDyQWY_vqWZRDFg5zroBbus9E",
+      "outcome": "accepted"
+    },
+    {
+      "name": "wba_key_resolver/low_order_key_beside_valid",
+      "face": "wba_key_resolver",
+      "directory": {
+        "keys": [
+          {
+            "alg": "EdDSA",
+            "crv": "Ed25519",
+            "kty": "OKP",
+            "not_after": "2026-05-01T13:00:00Z",
+            "not_before": "2026-05-01T11:00:00Z",
+            "use": "sig",
+            "x": "AQAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA"
+          },
+          {
+            "alg": "EdDSA",
+            "crv": "Ed25519",
+            "kty": "OKP",
+            "not_after": "2026-05-01T13:00:00Z",
+            "not_before": "2026-05-01T11:00:00Z",
+            "use": "sig",
+            "x": "iEUVrgu_tKDuHSlgaIGDyQWY_vqWZRDFg5zroBbus9E"
+          }
+        ]
+      },
+      "resolved": "iEUVrgu_tKDuHSlgaIGDyQWY_vqWZRDFg5zroBbus9E",
+      "outcome": "accepted"
+    },
+    {
+      "name": "wba_key_resolver/keys_not_array",
+      "face": "wba_key_resolver",
+      "directory": {
+        "keys": {
+          "alg": "EdDSA",
+          "crv": "Ed25519",
+          "kty": "OKP",
+          "not_after": "2026-05-01T13:00:00Z",
+          "not_before": "2026-05-01T11:00:00Z",
+          "use": "sig",
+          "x": "iEUVrgu_tKDuHSlgaIGDyQWY_vqWZRDFg5zroBbus9E"
+        }
+      },
+      "resolved": "iEUVrgu_tKDuHSlgaIGDyQWY_vqWZRDFg5zroBbus9E",
+      "outcome": "refused:document_unavailable"
+    },
+    {
+      "name": "wba_key_resolver/mistyped_revocation_url",
+      "face": "wba_key_resolver",
+      "directory": {
+        "keys": [
+          {
+            "alg": "EdDSA",
+            "crv": "Ed25519",
+            "kty": "OKP",
+            "not_after": "2026-05-01T13:00:00Z",
+            "not_before": "2026-05-01T11:00:00Z",
+            "use": "sig",
+            "x": "iEUVrgu_tKDuHSlgaIGDyQWY_vqWZRDFg5zroBbus9E"
+          }
+        ],
+        "revocation_url": 443
+      },
+      "resolved": "iEUVrgu_tKDuHSlgaIGDyQWY_vqWZRDFg5zroBbus9E",
+      "outcome": "refused:document_unavailable"
+    },
+    {
+      "name": "offer_key_resolver/mistyped_key_beside_valid",
+      "face": "offer_key_resolver",
+      "directory": {
+        "keys": [
+          {
+            "alg": "EdDSA",
+            "crv": "Ed25519",
+            "kty": "OKP",
+            "not_after": "2026-05-01T13:00:00Z",
+            "not_before": "2026-05-01T11:00:00Z",
+            "use": "sig",
+            "x": 12345
+          },
+          {
+            "alg": "EdDSA",
+            "crv": "Ed25519",
+            "kty": "OKP",
+            "not_after": "2026-05-01T13:00:00Z",
+            "not_before": "2026-05-01T11:00:00Z",
+            "use": "sig",
+            "x": "iEUVrgu_tKDuHSlgaIGDyQWY_vqWZRDFg5zroBbus9E"
+          }
+        ]
+      },
+      "resolved": "iEUVrgu_tKDuHSlgaIGDyQWY_vqWZRDFg5zroBbus9E",
+      "outcome": "accepted"
+    },
+    {
+      "name": "offer_key_resolver/low_order_key_beside_valid",
+      "face": "offer_key_resolver",
+      "directory": {
+        "keys": [
+          {
+            "alg": "EdDSA",
+            "crv": "Ed25519",
+            "kty": "OKP",
+            "not_after": "2026-05-01T13:00:00Z",
+            "not_before": "2026-05-01T11:00:00Z",
+            "use": "sig",
+            "x": "AQAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA"
+          },
+          {
+            "alg": "EdDSA",
+            "crv": "Ed25519",
+            "kty": "OKP",
+            "not_after": "2026-05-01T13:00:00Z",
+            "not_before": "2026-05-01T11:00:00Z",
+            "use": "sig",
+            "x": "iEUVrgu_tKDuHSlgaIGDyQWY_vqWZRDFg5zroBbus9E"
+          }
+        ]
+      },
+      "resolved": "iEUVrgu_tKDuHSlgaIGDyQWY_vqWZRDFg5zroBbus9E",
+      "outcome": "accepted"
+    },
+    {
+      "name": "offer_key_resolver/keys_not_array",
+      "face": "offer_key_resolver",
+      "directory": {
+        "keys": {
+          "alg": "EdDSA",
+          "crv": "Ed25519",
+          "kty": "OKP",
+          "not_after": "2026-05-01T13:00:00Z",
+          "not_before": "2026-05-01T11:00:00Z",
+          "use": "sig",
+          "x": "iEUVrgu_tKDuHSlgaIGDyQWY_vqWZRDFg5zroBbus9E"
+        }
+      },
+      "resolved": "iEUVrgu_tKDuHSlgaIGDyQWY_vqWZRDFg5zroBbus9E",
+      "outcome": "refused:document_unavailable"
+    },
+    {
+      "name": "offer_key_resolver/mistyped_revocation_url",
+      "face": "offer_key_resolver",
+      "directory": {
+        "keys": [
+          {
+            "alg": "EdDSA",
+            "crv": "Ed25519",
+            "kty": "OKP",
+            "not_after": "2026-05-01T13:00:00Z",
+            "not_before": "2026-05-01T11:00:00Z",
+            "use": "sig",
+            "x": "iEUVrgu_tKDuHSlgaIGDyQWY_vqWZRDFg5zroBbus9E"
+          }
+        ],
+        "revocation_url": 443
+      },
+      "resolved": "iEUVrgu_tKDuHSlgaIGDyQWY_vqWZRDFg5zroBbus9E",
+      "outcome": "refused:document_unavailable"
+    }
+  ]
+}

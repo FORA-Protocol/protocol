@@ -62,7 +62,7 @@ func buildManifestVersionVectors(t *testing.T) []manifestVersionVector {
 				Name:    r.name,
 				Ver:     r.ver,
 				Present: r.present,
-				Outcome: corpusOutcome(t, "manifest-version#"+r.name, CheckWellKnownManifestVersion(r.ver)),
+				Outcome: vectorio.OutcomeOf(t, "manifest-version#"+r.name, CheckWellKnownManifestVersion(r.ver), RefusalReason),
 			},
 		)
 	}

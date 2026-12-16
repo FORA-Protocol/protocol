@@ -14,36 +14,20 @@ import (
 	"time"
 
 	forav1 "github.com/FORA-Protocol/protocol/gen/go/fora/v1"
-	"github.com/FORA-Protocol/protocol/sdk/go/helpers"
 	"github.com/FORA-Protocol/protocol/sdk/go/internal/harness"
 )
 
 // oneKeyDirectory returns a client a user supplies that answers every directory read
-// with a directory of one window-active key, signed for the authority the request names,
-// so a Resolve reaches the cache write.
+// with a directory of one window-active key, so a Resolve reaches the cache write. The
+// response is not signed: the resolver uses every key a directory lists without reading
+// a response signature.
 func oneKeyDirectory(t *testing.T, now *time.Time, ttl time.Duration) CachedOfferKeyResolverConfig {
 	t.Helper()
 	key := harness.Key(t, "offer-key-cache")
 	dir := &forav1.WBAFile{Keys: []*forav1.JsonWebKey{harness.JWK(key.Public, now.Add(-time.Hour), now.Add(time.Hour))}}
 	body := harness.ProtoJSON(dir)
-	thumbprint, err := helpers.Thumbprint(key.Public)
-	if err != nil {
-		t.Fatal(err)
-	}
-	signer, err := helpers.NewEd25519Signer(thumbprint, key.Private)
-	if err != nil {
-		t.Fatal(err)
-	}
-	client := harness.AnsweringClient(t, func(req *http.Request) (http.Header, []byte) {
-		sig, err := helpers.SignDirectoryResponse(req.Context(), req.Host, body, []helpers.Signer{signer},
-			helpers.DirectoryResponseWindow{Created: 1, Expires: 1 << 40})
-		if err != nil {
-			t.Error(err)
-			return nil, nil
-		}
-		header := http.Header{"Content-Type": {WBADirectoryMediaType}}
-		sig.Apply(header)
-		return header, body
+	client := harness.AnsweringClient(t, func(*http.Request) (http.Header, []byte) {
+		return http.Header{"Content-Type": {WBADirectoryMediaType}}, body
 	})
 	return CachedOfferKeyResolverConfig{HTTP: client, TTL: ttl, Now: func() time.Time { return *now }}
 }

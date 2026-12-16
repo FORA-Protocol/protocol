@@ -11,14 +11,18 @@ from harness.corpus import (
     ACCEPTED,
     GO_RESOLVERS_TESTDATA,
     GO_TESTDATA,
+    call_outcome,
     cases,
     cases_with_outcome,
     expected_outcome,
     load_json,
     outcome_of,
     own_result_applies,
+    refusal_outcome,
     row_named,
 )
+
+from fora_sdk import RefusalError
 
 _ENTRIES = {"signedurl#expired": "refused:signature_mismatch"}
 
@@ -41,6 +45,21 @@ def test_outcome_of_renders_the_one_format() -> None:
     assert outcome_of(True, None) == ACCEPTED
     assert outcome_of(False, "expired") == "refused:expired"
     assert outcome_of(False, None) == "refused:"
+
+
+def _raise(exc: Exception) -> None:
+    raise exc
+
+
+def test_any_failure_is_a_refusal_and_one_with_no_token_matches_no_row() -> None:
+    refusal = RefusalError("expired", "the key's window has ended")
+    plain = TypeError("not a refusal")
+    assert refusal_outcome(None) == ACCEPTED
+    assert refusal_outcome(refusal) == "refused:expired"
+    assert refusal_outcome(plain) == "refused:"
+    assert call_outcome(lambda: 7) == (ACCEPTED, 7, None)
+    assert call_outcome(lambda: _raise(refusal)) == ("refused:expired", None, refusal)
+    assert call_outcome(lambda: _raise(plain)) == ("refused:", None, plain)
 
 
 def test_cases_names_each_row_by_its_pointer() -> None:

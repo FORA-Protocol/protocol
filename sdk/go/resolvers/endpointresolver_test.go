@@ -2,12 +2,9 @@ package resolvers_test
 
 import (
 	"context"
-	"encoding/json"
 	"errors"
 	"net/http"
 	"strings"
-	"sync"
-	"sync/atomic"
 	"testing"
 	"time"
 
@@ -245,92 +242,6 @@ func TestWellKnownEndpointResolver_allowsASubdomainOfTheServingHost(t *testing.T
 	}
 }
 
-// A caller's own deadline bounds its own call, even while a shared fetch for the
-// same host is still running.
-//
-// singleflight is not context-aware, so a coalesced call honours nobody's deadline
-// unless each waiter selects on its own. Without that a 200ms caller sits until
-// the slow origin answers — which, with an injected client carrying no timeout, is
-// however long the origin feels like taking.
-func TestWellKnownEndpointResolver_honoursTheCallersOwnDeadline(t *testing.T) {
-	release := make(chan struct{})
-	srv := harness.NewPeer(t)
-	srv.Serve(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		select {
-		case <-release:
-		case <-r.Context().Done():
-		}
-	}))
-	// Cleanups run last-in-first-out, so the handler is released BEFORE the peer
-	// closes: Close waits on the in-flight request, and the shared fetch carries
-	// maxManifestFetch rather than this caller's spent deadline.
-	t.Cleanup(func() { close(release) })
-
-	r := endpointResolver(srv)
-
-	ctx, cancel := context.WithTimeout(context.Background(), 200*time.Millisecond)
-	defer cancel()
-	start := harness.Wall()
-	_, err := r.ResolveEndpoint(ctx, srv.Host)
-	elapsed := time.Since(start)
-
-	if err == nil {
-		t.Fatal("a call past its own deadline must fail")
-	}
-	if !errors.Is(err, context.DeadlineExceeded) {
-		t.Errorf("error = %v, want the caller's own deadline to be the reason", err)
-	}
-	if elapsed > 2*time.Second {
-		t.Errorf("returned after %v; the caller's deadline was not honoured", elapsed)
-	}
-}
-
-// ...and the leader walking away does not take the burst with it. The other half
-// of the same property: the shared fetch outlives whoever triggered it, so a
-// waiter with a live context still gets its answer.
-func TestWellKnownEndpointResolver_leaderCancellationDoesNotPoisonWaiters(t *testing.T) {
-	gate := make(chan struct{})
-	entered := make(chan struct{})
-	var once sync.Once
-	var hits int32
-	srv := harness.NewPeer(t)
-	ep := srv.URL + "/fora.v1.ExchangeService"
-	srv.Serve(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
-		atomic.AddInt32(&hits, 1)
-		once.Do(func() { close(entered) }) // the leader's fetch has reached the origin
-		<-gate                             // hold the fetch open until the leader is cancelled
-		_ = json.NewEncoder(w).Encode(map[string]any{"ver": helpers.WellKnownManifestVersion, "endpoint": ep})
-	}))
-	host := srv.Host
-
-	r := endpointResolver(srv)
-
-	leaderCtx, cancelLeader := context.WithCancel(context.Background())
-	done := make(chan struct{})
-	go func() { defer close(done); _, _ = r.ResolveEndpoint(leaderCtx, host) }()
-
-	// The waiter starts once the leader's fetch is in flight. It queues behind that
-	// fetch or, if it starts late, finds the answer the fetch cached: either way the
-	// one fetch must answer it.
-	<-entered
-	waited := make(chan error, 1)
-	go func() {
-		_, err := r.ResolveEndpoint(context.Background(), host)
-		waited <- err
-	}()
-
-	cancelLeader() // the leader walks away mid-fetch
-	close(gate)    // let the origin answer
-
-	<-done
-	if err := <-waited; err != nil {
-		t.Fatalf("a waiter with a live context must still get the endpoint: %v", err)
-	}
-	if n := atomic.LoadInt32(&hits); n != 1 {
-		t.Errorf("origin hit %d times, want 1 — the burst must coalesce", n)
-	}
-}
-
 // A panic from an injected seam fails ONE lookup; it does not take the process
 // down with it.
 //
@@ -355,6 +266,11 @@ func TestWellKnownEndpointResolver_survivesAPanickingTransport(t *testing.T) {
 	if !strings.Contains(err.Error(), vectorio.ExchangeHost) ||
 		!strings.Contains(err.Error(), "injected transport exploded") {
 		t.Errorf("error = %v, want it to name the host and carry the panic value", err)
+	}
+	// The stack of the goroutine that panicked is carried too, so the panic's site is
+	// found from the error alone: it names the transport's RoundTrip.
+	if !strings.Contains(err.Error(), "panicking.RoundTrip") {
+		t.Errorf("error = %v, want it to carry the stack of the panic, through the transport's RoundTrip", err)
 	}
 
 	// The resolver is still usable afterwards: a panic must not have poisoned the

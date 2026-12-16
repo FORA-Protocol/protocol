@@ -12,6 +12,7 @@ import (
 	forav1 "github.com/FORA-Protocol/protocol/gen/go/fora/v1"
 	"github.com/FORA-Protocol/protocol/sdk/go/helpers"
 	"github.com/FORA-Protocol/protocol/sdk/go/internal/harness"
+	"github.com/FORA-Protocol/protocol/sdk/go/internal/harness/stack"
 	"github.com/FORA-Protocol/protocol/sdk/go/internal/vectorio"
 	"github.com/FORA-Protocol/protocol/sdk/go/resolvers"
 )
@@ -93,10 +94,25 @@ func TestReadManifestRefusals(t *testing.T) {
 	}
 }
 
+// TestReadManifestRefusesAValueThatIsNotABareHost: the manifest reader and the endpoint
+// resolver read fora.json, and the WBA directory reader a directory named by its host,
+// only from a host helpers.ParseHost accepts, so a path, a trailing root dot or an
+// underscore is refused as an invalid host before anything is dialled.
 func TestReadManifestRefusesAValueThatIsNotABareHost(t *testing.T) {
-	_, err := resolvers.ReadManifest(context.Background(), "exchange.example/elsewhere", resolvers.ReadOptions{})
-	if !errors.Is(err, helpers.ErrInvalidHost) {
-		t.Fatalf("err = %v, want ErrInvalidHost", err)
+	ctx := context.Background()
+	for _, host := range []string{"exchange.example/elsewhere", "exchange.example.", "exchange_example"} {
+		_, err := resolvers.ReadManifest(ctx, host, resolvers.ReadOptions{})
+		if !errors.Is(err, helpers.ErrInvalidHost) {
+			t.Errorf("ReadManifest(%q): err = %v, want ErrInvalidHost", host, err)
+		}
+		_, err = resolvers.ReadWBADirectory(ctx, host, resolvers.ReadOptions{})
+		if !errors.Is(err, helpers.ErrInvalidHost) || helpers.RefusalReason(err) != "invalid_host" {
+			t.Errorf("ReadWBADirectory(%q): err = %v, want ErrInvalidHost, refused as invalid_host", host, err)
+		}
+		_, err = resolvers.NewWellKnownEndpointResolver(resolvers.WellKnownOptions{}).ResolveEndpoint(ctx, host)
+		if !errors.Is(err, helpers.ErrInvalidHost) {
+			t.Errorf("ResolveEndpoint(%q): err = %v, want ErrInvalidHost", host, err)
+		}
 	}
 }
 
@@ -189,9 +205,8 @@ func refusesRedirectedDirectory(t *testing.T, status int, location string) {
 		answer = answer.WithHeader("Location", location)
 	}
 	srv.Route(resolvers.WBADirectoryPath, answer)
-	srv.Handle("/elsewhere", http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		writeSignedDirectory(w, r, []byte(`{"keys":[`+readerJWK+`]}`))
-	}))
+	srv.Route("/elsewhere",
+		stack.DirectoryAnswer(t, srv.Host, []byte(`{"keys":[`+readerJWK+`]}`), stack.DirectorySigned, wbaAnchor))
 	plain := reading(srv)
 	if _, err := resolvers.ReadWBADirectory(context.Background(), srv.URL+"/elsewhere", plain); err != nil {
 		t.Fatalf("the document the redirect names, fetched directly: %v", err)
@@ -229,26 +244,26 @@ func TestReadWBADirectoryALocationTheClientCannotParse(t *testing.T) {
 	}
 }
 
-// TestReadWBADirectoryReportsADigestMismatchAsUnsigned: a response whose
-// Content-Digest does not match its body carries no signature any listed key can
-// be checked against, so the reader refuses it as unsigned, as the Python and
-// TypeScript readers do, and the digest mismatch stays in the chain.
-func TestReadWBADirectoryReportsADigestMismatchAsUnsigned(t *testing.T) {
+// TestReadWBADirectoryReadsAnyResponseSignature: the reader does not check a
+// directory's response signature. A response with none, one whose window ended before
+// the reader's clock, one signed for another authority, and one whose Content-Digest
+// does not match its body are each read, with the key they list. The positive control
+// is the signed response.
+func TestReadWBADirectoryReadsAnyResponseSignature(t *testing.T) {
 	body := []byte(`{"keys":[` + readerJWK + `]}`)
 	srv := harness.NewPeer(t)
-	srv.Handle("/signed", http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		writeSignedDirectory(w, r, body)
-	}))
-	srv.Handle("/wrong-digest", http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		writeDirectoryWithWrongDigest(w, r, body)
-	}))
-	plain := reading(srv)
-	if _, err := resolvers.ReadWBADirectory(context.Background(), srv.URL+"/signed", plain); err != nil {
-		t.Fatalf("the directory with its own digest: %v", err)
+	paths := map[string]stack.DirectoryFault{
+		"/signed": stack.DirectorySigned, "/unsigned": stack.DirectoryUnsigned, "/stale": stack.DirectoryStale,
+		"/other-authority": stack.DirectoryOtherAuthority, "/wrong-digest": stack.DirectoryWrongDigest,
 	}
-	_, err := resolvers.ReadWBADirectory(context.Background(), srv.URL+"/wrong-digest", plain)
-	if !errors.Is(err, helpers.ErrDirectoryResponseUnsigned) || !errors.Is(err, helpers.ErrDigestMismatch) {
-		t.Fatalf("err = %v, want ErrDirectoryResponseUnsigned with ErrDigestMismatch", err)
+	for path, fault := range paths {
+		srv.Route(path, stack.DirectoryAnswer(t, srv.Host, body, fault, wbaAnchor))
+	}
+	for path := range paths {
+		doc, err := resolvers.ReadWBADirectory(context.Background(), srv.URL+path, reading(srv))
+		if err != nil || len(doc.Message.GetKeys()) != 1 {
+			t.Fatalf("%s: doc %v, err %v; want the one key it lists", path, doc, err)
+		}
 	}
 }
 
@@ -292,32 +307,30 @@ func TestDocumentReadsReportA404AsNotFound(t *testing.T) {
 	}
 }
 
-// TestReadRevocationListFollowsARedirect: a revocation list may follow a redirect,
-// so a followed one that ends at a 404 is a missing document, never a refused
-// redirect, and a 3xx the read does not follow is unavailable and nothing more.
-func TestReadRevocationListFollowsARedirect(t *testing.T) {
+// TestReadRevocationListRefusesARedirect: profile 1.1 reads no revocation list through
+// a redirect. Every 3xx is refused as redirect_refused, and the list a redirect points
+// at is never requested.
+func TestReadRevocationListRefusesARedirect(t *testing.T) {
 	srv := harness.NewPeer(t)
 	srv.Route("/list", harness.Bytes([]byte(`{"as_of":"2026-05-01T12:00:00Z","revoked":[]}`)).
 		WithHeader("Content-Type", "application/json"))
 	srv.Route("/moved", harness.Redirect("/list"))
-	srv.Route("/moved-away", harness.Redirect("/gone"))
 	srv.Route("/no-location", harness.Bytes(nil).WithStatus(http.StatusFound))
 	srv.Route("/choices", harness.Bytes(nil).WithStatus(http.StatusMultipleChoices).WithHeader("Location", "/list"))
 	srv.Route("/not-modified", harness.Bytes(nil).WithStatus(http.StatusNotModified))
 	plain := reading(srv)
 	ctx := context.Background()
-	if _, err := resolvers.ReadRevocationList(ctx, srv.URL+"/moved", plain); err != nil {
-		t.Fatalf("a redirect to the list: %v", err)
+	if _, err := resolvers.ReadRevocationList(ctx, srv.URL+"/list", plain); err != nil {
+		t.Fatalf("the list itself: %v", err)
 	}
-	_, err := resolvers.ReadRevocationList(ctx, srv.URL+"/moved-away", plain)
-	if !errors.Is(err, resolvers.ErrDocumentNotFound) || errors.Is(err, resolvers.ErrRedirectRefused) {
-		t.Errorf("a redirect to a 404: err = %v, want ErrDocumentNotFound and not ErrRedirectRefused", err)
-	}
-	for _, path := range []string{"/no-location", "/choices", "/not-modified"} {
+	for _, path := range []string{"/moved", "/no-location", "/choices", "/not-modified"} {
 		_, err := resolvers.ReadRevocationList(ctx, srv.URL+path, plain)
-		if !errors.Is(err, resolvers.ErrDirectoryUnavailable) ||
-			errors.Is(err, resolvers.ErrRedirectRefused) || errors.Is(err, resolvers.ErrDocumentNotFound) {
-			t.Errorf("%s: err = %v, want ErrDirectoryUnavailable alone", path, err)
+		_ = stack.Refused(t, err, "redirect_refused")
+		if !errors.Is(err, resolvers.ErrDirectoryUnavailable) {
+			t.Errorf("%s: err = %v, want it to wrap ErrDirectoryUnavailable too", path, err)
 		}
+	}
+	if got := strings.Count(strings.Join(srv.Paths(), " "), "/list"); got != 1 {
+		t.Errorf("/list was requested %d times, want once: no redirect was followed", got)
 	}
 }

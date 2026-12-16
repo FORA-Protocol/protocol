@@ -17,6 +17,7 @@ import {
 	verifyRequestServer,
 } from "../../core/verify-request.ts";
 import { Answer } from "./answers.ts";
+import { Gate } from "./gate.ts";
 import { close, countConnections, LOOPBACK, listen } from "./loopback.ts";
 import { type CastName, castHost, guardedPeerAddress, tlsMaterial } from "./peer-material.ts";
 import { memoryReplayStore } from "./requests.ts";
@@ -158,6 +159,7 @@ export class Peer {
 	private verifierNow: () => number = wallSeconds;
 	private fallback: Responder = () => NOT_FOUND;
 	private readonly routes = new Map<string, Responder>();
+	private readonly gates = new Map<string, Gate>();
 	private readonly seen: Request[] = [];
 	private handshakeCount = 0;
 	private readonly closes = new Map<Socket, Promise<void>>();
@@ -234,6 +236,14 @@ export class Peer {
 		return this;
 	}
 
+	/** Holds every request for `path` until the returned gate opens, then answers it as the
+	 * path is answered at that moment. The peer's close opens it. */
+	hold(path: string): Gate {
+		const gate = new Gate();
+		this.gates.set(path, gate);
+		return gate;
+	}
+
 	/** Every request received, in order. */
 	get requests(): readonly Request[] {
 		return this.seen;
@@ -290,6 +300,7 @@ export class Peer {
 
 	/** Stops the peer, dropping the connections it still holds. */
 	async close(): Promise<void> {
+		for (const gate of this.gates.values()) gate.open();
 		await close(this.server);
 	}
 
@@ -302,6 +313,7 @@ export class Peer {
 		const request = new Request(req.method ?? "GET", target, headers, body, `${this.scheme}://${authority}${target}`);
 		this.seen.push(request);
 		try {
+			await this.gates.get(request.path)?.pass();
 			if (this.verifier !== undefined) request.verdict = await this.verdictOf(request, this.verifier, this.verifierNow);
 			const responder = this.routes.get(request.path) ?? this.fallback;
 			send(await responder(request), res);

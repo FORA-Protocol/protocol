@@ -24,6 +24,20 @@ type KeyResolver interface {
 	Resolve(ctx context.Context, keyID string) (ed25519.PublicKey, error)
 }
 
+// DirectoryKeyResolver is a KeyResolver that looks a keyid up in the key directory it
+// is handed and nowhere else: the https origin the signature's own covered
+// Signature-Agent member names. The resolved verify entrypoints hand each signature's
+// directory to ResolveInDirectory, so a key it returns is one that directory lists,
+// and the directory's host is the signer's identity (VerifiedRequest.SignerHost).
+// resolvers.WBAKeyResolver is one. A resolver that answers from anywhere else, such as
+// StaticKeyResolver, is not, and a signature it verifies names no signer host.
+type DirectoryKeyResolver interface {
+	KeyResolver
+	// ResolveInDirectory returns the Ed25519 public key directory lists for keyID, or an
+	// error wrapping ErrUnknownKey when it lists none.
+	ResolveInDirectory(ctx context.Context, directory, keyID string) (ed25519.PublicKey, error)
+}
+
 // ErrUnknownKey signals that a KeyResolver has no key for the requested keyid.
 var ErrUnknownKey = errors.New("helpers: unknown keyid")
 
@@ -65,8 +79,9 @@ func (s *StaticKeyResolver) Put(keyID string, pub ed25519.PublicKey) {
 // runs the same checks as VerifyRequest. It is the convenience the server
 // interceptor and a key-resolving client use: the resolver does the IO, the
 // verification stays pure. The resolver receives the https origin of the key
-// directory the signature's own covered Signature-Agent member names, through
-// SignatureAgentFromContext.
+// directory the signature's own covered Signature-Agent member names: a
+// DirectoryKeyResolver through ResolveInDirectory, which binds the signature to that
+// directory (SignerHost), and any other through SignatureAgentFromContext.
 func VerifyRequestResolved(
 	ctx context.Context,
 	req *http.Request,
@@ -74,14 +89,25 @@ func VerifyRequestResolved(
 	resolver KeyResolver,
 	opts VerifyOptions,
 ) (*VerifiedRequest, error) {
-	return verifyFirstSignature(req, body, ctxResolver(ctx, resolver), opts)
+	v, err := verifyFirstSignature(req, body, ctxResolver(ctx, resolver), opts)
+	if err != nil {
+		return nil, err
+	}
+	_, v.directoryBound = resolver.(DirectoryKeyResolver)
+	return v, nil
 }
 
-// ctxResolver adapts a KeyResolver (ctx-carrying Resolve) to the resolveFunc
-// shape verifySingleSignature uses. Each call threads the directory of the
-// signature being verified into the context, so a resolver serving several
-// signatures resolves each one in its own signer's directory.
+// ctxResolver adapts a KeyResolver to the resolveFunc shape verifySingleSignature
+// uses. Each call hands the resolver the directory of the signature being verified:
+// a DirectoryKeyResolver as an argument, any other threaded into the context, so a
+// resolver serving several signatures resolves each one in its own signer's
+// directory.
 func ctxResolver(ctx context.Context, resolver KeyResolver) resolveFunc {
+	if bound, ok := resolver.(DirectoryKeyResolver); ok {
+		return func(directory, keyID string) (ed25519.PublicKey, error) {
+			return bound.ResolveInDirectory(ctx, directory, keyID)
+		}
+	}
 	return func(directory, keyID string) (ed25519.PublicKey, error) {
 		return resolver.Resolve(WithSignatureAgent(ctx, directory), keyID)
 	}
@@ -93,7 +119,8 @@ func ctxResolver(ctx context.Context, resolver KeyResolver) resolveFunc {
 // multi-signature sibling of VerifyRequestResolved: it enforces the hop budget
 // (opts.MaxSignatures) and the completeness of any coverage of an earlier
 // signature before verifying each signature. A single-signature request is the
-// N=1 case and verifies identically.
+// N=1 case and verifies identically. With a DirectoryKeyResolver, each verified
+// signature is bound to the directory it names (SignerHost).
 func VerifyMultisigRequestResolved(
 	ctx context.Context,
 	req *http.Request,
@@ -101,5 +128,13 @@ func VerifyMultisigRequestResolved(
 	resolver KeyResolver,
 	opts VerifyOptions,
 ) ([]VerifiedRequest, error) {
-	return VerifyMultisigRequest(req, body, ctxResolver(ctx, resolver), opts)
+	sigs, err := VerifyMultisigRequest(req, body, ctxResolver(ctx, resolver), opts)
+	if err != nil {
+		return nil, err
+	}
+	_, bound := resolver.(DirectoryKeyResolver)
+	for i := range sigs {
+		sigs[i].directoryBound = bound
+	}
+	return sigs, nil
 }

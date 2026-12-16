@@ -23,8 +23,8 @@ func newHop(t *testing.T, keyID, origin string) hop {
 	return hop{signer: signer, pub: pub, origin: origin}
 }
 
-func resolverFor(hops ...hop) helpers.DirectoryKeyResolver {
-	r := helpers.DirectoryKeyResolver{}
+func resolverFor(hops ...hop) helpers.StaticDirectoryKeys {
+	r := helpers.StaticDirectoryKeys{}
 	for _, h := range hops {
 		r.Add(h.origin, h.signer.KeyID(), h.pub)
 	}
@@ -64,4 +64,17 @@ func verifyAll(
 	t.Helper()
 	return helpers.VerifyMultisigRequestResolved(context.Background(), req, body, r,
 		helpers.VerifyOptions{Now: tNow, MaxSignatures: max})
+}
+
+// callerOf signs one request with hops, verifies it and names its caller.
+func callerOf(t *testing.T, cover bool, hops ...hop) (helpers.VerifiedRequest, bool) {
+	t.Helper()
+	body := []byte(`{"q":1}`)
+	req := profileRequest(t, body, "")
+	signHops(t, req, body, cover, hops...)
+	verified, err := verifyAll(t, req, body, resolverFor(hops...), 0)
+	if err != nil {
+		t.Fatalf("verify: %v", err)
+	}
+	return helpers.OutermostSigner(req.Header, verified)
 }

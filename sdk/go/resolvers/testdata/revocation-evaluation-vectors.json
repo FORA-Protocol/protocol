@@ -1,5 +1,5 @@
 {
-  "note": "Whether a resolver hands out the key a directory lists, for a directory that sets no revocation_url, one on its own host (anchored) or one on another host (unanchored), and a list that is served or unreadable. An anchored list that cannot be read leaves revocation unevaluated and the resolver refuses with revocation_unevaluated; an unanchored one names no channel.",
+  "note": "Whether a resolver hands out the key a directory lists, for a directory that sets no revocation_url, one on its own origin (anchored) or one on another host (unanchored), and a list that is served, unreadable, or served naming the key and then replaced by a list that names nothing, one of the two without as_of. A list that cannot be read, or one off the directory's origin even when that host serves it, leaves revocation unevaluated, and the resolver refuses with revocation_unevaluated. as_of is optional, so a list replaces the list held whenever either carries none, and the key resolves once the resolver has read it.",
   "vectors": [
     {
       "name": "wba_key_resolver/none/served",
@@ -23,10 +23,24 @@
       "outcome": "refused:revocation_unevaluated"
     },
     {
-      "name": "wba_key_resolver/unanchored/unreadable",
+      "name": "wba_key_resolver/unanchored/served",
       "face": "wba_key_resolver",
       "revocation_url": "unanchored",
-      "list": "unreadable",
+      "list": "served",
+      "outcome": "refused:revocation_unevaluated"
+    },
+    {
+      "name": "wba_key_resolver/anchored/replaced_without_as_of",
+      "face": "wba_key_resolver",
+      "revocation_url": "anchored",
+      "list": "replaced_without_as_of",
+      "outcome": "accepted"
+    },
+    {
+      "name": "wba_key_resolver/anchored/as_of_after_none",
+      "face": "wba_key_resolver",
+      "revocation_url": "anchored",
+      "list": "as_of_after_none",
       "outcome": "accepted"
     },
     {
@@ -51,10 +65,24 @@
       "outcome": "refused:revocation_unevaluated"
     },
     {
-      "name": "offer_key_resolver/unanchored/unreadable",
+      "name": "offer_key_resolver/unanchored/served",
       "face": "offer_key_resolver",
       "revocation_url": "unanchored",
-      "list": "unreadable",
+      "list": "served",
+      "outcome": "refused:revocation_unevaluated"
+    },
+    {
+      "name": "offer_key_resolver/anchored/replaced_without_as_of",
+      "face": "offer_key_resolver",
+      "revocation_url": "anchored",
+      "list": "replaced_without_as_of",
+      "outcome": "accepted"
+    },
+    {
+      "name": "offer_key_resolver/anchored/as_of_after_none",
+      "face": "offer_key_resolver",
+      "revocation_url": "anchored",
+      "list": "as_of_after_none",
       "outcome": "accepted"
     }
   ]

@@ -155,12 +155,10 @@ const DefaultCallTimeout = 30 * time.Second
 // the Broker are operator-configured, so their timeout is the caller's to set
 // through WithHTTPClient; an Exchange an offer named is not, and a client with no
 // deadline against a host chosen by another party is a hang waiting to happen.
-// An explicit timeout on the injected client is respected.
+// An explicit timeout on the injected client is respected (peerTimeout).
 func offerDerivedClient(cfg clientConfig, base http.RoundTripper) *http.Client {
 	client := signedHTTPClient(cfg, base)
-	if client.Timeout <= 0 {
-		client.Timeout = DefaultCallTimeout
-	}
+	client.Timeout = cfg.peerTimeout()
 	// The caller's cookie jar does not come along. This leg already drops the
 	// caller's proxy, TLS dialer and redirect policy, and a jar is the same kind of
 	// ambient state: http.CookieJar is an interface, so what an arbitrary
@@ -217,7 +215,8 @@ func interceptorStack(cfg clientConfig) []connectrpc.Interceptor {
 // The query is CLONED before ver and the requester are filled in, so the message
 // the caller built stays untouched — it crossed a package boundary as an
 // argument, not as a buffer. Both fields are filled only when EMPTY: a value the
-// caller set is theirs.
+// caller set is theirs. The requester filled in is the call's (WithCallRequester),
+// else the client's.
 //
 // `exchange` is NOT among them: the caller MUST set it to the bare host of the
 // Exchange being queried, because the contract now requires every addressed
@@ -229,13 +228,13 @@ func interceptorStack(cfg clientConfig) []connectrpc.Interceptor {
 func (c *Client) Discover(
 	ctx context.Context,
 	query *forav1.ResourceQuery,
-	_ ...CallOption,
+	opts ...CallOption,
 ) (core.DiscoveryResult, error) {
 	const op = "discover"
 	sent := &forav1.ResourceQuery{}
 	call := configuredCall[forav1.ResourceQuery, forav1.ResourceResponse]{
 		verb: newVerb(op, func(m *forav1.ResourceQuery) error {
-			stampDiscovery(&m.Ver, &m.Requester, c.cfg.requester)
+			stampDiscovery(&m.Ver, &m.Requester, requesterFor(opts, c.cfg.requester))
 			sent = m
 			return nil
 		}),
@@ -295,8 +294,10 @@ func (c *Client) discoveredGroups(
 	return []core.OfferGroupResult{{URI: uri, Result: c.verifier.Sort(ctx, flat)}}
 }
 
-// CallOption tunes a single call: the idempotency key of a state-mutating call.
-// Every verb takes them; an option that does not apply to a verb is inert there.
+// CallOption tunes a single call: the idempotency key of a state-mutating call
+// (WithIdempotencyKey), and the requester of a purchase or a discovery
+// (WithCallRequester). Every verb takes them; an option that does not apply to a verb
+// is inert there.
 type CallOption func(*callConfig)
 
 // ExecuteOption is the original name for CallOption, kept because the option set
@@ -306,6 +307,7 @@ type ExecuteOption = CallOption
 
 type callConfig struct {
 	idempotencyKey string
+	requester      *forav1.Requester
 }
 
 // resolveCall applies a call's options.
@@ -328,6 +330,27 @@ func resolveCall(opts []CallOption) callConfig {
 // dispute.
 func WithIdempotencyKey(key string) CallOption {
 	return func(e *callConfig) { e.idempotencyKey = key }
+}
+
+// WithCallRequester sets the requester of one call, in place of the one the client was
+// built with (WithRequester): a purchase, Execute or ExecuteBatch on either client, and
+// a discovery, Client.Discover or BrokerClient.Resolve, whose message names no
+// requester of its own. An agent uses it to send each call with a fresh
+// Requester.delegation, since a presentation lives at most 300 seconds and discovery
+// and execution each carry one. The purchase checks it as it checks the client's: its
+// id and domain must be set, and through a Broker its domain must name the directory
+// the client signs as.
+func WithCallRequester(r *forav1.Requester) CallOption {
+	return func(e *callConfig) { e.requester = r }
+}
+
+// requesterFor is the requester of one call: the one the call names
+// (WithCallRequester), else configured, the client's.
+func requesterFor(opts []CallOption, configured *forav1.Requester) *forav1.Requester {
+	if r := resolveCall(opts).requester; r != nil {
+		return r
+	}
+	return configured
 }
 
 // idempotencyKeyFor resolves the key for one call, in precedence order: the key

@@ -26,6 +26,7 @@ from harness.exchange import (
     verified_offer,
 )
 
+from fora_sdk import refusal_reason
 from fora_sdk.client import CallError
 from fora_sdk.client.errors import CallErrorKind
 from fora_sdk.core import verify_offer_acceptance_jcs, verify_request_acceptance_jcs
@@ -191,6 +192,25 @@ def test_only_a_bare_domain_is_resolved_and_nothing_is_sent(
     err = info.value
 
     assert err.kind is CallErrorKind.NOT_SENT
+    assert peer.requests == []
+
+
+@pytest.mark.parametrize("exchange", ["exchange.example.", "exchange_example", "[2001:db8::1]"])
+def test_the_exchange_host_is_read_as_the_wire_carries_one_and_nothing_is_sent(
+    face: Face, peer: Peer, client: ClientFactory, exchange: str
+) -> None:
+    """A trailing root dot, an underscore and a bracketed IPv6 literal are hosts a URL can
+    hold that the wire rule refuses (``is_bare_domain``, Go's ``ParseHost``): each is
+    refused as ``invalid_host`` before the resolver is asked, as the Go oracle refuses it,
+    even when the resolver would answer."""
+    peer.answer(Answer.json({}))
+    sdk = client(peer, endpoint_resolver=FixedEndpoint(peer.url))
+
+    with pytest.raises(CallError) as info:
+        face.run(sdk.report_usage({"exchange": exchange}))
+
+    assert info.value.kind is CallErrorKind.NOT_SENT
+    assert refusal_reason(info.value) == "invalid_host"
     assert peer.requests == []
 
 

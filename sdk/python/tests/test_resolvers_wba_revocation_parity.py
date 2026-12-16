@@ -15,11 +15,9 @@ key and its list names directory A's key, so the corpus pins the load-bearing
 rule: a list answers only for its own directory, and A's key still resolves
 against A after B's list has loaded.
 
-A directory is only read for the keys that signed its response, so a served
-directory must be signed by every key it lists. The emitter derives A's key from
-the FIXED seed ``present.v1`` (zero-padded to 32 bytes); the test derives the same
-key, checks it is the one the corpus lists, and registers it with the harness
-signer. B lists no key, so it has nothing to sign.
+The emitter derives A's key from the FIXED seed ``present.v1`` (zero-padded to 32
+bytes); the test derives the same key and checks it is the one the corpus lists. B
+lists no key.
 """
 
 from __future__ import annotations
@@ -56,7 +54,7 @@ def _directory_keys(directory: dict[str, Any]) -> list[dict[str, Any]]:
     ]
 
 
-def _register_the_emitters_key(keys: Keys) -> None:
+def _check_the_emitters_key(keys: Keys) -> None:
     key = keys.from_seed(b"present.v1".ljust(32, b"\0").hex())
     listed = [k["x"] for d in _VECTOR["setup"]["directories"] for k in d["directory_keys"]]
     assert listed == [key.x]
@@ -88,7 +86,7 @@ def test_revoked_matches_go_oracle(
     clock: Clock,
 ) -> None:
     assert case["outcome"] == ACCEPTED
-    _register_the_emitters_key(keys)
+    _check_the_emitters_key(keys)
     served: dict[str, Origin] = {}
     for d in _VECTOR["setup"]["directories"]:
         origin = origins()

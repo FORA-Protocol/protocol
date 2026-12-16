@@ -82,8 +82,8 @@ func TestCatalog_RefusesAnUnaddressedRequestBeforeSending(t *testing.T) {
 	client := signedCatalogClient(t, sig, origin)
 
 	// The last three are the reason this preflight uses the wire-domain rule rather
-	// than the routing one: every one of them is a perfectly usable HOST, so the
-	// routing predicate admits it, and none is a value `exchange` may carry. Vetting
+	// than the structural one: every one of them is a perfectly usable HOST, so the
+	// structural predicate admits it, and none is a value `exchange` may carry. Vetting
 	// with the wider rule signed and sent them, to be refused a round trip away.
 	for name, exchange := range map[string]string{
 		"empty":        "",

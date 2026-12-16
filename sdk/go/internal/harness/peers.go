@@ -54,6 +54,7 @@ type Peer struct {
 	mu       sync.Mutex
 	requests []Request
 	routes   map[string]serveFunc
+	holds    map[string]*Gate
 	fallback serveFunc
 
 	connections atomic.Int64
@@ -69,6 +70,7 @@ type Option func(*settings)
 type settings struct {
 	name    string
 	handler http.Handler
+	port443 bool
 }
 
 // Named serves the peer as the cast member name: "exchange-a" is exchange-a.fora.test.
@@ -117,20 +119,22 @@ func NewPeer(tb testing.TB, opts ...Option) *Peer {
 	if err != nil {
 		tb.Fatalf("harness: %v", err)
 	}
+	p := &Peer{Name: host, routes: map[string]serveFunc{}, holds: map[string]*Gate{}}
+	if cfg.handler != nil {
+		p.fallback = ignoringRecord(cfg.handler)
+	}
+	if cfg.port443 {
+		p.Target = Target{URL: "https://" + host, Host: host, Trust: m.roots}
+		servePort443(tb, p, addr, m)
+		return p
+	}
 	var lc net.ListenConfig
 	ln, err := lc.Listen(tb.Context(), "tcp", net.JoinHostPort(addr.String(), "0"))
 	if err != nil {
 		tb.Fatalf("harness: %v", err)
 	}
 	hostport := net.JoinHostPort(host, strconv.Itoa(ln.Addr().(*net.TCPAddr).Port))
-	p := &Peer{
-		Name:   host,
-		Target: Target{URL: "https://" + hostport, Host: hostport, Trust: m.roots},
-		routes: map[string]serveFunc{},
-	}
-	if cfg.handler != nil {
-		p.fallback = ignoringRecord(cfg.handler)
-	}
+	p.Target = Target{URL: "https://" + hostport, Host: hostport, Trust: m.roots}
 	p.serve(tb, ln, m)
 	return p
 }
@@ -146,22 +150,8 @@ func AnsweringPeer(tb testing.TB, a Answer, opts ...Option) *Peer {
 // serve runs the peer's server on ln until the test ends.
 func (p *Peer) serve(tb testing.TB, ln net.Listener, m material) {
 	tb.Helper()
-	srv := &http.Server{
-		Handler:           http.HandlerFunc(p.handle),
-		ReadHeaderTimeout: 10 * time.Second,
-		// A client that refuses the leaf aborts the handshake; the server would log
-		// each such refusal, which is the outcome half of the tests expect.
-		ErrorLog:  silent(),
-		ConnState: countAccepted(&p.connections),
-	}
-	tlsLn := tls.NewListener(ln, &tls.Config{
-		Certificates: []tls.Certificate{m.leaf},
-		MinVersion:   tls.VersionTLS12,
-		GetConfigForClient: func(*tls.ClientHelloInfo) (*tls.Config, error) {
-			p.handshakes.Add(1)
-			return nil, nil
-		},
-	})
+	srv, tlsLn := tlsServer(ln, m, p.handle, func(*tls.ClientHelloInfo) { p.handshakes.Add(1) })
+	srv.ConnState = countAccepted(&p.connections)
 	served := make(chan error, 1)
 	go func() { served <- srv.Serve(tlsLn) }()
 	var once sync.Once
@@ -176,18 +166,43 @@ func (p *Peer) serve(tb testing.TB, ln net.Listener, m material) {
 	tb.Cleanup(p.stop)
 }
 
+// tlsServer is the server a harness listener runs: handler over ln, with the run's leaf
+// and TLS 1.2 at least, and onHello called with each client hello. Its error log is
+// silent: a client that refuses the leaf aborts the handshake, the server would log
+// each such refusal, and that refusal is the outcome half of the tests expect.
+func tlsServer(
+	ln net.Listener, m material, handler http.HandlerFunc, onHello func(*tls.ClientHelloInfo),
+) (*http.Server, net.Listener) {
+	srv := &http.Server{Handler: handler, ReadHeaderTimeout: 10 * time.Second, ErrorLog: silent()}
+	return srv, tls.NewListener(ln, &tls.Config{
+		Certificates: []tls.Certificate{m.leaf},
+		MinVersion:   tls.VersionTLS12,
+		GetConfigForClient: func(hello *tls.ClientHelloInfo) (*tls.Config, error) {
+			onHello(hello)
+			return nil, nil
+		},
+	})
+}
+
 // Close stops the peer before the test ends: its address then refuses connections, as the
 // address of a server that is gone does. The test's end closes it again with no effect.
 func (p *Peer) Close() { p.stop() }
 
-// handle records the request and answers it: a route of its path first, then the
-// handler of Serving or the Answer of Answer, then 404.
+// handle records the request, waits at the Gate that holds its path (Hold), and
+// answers it: a route of its path first, then the handler of Serving or the Answer of
+// Answer, then 404.
 func (p *Peer) handle(w http.ResponseWriter, r *http.Request) {
 	body, _ := io.ReadAll(r.Body)
 	r.Body = io.NopCloser(bytes.NewReader(body))
 	req := newRequest(r, body)
 	p.mu.Lock()
 	p.requests = append(p.requests, req)
+	gate := p.holds[r.URL.Path]
+	p.mu.Unlock()
+	if gate != nil {
+		gate.pass(r.Context())
+	}
+	p.mu.Lock()
 	h, ok := p.routes[r.URL.Path]
 	if !ok {
 		h = p.fallback
@@ -236,6 +251,15 @@ func (p *Peer) Handle(path string, h http.Handler) { p.setRoute(path, ignoringRe
 
 // Serve serves every path that has no route with h.
 func (p *Peer) Serve(h http.Handler) { p.setFallback(ignoringRecord(h)) }
+
+// Hold holds every request for path at g until the test opens it (Gate). The peer
+// records a held request when it arrives, so Requests lists it before it is answered,
+// and answers it as it answers the path at the moment g opens.
+func (p *Peer) Hold(path string, g *Gate) {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	p.holds[path] = g
+}
 
 func (p *Peer) setFallback(fn serveFunc) {
 	p.mu.Lock()

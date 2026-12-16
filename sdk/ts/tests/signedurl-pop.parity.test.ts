@@ -25,7 +25,7 @@ import { signInbound } from "../core/sign.ts";
 import { AGENT_KEY_HEADER, POP_ACCEPT_SIGNATURE, verifyAgentBinding } from "../src/pop.ts";
 import { cases, expectedOutcome, namedCases, outcomeOf, ownResultApplies, rows } from "./harness/corpus.ts";
 import { importVerifyKey } from "./harness/keys.ts";
-import { keyDirectoryOf, verifySignedUrlRow } from "./harness/requests.ts";
+import { keyDirectoryOf, popRowHeaders, verifySignedUrlRow } from "./harness/requests.ts";
 import { expect, type Keys, test } from "./harness/test.ts";
 import { signOutcome, verifyOutcome, wba01It, wba01Owns } from "./harness/wba01-pending.ts";
 
@@ -69,17 +69,6 @@ describe("sdk/ts signed-URL verify matches the Go signer vectors", () => {
 	});
 });
 
-// headersFor writes a vector's request headers: the presented key and, when the
-// vector carries them, the three signature headers ("" means absent).
-function headersFor(v: PopVector): Headers {
-	const h = new Headers();
-	h.set(AGENT_KEY_HEADER, v.presented_key_b64url);
-	if (v.signature_input !== "") h.set("signature-input", v.signature_input);
-	if (v.signature !== "") h.set("signature", v.signature);
-	if (v.signature_agent !== "") h.set("signature-agent", v.signature_agent);
-	return h;
-}
-
 // The vector's whole verdict: the outcome and the Accept-Signature, and the key
 // directory an accepted proof names. The verdict's outcome is reported to the pending
 // list first. A row this port lists as an expected failure records only its outcome, so
@@ -118,7 +107,7 @@ describe("sdk/ts Web Bot Auth delivery-proof verify matches the Go signer vector
 			const res = await verifyAgentBinding({
 				method: v.method,
 				url: v.url,
-				headers: headersFor(v),
+				headers: popRowHeaders(v),
 				agentId: v.agent_id,
 				now: clock(v.now_unix * 1000).now,
 			});

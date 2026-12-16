@@ -11,11 +11,10 @@ import (
 	"sync"
 	"time"
 
-	"golang.org/x/sync/singleflight"
-
 	forav1 "github.com/FORA-Protocol/protocol/gen/go/fora/v1"
 	"github.com/FORA-Protocol/protocol/sdk/go/helpers"
 	"github.com/FORA-Protocol/protocol/sdk/go/internal/clock"
+	"github.com/FORA-Protocol/protocol/sdk/go/internal/coalesce"
 	"github.com/FORA-Protocol/protocol/sdk/go/internal/wbadir"
 )
 
@@ -31,30 +30,36 @@ var (
 	// scanned none) is checkable from this package — errors.Is-identical to the
 	// sentinel WBAKeyResolver.Resolve surfaces for an unknown thumbprint — without a
 	// caller importing helpers directly. It is the DISTINCT counterpart to
-	// ErrKeyExpired: no candidate at all, versus a candidate that was out of window.
+	// helpers.ErrKeyOutsideWindow: no candidate at all, versus a candidate that was out of window.
 	ErrUnknownKey = helpers.ErrUnknownKey
 	// ErrKeyRevoked signals the thumbprint is present in the directory host's
-	// current revocation snapshot.
-	ErrKeyRevoked = errors.New("resolvers: key revoked")
+	// current revocation snapshot. It is helpers.ErrKeyRevoked, the sentinel a
+	// helpers.KeySource reports, so one sentinel names a revoked key everywhere.
+	//
+	// Deprecated: use helpers.ErrKeyRevoked, the same sentinel.
+	ErrKeyRevoked = helpers.ErrKeyRevoked
 	// ErrKeyExpired signals the key exists but is outside its
-	// [not_before, not_after) validity window.
-	ErrKeyExpired = errors.New("resolvers: key outside validity window")
+	// [not_before, not_after) validity window. It is helpers.ErrKeyOutsideWindow.
+	//
+	// Deprecated: use helpers.ErrKeyOutsideWindow, the same sentinel.
+	ErrKeyExpired = helpers.ErrKeyOutsideWindow
 	// ErrDirectoryUnavailable signals a document could not be fetched or parsed: a
 	// WBA directory, a well-known manifest, a revocation list or a license
 	// document. It is deliberately errors.Is-DISTINCT from ErrUnknownKey: a
 	// fail-closed composite must be able to halt on a directory outage rather
 	// than fall through as if the key were merely unknown. Two of its failures
 	// also carry a sentinel of their own, wrapped together with it:
-	// ErrDocumentNotFound for a 404, and ErrRedirectRefused for a key directory
-	// that answers with a redirect. A check for ErrDirectoryUnavailable still
-	// matches both.
+	// ErrDocumentNotFound for a 404, and ErrRedirectRefused for a key directory, a
+	// revocation list or a /.well-known/fora.json that answers with a redirect. A
+	// check for ErrDirectoryUnavailable still matches both.
 	ErrDirectoryUnavailable = errors.New("resolvers: document unavailable")
-	// ErrRevocationUnevaluated signals that the key resolved, but its directory
-	// declares an anchored revocation_url whose snapshot has never been fetched
-	// (unreachable or unreadable) — so revocation was NEVER EVALUATED, which is
-	// distinct from "evaluated and not revoked". Every resolver fails closed on
-	// it. The refusal carries the token revocation_unevaluated
-	// (helpers.RefusalReason).
+	// ErrRevocationUnevaluated signals that a key directory declares a
+	// revocation_url whose list has never been read (unreachable, unreadable, or
+	// off the directory's origin) — so revocation was NEVER EVALUATED, which is
+	// distinct from "evaluated and not revoked". The directory is then a discovery
+	// failure: every resolver fails closed on it, and none keeps the directory, so
+	// the next request reads it again. The refusal carries the token
+	// revocation_unevaluated (helpers.RefusalReason).
 	ErrRevocationUnevaluated = errors.New("resolvers: key revocation unevaluated")
 )
 
@@ -117,8 +122,8 @@ type WBAKeyResolverOptions struct {
 	// used as given and is the caller's responsibility (AGENTS.md, "SDK code"). A
 	// directory is always fetched over https from the origin the signature's
 	// Signature-Agent member names, with no redirect; there is no option that fetches
-	// it any other way. A revocation list is read over https on every hop, with at
-	// most five redirects and none that carries credentials.
+	// it any other way. A revocation list is read over https with no redirect, and
+	// only on the directory's origin.
 	HTTP *http.Client
 	// RootCAs, when non-nil, is the only set of roots the default client verifies a
 	// directory's certificate chain against, in place of the system pool. It applies
@@ -136,8 +141,9 @@ type WBAKeyResolverOptions struct {
 	// Signature-Agent. The TTL-cache refresh path is NOT gated by it; only the
 	// self-heal force-fetch on an unknown thumbprint is.
 	SyncDebounce time.Duration
-	// Now overrides the clock for TTL and validity-window comparisons (nil →
-	// time.Now). Tests inject.
+	// Now overrides the clock for TTL, revocation and Resolve's validity-window
+	// comparisons (nil → time.Now); Key returns a key's window for its caller to
+	// judge. Tests inject.
 	Now func() time.Time
 	// After overrides the poll-tick timer source (nil → time.After). Run calls it
 	// once each time it arms the next tick, after the previous refresh completed.
@@ -153,8 +159,8 @@ type WBAKeyResolverOptions struct {
 // window plus the host's revocation snapshot. The directory is the origin the
 // signature's own covered Signature-Agent member names, threaded into ctx per
 // signature by the resolved verify entrypoints (SignatureAgentFromContext). A
-// directory is fetched with no redirect, must be served as WBADirectoryMediaType,
-// and only the keys that signed its response are ever handed out. Directories are cached per
+// directory is fetched with no redirect and must be served as WBADirectoryMediaType;
+// its response signature, present or not, is not read. Directories are cached per
 // host with a TTL; revocation snapshots are primed on directory fetch and kept
 // fresh by the Run poller. See the sentinel var block for the authority
 // contract: revoked/expired/unavailable verdicts surface raw.
@@ -168,17 +174,36 @@ type WBAKeyResolver struct {
 
 	dirMu    sync.Mutex
 	dirCache map[string]wbaDirEntry
-	dirBase  map[string]string // host → scheme://host base for poller re-fetch
 
 	// sf coalesces a concurrent burst of directory fetches for the same host into
 	// ONE in-flight GET (thundering-herd guard on the TTL-refresh AND unknown-
-	// thumbprint self-heal paths). syncMu/lastSync throttle the unknown-thumbprint
+	// thumbprint self-heal paths), which no single caller's context ends. syncMu/lastSync throttle the unknown-thumbprint
 	// force-refresh to one per SyncDebounce window per host (anti-amplification).
-	sf       singleflight.Group
-	syncMu   sync.Mutex
-	lastSync map[string]time.Time
+	sf coalesce.Group[*forav1.WBAFile]
+	// refetches shares one unknown-thumbprint refetch decision per host: whether the
+	// debounce window admits a read, and that read. A lookup that arrives while one runs
+	// joins it, with no moment between the decision and the read in which it could miss it.
+	refetches coalesce.Group[*forav1.WBAFile]
+	syncMu    sync.Mutex
+	lastSync  map[string]time.Time
 
 	book *revocationBook
+
+	// read fetches and decodes the key directory at a base origin: the WBA
+	// directory for this resolver, the entitlement key directory for
+	// EntitlementKeyResolver, which shares the rest of this code.
+	read directoryRead
+}
+
+// directoryRead fetches and decodes the key directory at base with client, and
+// returns the keys it lists that may be used and its revocation_url. Any failure
+// wraps ErrDirectoryUnavailable.
+type directoryRead func(ctx context.Context, client *http.Client, base string) (*forav1.WBAFile, error)
+
+// readWBADirectory is the WBA resolver's directoryRead: the directory at
+// base + WBADirectoryPath, every key it lists.
+func readWBADirectory(ctx context.Context, client *http.Client, base string) (*forav1.WBAFile, error) {
+	return fetchWBAFile(ctx, client, wbadir.URL(base))
 }
 
 type wbaDirEntry struct {
@@ -188,6 +213,11 @@ type wbaDirEntry struct {
 
 // NewWBAKeyResolver constructs a WBAKeyResolver with defaults applied.
 func NewWBAKeyResolver(opts WBAKeyResolverOptions) *WBAKeyResolver {
+	return newKeyDirectoryResolver(opts, readWBADirectory)
+}
+
+// newKeyDirectoryResolver constructs the resolver over the directories read reads.
+func newKeyDirectoryResolver(opts WBAKeyResolverOptions, read directoryRead) *WBAKeyResolver {
 	// Safe by default: block SSRF to internal networks. A client supplied through
 	// opts.HTTP is used as given and is the caller's responsibility.
 	client := clientOr(opts.HTTP, opts.RootCAs)
@@ -220,9 +250,9 @@ func NewWBAKeyResolver(opts WBAKeyResolverOptions) *WBAKeyResolver {
 		now:          now,
 		after:        after,
 		dirCache:     map[string]wbaDirEntry{},
-		dirBase:      map[string]string{},
 		lastSync:     map[string]time.Time{},
 		book:         newRevocationBook(client, now, logger, 0),
+		read:         read,
 	}
 }
 
@@ -230,11 +260,19 @@ func NewWBAKeyResolver(opts WBAKeyResolverOptions) *WBAKeyResolver {
 // directory to resolve it against comes from SignatureAgentFromContext. On an
 // unknown thumbprint it performs one bounded directory re-fetch (rotation
 // self-heal) before giving up. A thumbprint merely ABSENT from the directory
-// (e.g. dropped during rotation) yields ErrUnknownKey, never ErrKeyRevoked:
+// (e.g. dropped during rotation) yields ErrUnknownKey, never helpers.ErrKeyRevoked:
 // removal is not revocation — the authoritative revocation channel is the
 // revocation list, so a composite resolver falls through on a removed key.
 func (r *WBAKeyResolver) Resolve(ctx context.Context, keyID string) (ed25519.PublicKey, error) {
-	dir := helpers.SignatureAgentFromContext(ctx)
+	return r.ResolveInDirectory(ctx, helpers.SignatureAgentFromContext(ctx), keyID)
+}
+
+// ResolveInDirectory implements helpers.DirectoryKeyResolver: Resolve, in the WBA
+// directory at the https origin dir and nowhere else. The resolved verify entrypoints
+// call it with the origin each signature's Signature-Agent member names, so a
+// signature they verify through this resolver names its signer's host
+// (helpers.VerifiedRequest.SignerHost).
+func (r *WBAKeyResolver) ResolveInDirectory(ctx context.Context, dir, keyID string) (ed25519.PublicKey, error) {
 	if dir == "" || keyID == "" {
 		return nil, fmt.Errorf("%w: no signature-agent directory for keyid=%q", helpers.ErrUnknownKey, keyID)
 	}
@@ -247,6 +285,22 @@ func (r *WBAKeyResolver) Resolve(ctx context.Context, keyID string) (ed25519.Pub
 		// value, and calling those a parse error misdirects whoever reads the log.
 		return nil, fmt.Errorf("%w: cannot resolve signature-agent %q: %w", helpers.ErrUnknownKey, dir, err)
 	}
+	key, err := r.resolveIn(ctx, base, host, keyID)
+	if err != nil {
+		return nil, err
+	}
+	// An RFC 9421 signature has no verifier clock of its own, so Resolve judges the
+	// key's window here, at the resolver's clock. Key leaves it to the caller.
+	if !wbaKeyActiveAt(key, r.now()) {
+		return nil, fmt.Errorf("%w: keyid=%q", helpers.ErrKeyOutsideWindow, keyID)
+	}
+	return wbaPublicKey(key)
+}
+
+// resolveIn finds keyID in the directory of host, read from base, and refuses it
+// when it is revoked or its revocation is unevaluated. Its validity window is the
+// caller's to judge.
+func (r *WBAKeyResolver) resolveIn(ctx context.Context, base, host, keyID string) (*forav1.JsonWebKey, error) {
 	f, err := r.wbaFile(ctx, base, host)
 	if err != nil {
 		return nil, err
@@ -255,25 +309,19 @@ func (r *WBAKeyResolver) Resolve(ctx context.Context, keyID string) (ed25519.Pub
 	if err != nil {
 		return nil, err
 	}
-	if err := r.usable(f, key, base, host, keyID); err != nil {
+	if err := r.usable(f, host, keyID); err != nil {
 		return nil, err
 	}
-	return wbaPublicKey(key)
+	return key, nil
 }
 
-// usable refuses a key found in f that is revoked, whose revocation could not be
-// evaluated, or that is outside its validity window.
-func (r *WBAKeyResolver) usable(f *forav1.WBAFile, key *forav1.JsonWebKey, base, host, keyID string) error {
+// usable refuses a key found in f that is revoked, or whose revocation could not be
+// evaluated.
+func (r *WBAKeyResolver) usable(f *forav1.WBAFile, host, keyID string) error {
 	if r.book.isRevoked(host, keyID) {
-		return fmt.Errorf("%w: keyid=%q", ErrKeyRevoked, keyID)
+		return fmt.Errorf("%w: keyid=%q", helpers.ErrKeyRevoked, keyID)
 	}
-	if err := r.book.admit(base, host, f); err != nil {
-		return err
-	}
-	if !wbaKeyActiveAt(key, r.now()) {
-		return fmt.Errorf("%w: keyid=%q", ErrKeyExpired, keyID)
-	}
-	return nil
+	return r.book.admit(host, f)
 }
 
 // keyByThumbprint finds keyID in f, the directory just read. A thumbprint it does not hold
@@ -287,15 +335,17 @@ func (r *WBAKeyResolver) keyByThumbprint(
 	}
 	// The force-refresh below bypasses the TTL cache, so it is the lever an
 	// unauthenticated caller could pull once per unknown thumbprint. Gate it
-	// to one fetch per SyncDebounce window per host: outside the window the
-	// thumbprint is reported unknown WITHOUT a fetch. Removal-vs-rotation
-	// self-heal still works — the first unknown lookup in each window refetches.
-	if !r.beginSync(host) {
-		return nil, nil, fmt.Errorf("%w: keyid=%q host=%q (refresh debounced)", helpers.ErrUnknownKey, keyID, host)
-	}
-	f, err := r.syncRefresh(ctx, base, host)
+	// to one fetch per SyncDebounce window per host: inside the window a lookup
+	// starts no fetch. A lookup that arrives while a refetch runs joins it, and is
+	// judged by what that read returns, never by the copy it holds; with no refetch
+	// running, the thumbprint is reported unknown. Removal-vs-rotation self-heal
+	// still works — the first unknown lookup in each window refetches.
+	f, err := r.refetch(ctx, base, host)
 	if err != nil {
 		return nil, nil, err
+	}
+	if f == nil {
+		return nil, nil, fmt.Errorf("%w: keyid=%q host=%q (refresh debounced)", helpers.ErrUnknownKey, keyID, host)
 	}
 	key, ok := wbaKeyByThumbprint(f, keyID)
 	if !ok {
@@ -332,6 +382,20 @@ func (r *WBAKeyResolver) wbaFile(ctx context.Context, base, host string) (*forav
 	return r.syncRefresh(ctx, base, host)
 }
 
+// refetch reads host's directory again for a thumbprint the copy at hand does not list.
+// The decision and the read are one shared call per host (refetches): outside the debounce
+// window it reads (syncRefresh), and inside it it reads nothing and returns a nil
+// directory and no error. A lookup that arrives while a refetch runs joins it and is
+// judged by what it returns, because the call is registered before the decision is made.
+func (r *WBAKeyResolver) refetch(ctx context.Context, base, host string) (*forav1.WBAFile, error) {
+	return r.refetches.Do(ctx, host, maxDirectoryRefresh, func(ctx context.Context) (*forav1.WBAFile, error) {
+		if !r.beginSync(host) {
+			return nil, nil
+		}
+		return r.syncRefresh(ctx, base, host)
+	})
+}
+
 // beginSync reports whether an unknown-thumbprint force-refresh for host may
 // proceed now, recording the attempt's timestamp when it does. It admits at most
 // one forced refresh per SyncDebounce window per host: an unauthenticated caller
@@ -351,35 +415,35 @@ func (r *WBAKeyResolver) beginSync(host string) bool {
 
 // syncRefresh force-fetches host's WBA directory, bypassing the TTL cache, and
 // refreshes its revocation snapshot. A concurrent burst for the same host
-// coalesces to ONE in-flight fetch via singleflight — a thundering herd (many
+// coalesces to ONE in-flight fetch (coalesce.Group) — a thundering herd (many
 // callers crossing a TTL boundary, or an unknown-thumbprint burst) issues a
-// single GET and shares its result.
+// single GET and shares its result. The shared fetch does not end with the
+// context of the caller that started it, so one caller giving up fails no other,
+// and it is bounded by maxDirectoryRefresh whatever client was supplied.
+//
+// The directory is cached only once its revocation list has been read, so a caller
+// that arrives while the list is read joins this fetch instead of finding a
+// directory whose list is not read yet. A directory whose list was never read, or
+// whose revocation_url is off its origin, is a discovery failure: it is refused
+// with ErrRevocationUnevaluated and kept nowhere, so the next request reads it again.
 func (r *WBAKeyResolver) syncRefresh(ctx context.Context, base, host string) (*forav1.WBAFile, error) {
-	v, err, _ := r.sf.Do(host, func() (any, error) {
-		f, ferr := r.fetchDirectory(ctx, base)
+	return r.sf.Do(ctx, host, maxDirectoryRefresh, func(ctx context.Context) (*forav1.WBAFile, error) {
+		f, ferr := r.read(ctx, r.http, base)
 		if ferr != nil {
 			return nil, ferr
 		}
+		r.book.refresh(ctx, host, f)
+		if err := r.book.admit(host, f); err != nil {
+			return nil, err
+		}
 		r.dirMu.Lock()
 		r.dirCache[host] = wbaDirEntry{file: f, exp: r.now().Add(r.ttl)}
-		r.dirBase[host] = base
 		r.dirMu.Unlock()
-		r.book.refresh(ctx, base, host, f)
 		return f, nil
 	})
-	if err != nil {
-		return nil, err
-	}
-	f, ok := v.(*forav1.WBAFile)
-	if !ok {
-		return nil, fmt.Errorf("%w: internal fetch result type", ErrDirectoryUnavailable)
-	}
-	return f, nil
 }
 
-// fetchDirectory GETs and decodes the WBA directory at base. Any transport,
-// status, or decode failure wraps ErrDirectoryUnavailable — see the sentinel
-// contract: a directory outage must stay distinguishable from an unknown key.
-func (r *WBAKeyResolver) fetchDirectory(ctx context.Context, base string) (*forav1.WBAFile, error) {
-	return fetchWBAFile(ctx, r.http, wbadir.URL(base), r.now())
-}
+// maxDirectoryRefresh bounds one shared directory refresh, which no single caller's
+// deadline can bound: two document reads, the directory and its revocation list, each
+// allowed what a manifest read is.
+const maxDirectoryRefresh = 2 * maxManifestFetch

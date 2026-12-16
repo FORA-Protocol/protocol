@@ -3,6 +3,7 @@
 // Driven against a peer on the peer network, as client.test.ts is.
 
 import { describe } from "vitest";
+import { refusalReason } from "../src/refusal.ts";
 import { ProtocolVersion } from "../src/wire.ts";
 import { Answer } from "./harness/answers.ts";
 import { callError } from "./harness/client.ts";
@@ -74,6 +75,27 @@ describe("the offer-derived leg: refusals", () => {
 			const err = await callError(c.reportUsage({ exchange: target }));
 			expect(err.kind).toBe("not_sent");
 		}
+		expect(exchange.requests).toHaveLength(0);
+	});
+
+	test.for([
+		"exchange.example.",
+		"exchange_example",
+		"[2001:db8::1]",
+	])("reads the Exchange host %s as the wire carries one, and refuses it before anything is sent", async (target, {
+		peer,
+		exchange,
+		client,
+	}) => {
+		// A trailing root dot, an underscore and a bracketed IPv6 literal are hosts a URL can
+		// hold that the wire rule refuses (isBareDomain, Go's ParseHost): each is refused as
+		// invalid_host before the resolver is asked, as the Go oracle refuses it.
+		const c = homeClient({ peer, exchange, client });
+
+		const err = await callError(c.reportUsage({ exchange: target }));
+
+		expect(err.kind).toBe("not_sent");
+		expect(refusalReason(err)).toBe("invalid_host");
 		expect(exchange.requests).toHaveLength(0);
 	});
 

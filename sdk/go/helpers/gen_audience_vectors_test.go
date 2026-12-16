@@ -61,9 +61,10 @@ type audienceVector struct {
 
 // audienceOutcome is the corpus outcome of a CheckAudience answer: the identity fault's
 // reason token, else the verdict, which is its own reason token when it refuses.
-func audienceOutcome(verdict AudienceVerdict, err error) string {
+func audienceOutcome(t *testing.T, name string, verdict AudienceVerdict, err error) string {
+	t.Helper()
 	if err != nil {
-		return vectorio.Outcome(RefusalReason(err))
+		return vectorio.OutcomeOf(t, name, err, RefusalReason)
 	}
 	if verdict == AudienceAccepted {
 		return vectorio.Accepted
@@ -225,7 +226,7 @@ func buildAudienceVectors(t *testing.T) []audienceVector {
 			Name:    c.name,
 			Self:    c.self,
 			Claimed: claimed,
-			Outcome: audienceOutcome(verdict, err),
+			Outcome: audienceOutcome(t, c.name, verdict, err),
 		})
 	}
 	return out

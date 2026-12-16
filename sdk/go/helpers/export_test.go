@@ -28,24 +28,28 @@ func RefusingSchemaLoaderForTest() jsonschema.URLLoader { return refusingSchemaL
 // reaches the API-parity gate.
 const MaxRequestAcceptanceItemsForTest = canonicalsign.MaxRequestAcceptanceItems
 
-// DirectoryKeyResolver is a KeyResolver for a multi-signature test: it resolves a key id
-// only under the key directory it was registered with, keyed by the directory, a space and
-// the key id, so a signature resolved through the wrong member fails. Declared in a
-// _test.go file, so it never reaches the API-parity gate.
-type DirectoryKeyResolver map[string]ed25519.PublicKey
+// StaticDirectoryKeys is a DirectoryKeyResolver for a multi-signature test: it resolves a
+// key id only under the key directory it was registered with, keyed by the directory, a
+// space and the key id, so a signature resolved through the wrong member fails. Declared
+// in a _test.go file, so it never reaches the API-parity gate.
+type StaticDirectoryKeys map[string]ed25519.PublicKey
 
 // Add registers pub under keyID in directory.
-func (d DirectoryKeyResolver) Add(directory, keyID string, pub ed25519.PublicKey) {
+func (d StaticDirectoryKeys) Add(directory, keyID string, pub ed25519.PublicKey) {
 	d[directory+" "+keyID] = pub
 }
 
 // Resolve returns the key registered under keyID in the directory the request names.
-func (d DirectoryKeyResolver) Resolve(ctx context.Context, keyID string) (ed25519.PublicKey, error) {
-	dir := SignatureAgentFromContext(ctx)
-	if pub, ok := d[dir+" "+keyID]; ok {
+func (d StaticDirectoryKeys) Resolve(ctx context.Context, keyID string) (ed25519.PublicKey, error) {
+	return d.ResolveInDirectory(ctx, SignatureAgentFromContext(ctx), keyID)
+}
+
+// ResolveInDirectory returns the key registered under keyID in directory.
+func (d StaticDirectoryKeys) ResolveInDirectory(_ context.Context, directory, keyID string) (ed25519.PublicKey, error) {
+	if pub, ok := d[directory+" "+keyID]; ok {
 		return pub, nil
 	}
-	return nil, fmt.Errorf("%w: keyid=%q directory=%q", ErrUnknownKey, keyID, dir)
+	return nil, fmt.Errorf("%w: keyid=%q directory=%q", ErrUnknownKey, keyID, directory)
 }
 
 // RawSignature describes a signature by its exact covered set and parameters, for
@@ -129,14 +133,6 @@ func CrossFieldRuleIDsForTest(t *testing.T) map[string]bool {
 			"violation would be classified as field-level")
 	}
 	return ids
-}
-
-// CorpusOutcomeForTest is the corpus outcome of err for the row at pointer, as the
-// emitters write it, for the external replays: a refusal that carries no reason token
-// fails t. Declared in a _test.go file, so it never reaches the API-parity gate.
-func CorpusOutcomeForTest(t *testing.T, pointer string, err error) string {
-	t.Helper()
-	return corpusOutcome(t, pointer, err)
 }
 
 // WBASignatureAgentRow is one verifier row of wba-signature-agent-vectors.json, the

@@ -13,8 +13,8 @@
 
 import { EndpointRefused, ManifestVersionRefused, NoEndpoint } from "./../resolvers/errors.ts";
 import { endpointRefusal } from "../src/endpoint-rule.ts";
-import { redactUserinfo } from "../src/host-ref.ts";
-import { isBareHost } from "../src/hosts.ts";
+import { invalidHost, redactUserinfo } from "../src/host-ref.ts";
+import { isBareDomain } from "../src/hosts.ts";
 import { ForaCallError, notSent } from "./errors.ts";
 
 /**
@@ -28,7 +28,7 @@ import { ForaCallError, notSent } from "./errors.ts";
  * is unusable, the host is not allowed, the manifest carries a version this reader does
  * not accept, advertises no endpoint, or advertises one that must not be used — MUST
  * throw the resolver tier's ManifestVersionRefused, NoEndpoint or EndpointRefused, or
- * the invalid-host error isBareHost raises; those surface as `not_sent`, which tells
+ * the SDK's invalid-host error (invalidHost); those surface as `not_sent`, which tells
  * the caller not to retry. Anything else is read as a transport
  * failure and reported as `unreachable`, i.e. worth retrying. An implementation that
  * throws a bare error for a refusal therefore has its final answer retried indefinitely.
@@ -59,28 +59,14 @@ export async function vetExchangeEndpoint(
 	if (exchangeDomain === "") {
 		throw notSent(op, new Error("no exchange domain to route to; it comes from the signed offer"));
 	}
-	// A plain hostname, checked here even if the caller checked it. The resolver builds
-	// its URL by concatenating this value, so a path or query smuggled through would
-	// choose what gets fetched; this module owns the call and cannot rely on every present
-	// and future caller having vetted it.
-	let bare: boolean;
-	try {
-		bare = isBareHost(exchangeDomain);
-	} catch (cause) {
-		throw notSent(
-			op,
-			new Error(
-				`exchange ${redactUserinfo(exchangeDomain)} is not a usable domain: ${
-					cause instanceof Error ? cause.message : String(cause)
-				}`,
-			),
-		);
-	}
-	if (!bare) {
-		throw notSent(
-			op,
-			new Error(`exchange ${redactUserinfo(exchangeDomain)} is not a bare domain, refusing to resolve it`),
-		);
+	// A host as the wire carries one (isBareDomain, a port allowed), the rule the Go oracle's
+	// ParseHost applies and the SDK's endpoint resolver applies too, checked here even if the
+	// caller checked it. The resolver builds its URL by concatenating this value, so a path or
+	// query smuggled through would choose what gets fetched; this module owns the call and
+	// cannot rely on every present and future caller having vetted it, an injected resolver
+	// included.
+	if (!isBareDomain(exchangeDomain)) {
+		throw notSent(op, invalidHost(exchangeDomain, "not a host as the wire carries one"));
 	}
 
 	let endpoint: string;
@@ -148,7 +134,8 @@ export function isInvalidHostRefusal(cause: unknown): boolean {
 // isVerdict tells the resolver's final answers from its transient ones. The invalid-host
 // error is in the set because the resolver checks the host itself too, and a value that
 // is not a host will not become one on a later attempt. This module checks it before
-// resolving, so the SDK's own resolver never reaches here that way — an injected one can.
+// resolving with the rule the SDK's own resolver applies, so that resolver never reaches
+// here that way; an injected one with a narrower rule can.
 function isVerdict(cause: unknown): boolean {
 	if (cause instanceof ManifestVersionRefused || cause instanceof NoEndpoint || cause instanceof EndpointRefused) {
 		return true;

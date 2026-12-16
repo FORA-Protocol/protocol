@@ -5,9 +5,9 @@ Auth key directory that publishes it, and a signer that signs as it. The directo
 built from the generated ``WBAFile`` / ``JsonWebKey`` models, the types the SDK's own
 WBA resolver parses, so its shape is defined once, by that schema.
 
-Serving the directory takes one more step, because a verifier hands out only the keys
-that signed the response: serve the exact body as
-``application/http-message-signatures-directory+json`` with the three headers
+Serve the exact body as ``application/http-message-signatures-directory+json``. A FORA
+verifier uses every key it lists whether or not the response is signed; a WBA verifier
+that wants a signed response gets one from the three headers
 :func:`fora_sdk.directory_signature.sign_directory_response` returns for the authority it
 is served under, signed by every key the body lists.
 """

@@ -8,11 +8,10 @@ import (
 	"net/http"
 	"time"
 
-	jose "github.com/go-jose/go-jose/v4"
-	"golang.org/x/sync/singleflight"
-
+	forav1 "github.com/FORA-Protocol/protocol/gen/go/fora/v1"
 	"github.com/FORA-Protocol/protocol/sdk/go/helpers"
 	"github.com/FORA-Protocol/protocol/sdk/go/internal/clock"
+	"github.com/FORA-Protocol/protocol/sdk/go/internal/coalesce"
 	"github.com/FORA-Protocol/protocol/sdk/go/internal/endpointrule"
 	"github.com/FORA-Protocol/protocol/sdk/go/internal/lrucache"
 )
@@ -62,59 +61,6 @@ var ErrEndpointRefused error = &helpers.RefusalError{
 // other member is read, are stated once on WellKnownManifest.ver in the proto.
 var ErrManifestVersionRefused = helpers.ErrManifestVersionRefused
 
-// wellKnownDoc is the JSON projection the three well-known faces decode through:
-// one decoder for two document shapes, each face reading only its own members. The
-// key face (WellKnownKeyResolver) fetches a plain RFC 7517 JWK Set from an
-// operator-chosen URL and reads `keys`. The endpoint face
-// (WellKnownEndpointResolver) and the registration-requirements face
-// (WellKnownRequirementsReader) both fetch /.well-known/fora.json and read the
-// WellKnownManifest projection — the document version (field 1), the
-// self-advertised ExchangeService endpoint (field 12), and the members a
-// registration owes.
-//
-// The version gate belongs to the two MANIFEST faces, and is applied by each of
-// them rather than inside fetchWellKnownDoc: a JWK Set carries no manifest version,
-// so gating in the shared fetch would refuse the key face's document for lacking a
-// member its shape never has.
-//
-// Ver is held raw rather than as a string so a document whose `ver` is not a
-// JSON string still decodes: the gate then refuses it as a verdict — the answer
-// Python and TS give — instead of the decode failing as a transport error the
-// client would retry. See manifestVer.
-//
-// The embedded jose.JSONWebKeySet promotes the "keys" member, so go-jose (the
-// canonical JOSE library) parses each JWK — decoding the OKP/Ed25519 `x` member
-// into an ed25519.PublicKey on JSONWebKey.Key — rather than the SDK hand-rolling
-// the kty/crv match and the base64url `x` decode.
-type wellKnownDoc struct {
-	jose.JSONWebKeySet
-	Ver      json.RawMessage `json:"ver"`
-	Endpoint string          `json:"endpoint"`
-
-	// Role, terms_digest and the account_registration block are read by the
-	// registration-requirements face alone. They ride in this shared projection
-	// because one fetch decodes the whole document and a second struct over the
-	// same bytes would be a second place for the member names to drift.
-	//
-	// All three are RAW, for the same reason `ver` above is: a typed field here
-	// would make every face fail on a member only one of them reads. A manifest
-	// publishing terms_digest as a number would fail the whole decode, and a
-	// decode failure is classified as a transport failure — retryable — so an
-	// Exchange with one off-spec member would turn every usage report and every
-	// key resolution against it into an endless retry. Raw bytes move that
-	// question to the face that asks it, where a member of the wrong type is
-	// simply absent. See termsDigest and registrationSchemaBytes, which is also
-	// where the two ports already put it.
-	//
-	// NONE of them is ever cached: the endpoint cache stores the endpoint string
-	// and nothing else, so a caller cannot reach a stale digest through any face
-	// in this package. That is a property the terms_digest rule depends on — see
-	// WellKnownRequirementsReader.
-	Role                json.RawMessage `json:"role"`
-	TermsDigest         json.RawMessage `json:"terms_digest"`
-	AccountRegistration json.RawMessage `json:"account_registration"`
-}
-
 // manifestVer is the string the version rule reads out of the raw `ver` member.
 // A member that is absent, null, or not a JSON string yields "" — the value an
 // absent field arrives as — so the rule refuses it as absent. Python and TS make
@@ -137,23 +83,6 @@ type accountRegistration struct {
 	// would change the length the size cap measures and the number formatting the
 	// canonical form pins.
 	DataSchema json.RawMessage `json:"data_schema"`
-}
-
-// fetchWellKnownDoc GETs url and decodes the well-known projection. It is the one
-// HTTP+decode path the key, endpoint and registration-requirements faces share, so
-// the request/status/decode handling cannot drift between them; the GET itself is
-// fetchDocument, the one every document read shares. Lenient by design: the
-// projection reads only its own members, and no media type is checked.
-func fetchWellKnownDoc(ctx context.Context, client *http.Client, url string) (*wellKnownDoc, error) {
-	f, err := fetchDocument(ctx, client, url)
-	if err != nil {
-		return nil, fmt.Errorf("resolvers: well-known: %w", err)
-	}
-	var doc wellKnownDoc
-	if decErr := json.Unmarshal(f.body, &doc); decErr != nil {
-		return nil, fmt.Errorf("resolvers: well-known decode: %w: %w", ErrDirectoryUnavailable, decErr)
-	}
-	return &doc, nil
 }
 
 // maxCachedEndpoints bounds the per-host endpoint cache. The key is an
@@ -184,14 +113,14 @@ const maxManifestFetch = 30 * time.Second
 //
 // Because that host space is caller-influenced, neither per-host structure may
 // grow without limit. The cache evicts least-recently-used at a fixed cap;
-// coalescing is a singleflight.Group, which drops a host's entry as soon as its
+// coalescing is a coalesce.Group, which drops a host's entry as soon as its
 // fetch completes and so holds nothing between calls.
 type WellKnownEndpointResolver struct {
 	http  *http.Client
 	ttl   time.Duration
 	now   func() time.Time
 	allow func(host string) bool
-	sf    singleflight.Group
+	sf    coalesce.Group[string]
 	cache *lrucache.Cache[string, endpointEntry]
 }
 
@@ -213,8 +142,7 @@ type endpointEntry struct {
 // with no address guard: its URL is an operator-chosen constant, not
 // request-derived.)
 // A client supplied through opts.HTTP is used as given and is the caller's
-// responsibility; the manifest read still requires https on the first URL and every
-// redirect, follows at most five redirects and none that carries credentials.
+// responsibility; the manifest read still requires https and follows no redirect.
 func NewWellKnownEndpointResolver(opts WellKnownOptions) *WellKnownEndpointResolver {
 	client := clientOr(opts.HTTP, opts.RootCAs)
 	ttl := opts.TTL
@@ -231,20 +159,17 @@ func NewWellKnownEndpointResolver(opts WellKnownOptions) *WellKnownEndpointResol
 	}
 }
 
-// admit refuses, before any fetch, a host that is not a bare host and a host the
-// Allow overlay rejects.
-func (r *WellKnownEndpointResolver) admit(host string) error {
-	bare, err := helpers.IsBareHost(host)
+// admit refuses, before any fetch, a host that ParseHost refuses and a host the Allow
+// overlay rejects, and returns the parsed host the manifest is read from.
+func (r *WellKnownEndpointResolver) admit(host string) (helpers.Host, error) {
+	parsed, err := helpers.ParseHost(host)
 	if err != nil {
-		return fmt.Errorf("resolvers: resolve endpoint: %w", err)
-	}
-	if !bare {
-		return fmt.Errorf("resolvers: %w: %q is not a bare host", helpers.ErrInvalidHost, host)
+		return helpers.Host{}, fmt.Errorf("resolvers: resolve endpoint: %w", err)
 	}
 	if r.allow != nil && !r.allow(host) {
-		return fmt.Errorf("%w: host %q not allowed", ErrNoEndpoint, host)
+		return helpers.Host{}, fmt.Errorf("%w: host %q not allowed", ErrNoEndpoint, host)
 	}
-	return nil
+	return parsed, nil
 }
 
 // ResolveEndpoint returns the ExchangeService endpoint host advertises in its
@@ -252,104 +177,67 @@ func (r *WellKnownEndpointResolver) admit(host string) error {
 // triggers a single coalesced per-host fetch. A host the Allow overlay rejects
 // never reaches the network.
 //
-// host must be a BARE hostname — no scheme, path, query or userinfo, though a
-// port is fine. That is checked here rather than assumed, for the same reason
+// host must be a bare host as helpers.ParseHost reads one — no scheme, path, query or
+// userinfo, though a port is fine. That is checked here rather than assumed, for the same reason
 // vetAdvertisedEndpoint runs here: it is a property of building this URL, not of
 // any one caller's plans for it.
 func (r *WellKnownEndpointResolver) ResolveEndpoint(ctx context.Context, host string) (string, error) {
-	// Checked BEFORE the Allow overlay and before the cache. The fetch URL below is
-	// built by concatenation, so a value carrying a path or a query would choose
-	// WHAT gets fetched rather than merely where from — and the raw string is the
-	// cache key, so admitting one would also put it in a shared map.
-	if err := r.admit(host); err != nil {
+	// Checked BEFORE the Allow overlay and before the cache. The manifest is read from
+	// the parsed host's origin, so a path or a query in the value can never choose
+	// WHAT gets fetched, and the raw string is the cache key, so admitting one would
+	// also put it in a shared map.
+	parsed, err := r.admit(host)
+	if err != nil {
 		return "", err
 	}
 	if ep, ok := r.cached(host); ok {
 		return ep, nil
 	}
-	// A concurrent burst for one host issues ONE fetch and shares its result. The
-	// group holds a key only while its call is in flight, so coalescing state
-	// cannot accumulate over the caller-influenced host space — including for the
-	// hosts whose fetches fail, which is where a hand-rolled per-host mutex map
-	// grows fastest.
-	//
-	// Two contexts, because one caller's deadline must not become everyone's and
-	// nobody's deadline must not become the fetch's:
-	//
-	//   - The SHARED fetch does not inherit the winning caller's cancellation.
-	//     Every waiter receives whatever the leader returns, so a leader that walks
-	//     away would otherwise fail a burst of callers whose own contexts are still
-	//     live, and each would read that as the Exchange being unreachable. It
-	//     carries maxManifestFetch instead, so it stays bounded whatever client was
-	//     injected — WellKnownOptions.HTTP admits one with no timeout at all.
-	//   - Each WAITER selects on its OWN context. singleflight is not
-	//     context-aware, so without this the call would honour nobody's deadline:
-	//     a caller with 200ms would sit until the shared fetch finished. The fetch
-	//     continues for the others; only this caller gives up.
-	shared := r.sf.DoChan(host, func() (v any, err error) {
-		// Derived INSIDE the closure, which singleflight runs for the leader alone.
-		// Built before DoChan instead, every coalesced follower would allocate a
-		// timer whose cancel func only the leader's closure ever calls — one live
-		// timer per waiter, held until its full expiry. go vet's lostcancel cannot
-		// see that, because cancelFetch is called on the path it can trace.
-		fetchCtx, cancelFetch := context.WithTimeout(
-			context.WithoutCancel(ctx), maxManifestFetch)
-		defer cancelFetch()
-		// A panic is turned into this call's error, HERE, because nowhere above can
-		// do it: when a coalesced call has waiting channels singleflight re-raises
-		// the panic on a fresh goroutine — `go panic(e)` followed by `select{}` — so
-		// no caller's recover can reach it and the process dies. The two seams that
-		// can panic are application-supplied (WellKnownOptions.HTTP and .Now), which
-		// makes "one lookup fails" the right blast radius, not "the process exits".
-		defer func() {
-			if p := recover(); p != nil {
-				v, err = "", fmt.Errorf("resolvers: resolve endpoint for %q: panic: %v", host, p)
-			}
-		}()
-		return r.fetchEndpoint(fetchCtx, host)
+	// A concurrent burst for one host issues ONE fetch and shares its result
+	// (coalesce.Group): the fetch outlives the caller that started it and carries
+	// maxManifestFetch, because WellKnownOptions.HTTP admits a client with no timeout
+	// at all, and each caller stops waiting when its own context ends. The group
+	// holds a key only while its call is in flight, so coalescing state cannot
+	// accumulate over the caller-influenced host space.
+	ep, err := r.sf.Do(ctx, host, maxManifestFetch, func(fetchCtx context.Context) (string, error) {
+		return r.fetchEndpoint(fetchCtx, host, parsed)
 	})
-	var (
-		v   any
-		err error
-	)
-	select {
-	case <-ctx.Done():
-		return "", fmt.Errorf("resolvers: resolve endpoint for %q: %w", host, ctx.Err())
-	case res := <-shared:
-		v, err = res.Val, res.Err
+	if err != nil && ctx.Err() != nil {
+		return "", fmt.Errorf("resolvers: resolve endpoint for %q: %w", host, err)
 	}
 	if err != nil {
 		return "", err
 	}
-	return v.(string), nil
+	return ep, nil
 }
 
-// fetchEndpoint reads host's endpoint out of its manifest and caches it. It is the body of
+// fetchEndpoint reads host's endpoint out of the manifest of parsed, the host ParseHost
+// read from it, and caches it under host. It is the body of
 // the shared fetch, so it re-checks the cache first: another goroutine may have fetched
 // while this one waited.
-func (r *WellKnownEndpointResolver) fetchEndpoint(ctx context.Context, host string) (any, error) {
+func (r *WellKnownEndpointResolver) fetchEndpoint(ctx context.Context, host string, parsed helpers.Host) (
+	string, error,
+) {
 	if ep, ok := r.cached(host); ok {
 		return ep, nil // another goroutine fetched while we waited
 	}
-	url := "https://" + host + helpers.WellKnownPath
-	doc, ferr := fetchWellKnownDoc(ctx, r.http, url)
+	// The document version gate runs before the endpoint is so much as looked at
+	// (readManifestMembers), and only on the manifest faces: the key face reads a
+	// JWKS document that carries no manifest version. An endpoint member that is not a
+	// string is absent, as decodeMembers reads every member.
+	members, ferr := readManifestMembers(ctx, r.http, parsed)
 	if ferr != nil {
 		return "", ferr
 	}
-	// The document version gate runs before the endpoint is so much as looked
-	// at, and only on this face: the key face reads a JWKS document that
-	// carries no manifest version.
-	if verr := helpers.CheckWellKnownManifestVersion(manifestVer(doc.Ver)); verr != nil {
-		return "", fmt.Errorf("resolvers: %w", verr)
-	}
-	if doc.Endpoint == "" {
+	endpoint := decodeMembers(members, &forav1.WellKnownManifest{}).GetEndpoint()
+	if endpoint == "" {
 		return "", fmt.Errorf("%w: host=%q", ErrNoEndpoint, host)
 	}
-	if verr := vetAdvertisedEndpoint(host, doc.Endpoint); verr != nil {
+	if verr := vetAdvertisedEndpoint(host, endpoint); verr != nil {
 		return "", verr
 	}
-	r.store(host, doc.Endpoint)
-	return doc.Endpoint, nil
+	r.store(host, endpoint)
+	return endpoint, nil
 }
 
 // vetAdvertisedEndpoint decides whether an endpoint a manifest advertises may be
