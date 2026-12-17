@@ -208,10 +208,10 @@ export function nonceOf(signatureInput: string | undefined): string | undefined 
 	return NONCE_PARAM.exec(signatureInput ?? "")?.[1];
 }
 
-/** The Signature-Input with its nonce parameter removed, for a comparison that ignores the
- * one member of a signature that is fresh on every signing. */
+/** The Signature-Input with the nonce parameter of every signature it carries removed, for a
+ * comparison that ignores the one member of a signature that is fresh on every signing. */
 export function withoutNonce<T extends string | undefined>(signatureInput: T): T {
-	return signatureInput?.replace(NONCE_PARAM, "") as T;
+	return signatureInput?.replaceAll(new RegExp(NONCE_PARAM.source, "g"), "") as T;
 }
 
 /** The nonce a Signature-Input carries; the test fails when it carries none. */
