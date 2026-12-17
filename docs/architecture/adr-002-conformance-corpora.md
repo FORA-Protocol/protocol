@@ -133,7 +133,14 @@ its own conventions:
    `fora_sdk.refusal_reason` and `refusalReason` read the token from an error
    chain. A function whose public result is a verdict
    reports the token in the verdict's `reason` field instead, as Python's and
-   TypeScript's signed-URL and delivery-proof verifiers do. The change that
+   TypeScript's signed-URL and delivery-proof verifiers do. A verdict whose
+   `reason` stays coarse, so that the answer to the caller names no rule, keeps
+   the token of the rule behind it in its `refusal` field, for the verifier's
+   log, and the replay compares that field: TypeScript's `VerifyVerdict.refusal`
+   behind the reason `signature`, and the Python and TypeScript
+   `PopResult.refusal` behind `bad_signature_agent`, which `pop-vectors.json`
+   records in its `expected_member_refusal` column and Go reports as the
+   `RefusalReason` of the `PoPError`'s `Err`. The change that
    migrates a group of corpora adds the refusals that its SDK functions need. A
    boolean return keeps working, and the function reports the token beside it. In
    Go the refusal wraps an existing error return, so `errors.Is` and `errors.As`

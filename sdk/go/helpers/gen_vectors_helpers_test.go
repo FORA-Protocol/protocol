@@ -45,6 +45,15 @@ func corpusOutcome(t *testing.T, pointer string, err error) string {
 	return vectorio.Outcome(reason)
 }
 
+// popMemberRefusal is the token of the member rule behind a delivery proof's
+// bad_signature_agent refusal, which PoPError.Err carries; "" for any other refusal.
+func popMemberRefusal(perr *PoPError) string {
+	if perr.Reason != PoPBadSignatureAgent {
+		return ""
+	}
+	return RefusalReason(perr.Err)
+}
+
 func b64urlNoPad(b []byte) string { return base64.RawURLEncoding.EncodeToString(b) }
 
 // sigAlg says what a hand-signed vector puts in its alg signature parameter. The

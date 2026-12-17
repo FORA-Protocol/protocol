@@ -84,14 +84,15 @@ def _pop_headers(vector: dict[str, Any]) -> dict[str, str]:
 
 def _assert_oracle_verdict(pointer: str, result: PopResult, vector: dict[str, Any]) -> None:
     """The outcome and the Accept-Signature value the Go VerifyAgentBinding reached
-    for this vector, and the key directory an accepted proof names. A row this port
-    lists as an expected failure records only its outcome, so its other columns are not
-    compared."""
+    for this vector, the token of the member rule behind a refused member, and the key
+    directory an accepted proof names. A row this port lists as an expected failure
+    records only its outcome, so its other columns are not compared."""
     want = expected_outcome(pointer, str(vector["outcome"]))
     assert outcome_of(result.ok, result.reason) == want
     if own_result_applies(pointer):
         expected_accept = vector.get("expected_accept_signature") or None
         assert result.accept_signature == expected_accept
+        assert result.refusal == (vector.get("expected_member_refusal") or None)
         if result.ok:
             assert result.key_directory == vector["expected_key_directory"]
 

@@ -79,6 +79,11 @@ type PopRow struct {
 	// (VerifiedAgentBinding.KeyDirectory), a bare origin completed to it; "" for
 	// a refused proof.
 	ExpectedKeyDirectory string `json:"expected_key_directory,omitempty"`
+	// ExpectedMemberRefusal is, for a proof refused as bad_signature_agent, the token of
+	// the member rule that refused its Signature-Agent member: the RefusalReason of the
+	// PoPError's Err, which a verifier keeps for its log and never answers with; "" for
+	// any other row.
+	ExpectedMemberRefusal string `json:"expected_member_refusal,omitempty"`
 }
 
 // WBASignatureAgentFile is the Web Bot Auth -01 Signature-Agent corpus under

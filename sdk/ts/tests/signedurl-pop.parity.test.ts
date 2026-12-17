@@ -79,14 +79,16 @@ function headersFor(v: PopVector): Headers {
 	return h;
 }
 
-// The vector's whole verdict: the outcome and the Accept-Signature, and the key
-// directory an accepted proof names. A row this port lists as an expected failure records
-// only its outcome, so its other columns are not compared.
+// The vector's whole verdict: the outcome and the Accept-Signature, the token of the
+// member rule behind a refused member, and the key directory an accepted proof names. A
+// row this port lists as an expected failure records only its outcome, so its other
+// columns are not compared.
 function expectVerdict(pointer: string, v: PopVector, res: Awaited<ReturnType<typeof verifyAgentBinding>>): void {
 	expect(outcomeOf(res.ok, res.reason)).toBe(expectedOutcome(pointer, v.outcome));
 	if (!ownResultApplies(pointer)) return;
 	expect(res.acceptSignature).toBe(v.expected_accept_signature);
 	if (v.expected_accept_signature !== undefined) expect(res.acceptSignature).toBe(POP_ACCEPT_SIGNATURE);
+	expect(res.refusal).toBe(v.expected_member_refusal);
 	expect(res.keyDirectory).toBe(v.expected_key_directory);
 }
 

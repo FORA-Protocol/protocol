@@ -138,3 +138,7 @@ func CorpusOutcomeForTest(t *testing.T, pointer string, err error) string {
 	t.Helper()
 	return corpusOutcome(t, pointer, err)
 }
+
+// PopMemberRefusalForTest is the member rule's token behind a delivery proof's refusal,
+// as the pop emitter records it, for the external replay.
+func PopMemberRefusalForTest(perr *PoPError) string { return popMemberRefusal(perr) }

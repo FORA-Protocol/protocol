@@ -297,7 +297,7 @@ func emitPopVector(t *testing.T, sp popSpec, created, expires int64) popVector {
 		AgentDirectory: sp.directory, Nonce: sp.nonce, SignatureAgent: agentHeader,
 		SignatureInput: sigInput, Signature: sig, NowUnix: sp.now,
 	}
-	v.Outcome, v.ExpectedAcceptSignature, v.ExpectedKeyDirectory = popOracle(t, v)
+	v.Outcome, v.ExpectedAcceptSignature, v.ExpectedKeyDirectory, v.ExpectedMemberRefusal = popOracle(t, v)
 	if (v.Outcome == vectorio.Accepted) != sp.valid {
 		t.Fatalf("%s: the oracle answered %q, want valid=%v", vectorio.PopPointer(sp.name), v.Outcome, sp.valid)
 	}
@@ -306,8 +306,9 @@ func emitPopVector(t *testing.T, sp popSpec, created, expires int64) popVector {
 
 // popOracle runs the REAL Go VerifyAgentBinding over a pop vector, returning its
 // outcome ("accepted", or "refused:" and the PoPFailure token), the refusal's
-// Accept-Signature value, and the key directory URL an accepted proof names.
-func popOracle(t *testing.T, v popVector) (outcome, accept, keyDirectory string) {
+// Accept-Signature value, the key directory URL an accepted proof names, and, for a
+// bad_signature_agent refusal, the token of the member rule behind it.
+func popOracle(t *testing.T, v popVector) (outcome, accept, keyDirectory, memberRefusal string) {
 	t.Helper()
 	h := http.Header{}
 	h.Set(AgentKeyHeader, v.PresentedKeyB64URL)
@@ -320,20 +321,25 @@ func popOracle(t *testing.T, v popVector) (outcome, accept, keyDirectory string)
 	}
 	got, err := VerifyAgentBinding(v.Method, v.URL, h, v.AgentID, PoPVerifyOptions{Now: time.Unix(v.NowUnix, 0)})
 	if err == nil {
-		return vectorio.Accepted, "", got.KeyDirectory
+		return vectorio.Accepted, "", got.KeyDirectory, ""
 	}
 	var perr *PoPError
 	if !errors.As(err, &perr) {
 		t.Fatalf("%s: not a PoPError: %v", vectorio.PopPointer(v.Name), err)
 	}
-	return corpusOutcome(t, vectorio.PopPointer(v.Name), err), perr.AcceptSignature, ""
+	memberRefusal = popMemberRefusal(perr)
+	if perr.Reason == PoPBadSignatureAgent && memberRefusal == "" {
+		t.Fatalf("%s: bad_signature_agent with no member rule's token: %v", vectorio.PopPointer(v.Name), err)
+	}
+	return corpusOutcome(t, vectorio.PopPointer(v.Name), err), perr.AcceptSignature, "", memberRefusal
 }
 
 // wba01PopSpecs are the WG-01 Signature-Agent cases of a delivery proof, each
 // signed by hand with the member as it appears on the wire, so a refusal comes
 // from the member rule and never from the Ed25519 check: the bare origin, which a
 // verifier completes to the well-known URL, a member that carries a parameter,
-// which is ignored, and every other URL, which is refused.
+// which is ignored, and every other URL, which is refused, as is a host that ends in a
+// dot.
 func wba01PopSpecs(base popSpec, covered []CoveredComponent) []popSpec {
 	const origin = "https://agent.example"
 	wellKnown := wbadir.URL(origin)
@@ -350,5 +356,6 @@ func wba01PopSpecs(base popSpec, covered []CoveredComponent) []popSpec {
 		mk("member_query", wellKnown+"?v=1", "", false),
 		mk("member_fragment", wellKnown+"#k", "", false),
 		mk("member_http_well_known_url", wbadir.URL("http://agent.example"), "", false),
+		mk("member_trailing_dot", wbadir.URL("https://agent.example."), "", false),
 	}
 }
