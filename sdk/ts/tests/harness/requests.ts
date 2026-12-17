@@ -7,6 +7,7 @@ import {
 	signRequest,
 } from "@fora-protocol/sdk-l1/core/sign-request";
 import type { OutboundInit, OutboundSend } from "@fora-protocol/sdk-l1/core/signing-transport";
+import { parseDictionary, type SfDictionary } from "../../core/sfv.ts";
 import { type MultisigVerifyHeaders, verifyMultisigRequestServer } from "../../core/verify-multisig-request.ts";
 import type { ReplayStore, RequestKeyResolver, VerifyRequestHeaders } from "../../core/verify-request.ts";
 import { type VerifyDeps, type VerifyResult, verifyEd25519SignedUrl } from "../../src/verify.ts";
@@ -207,10 +208,12 @@ export function nonceOf(signatureInput: string | undefined): string | undefined 
 	return NONCE_PARAM.exec(signatureInput ?? "")?.[1];
 }
 
-/** The quoted value of each member of a Signature-Agent dictionary, in order: the key
- * directory URL or origin each member names. */
+/** The String value of each member of a Signature-Agent dictionary, in order, read with the
+ * SDK's own structured-field parser: the key directory URL or origin each member names. A
+ * value that is not a dictionary, such as the legacy String form, has none. */
 export function memberValues(signatureAgent: string): string[] {
-	return [...signatureAgent.matchAll(/="([^"]*)"/g)].map((m) => m[1] ?? "");
+	const members: SfDictionary = parseDictionary(signatureAgent) ?? new Map();
+	return [...members.values()].flatMap((m) => (m.kind === "item" && m.value.type === "string" ? [m.value.value] : []));
 }
 
 /** The Signature-Input with the nonce parameter of every signature it carries removed, for a

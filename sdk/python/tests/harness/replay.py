@@ -7,6 +7,7 @@ import threading
 from dataclasses import asdict
 from typing import TYPE_CHECKING, Any
 
+from fora_sdk import sfv
 from fora_sdk.b64 import b64url_decode
 from fora_sdk.errordetail import REASON_FIELDS, reason
 from fora_sdk.httpsig import SignedRequest
@@ -20,14 +21,19 @@ if TYPE_CHECKING:
 
 #: The ``nonce`` parameter of a Signature-Input value; group 1 is the nonce.
 NONCE_PARAM = re.compile(r';nonce="([^"]*)"')
-#: A quoted Signature-Agent member value, the value in group 1.
-_MEMBER_VALUE = re.compile(r'="([^"]*)"')
 
 
 def member_values(signature_agent: str) -> list[str]:
-    """The quoted value of each member of a Signature-Agent dictionary, in order: the key
-    directory URL or origin each member names."""
-    return [str(value) for value in _MEMBER_VALUE.findall(signature_agent)]
+    """The String value of each member of a Signature-Agent dictionary, in order, read with
+    the SDK's own structured-field parser: the key directory URL or origin each member
+    names. A value that is not a dictionary, such as the legacy String form, has none."""
+    try:
+        members = sfv.parse_dictionary(signature_agent)
+    except sfv.StructuredFieldError:
+        return []
+    return [
+        m.value for m in members.values() if isinstance(m, sfv.Item) and isinstance(m.value, str)
+    ]
 
 
 _CREATED_PARAM = re.compile(r";created=(\d+)")
