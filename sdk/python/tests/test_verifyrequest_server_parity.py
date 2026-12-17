@@ -207,10 +207,11 @@ def test_negative_vector_rejected_with_correct_reason(vector: dict[str, Any]) ->
 
 @pytest.mark.parametrize("vector", _ACCEPT_VECTORS, ids=[v["name"] for v in _ACCEPT_VECTORS])
 def test_accept_vector_verifies_and_names_the_directory(vector: dict[str, Any]) -> None:
-    # POSITIVE, the other signers' forms: the legacy String Signature-Agent on one
-    # signature, a member key that differs from the label, type=directory as a String
-    # and as a Token, no nonce, a nonce of another length, other members beside the
-    # signer's. Each verifies, and the key is resolved in the directory the oracle names.
+    # POSITIVE, the other signers' forms, each over a bare-origin member, which a verifier
+    # completes to the well-known URL: the legacy String Signature-Agent on one signature,
+    # a member key that differs from the label, no nonce, a nonce of another length, no
+    # alg, other members beside the signer's, and the window's edges. Each verifies, and
+    # the key is resolved in the directory the oracle names.
     assert vector["outcome"] == ACCEPTED
     resolver = vector_resolver(vector)
     verdict = verify_request_server(

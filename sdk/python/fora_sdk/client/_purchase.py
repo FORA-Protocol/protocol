@@ -17,8 +17,8 @@ from fora_sdk._wirevalue import str_field
 from fora_sdk.core import ACCEPTANCE_SIGNATURE_ALGORITHM, VerifiedOffer
 from fora_sdk.hosts import check_audience
 from fora_sdk.idempotency import generate_idempotency_key
-from fora_sdk.refusal import RefusalError
-from fora_sdk.wba import check_https_origin
+from fora_sdk.refusal import RefusalError, refusal_reason
+from fora_sdk.wba import SignatureProfileError, _read_key_directory
 from fora_sdk.wire import ProtocolVersion
 
 from .errors import CallError, CallErrorKind, malformed
@@ -249,8 +249,9 @@ def _require_requester_is_signer(op: str, requester: dict[str, Any], signature_a
     every Exchange it relays to resolves the agent's acceptance keys from requester.domain.
     The comparison is the recipient-identity rule — exact, case-folded, an explicit :443
     the same as no port. An empty Signature-Agent names no directory, so it fails too. The
-    value is read by :func:`fora_sdk.wba.check_https_origin`, the signer's own reader, so a
-    value the signer would refuse is refused here, before sending, with its token.
+    value is read by the reader the signer uses, so a value the signer would refuse is
+    refused here, before sending, with the token the signer gives it, as is one whose host
+    is not a bare domain (``signature_agent_not_origin``).
     """
     if signature_agent == "":
         raise _refused(
@@ -260,15 +261,21 @@ def _require_requester_is_signer(op: str, requester: dict[str, Any], signature_a
             "directory the request is signed from (set signature_agent on the signer)",
         )
     try:
-        check_https_origin(signature_agent)  # the signer's own reader of the value
-        host = signature_agent.removeprefix("https://")
+        origin = _read_key_directory(signature_agent)  # the signer's own reader of the value
+    except SignatureProfileError as exc:
+        refusal = RefusalError(
+            refusal_reason(exc),
+            f"signature agent {redact_userinfo(signature_agent)!r} is not a value the signer "
+            "accepts",
+            exc,
+        )
+        raise malformed(op, refusal) from refusal
+    host = origin.removeprefix("https://")
+    try:
         verdict = check_audience(host, str_field(requester, "domain"))
     except ValueError as exc:
         refusal = RefusalError(
-            "signature_agent_not_origin",
-            f"signature agent {redact_userinfo(signature_agent)!r} is not a value the signer "
-            "accepts, or its host is not a bare domain",
-            exc,
+            "signature_agent_not_origin", f"signature agent host {host!r} is not a bare domain", exc
         )
         raise malformed(op, refusal) from refusal
     if verdict != "accepted":

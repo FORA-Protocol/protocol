@@ -17,7 +17,7 @@ no state and check no replay: the faces that hold a store do.
 
 A verdict refusing a request for a missing component, a wrong tag, a Signature-Agent
 form the profile refuses, or no signature at all carries ``accept_signature``: the
-Accept-Signature value to answer the 401 with (WG-00 §5.3).
+Accept-Signature value to answer the 401 with (WG-01 §5.3).
 """
 
 from __future__ import annotations
@@ -158,7 +158,11 @@ def verify_request_server(
         )
     if _replayed(replay_store, [verified], now):
         return VerifiedRequest(valid=False, reason=_REASON_REPLAY)
-    return VerifiedRequest(valid=True, signature_agent=verified.signature_agent)
+    return VerifiedRequest(
+        valid=True,
+        signature_agent=verified.signature_agent,
+        key_directory=verified.key_directory,
+    )
 
 
 @dataclass(frozen=True)

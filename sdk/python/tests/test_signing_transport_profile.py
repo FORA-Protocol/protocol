@@ -18,6 +18,7 @@ from harness.replay import NONCE_PARAM, MemoryReplayStore, RecordingResolver
 
 from fora_sdk import HttpRequest, SigningTransportOptions, SignOptions
 from fora_sdk.httpsig import sign_request
+from fora_sdk.resolvers import WBA_DIRECTORY_PATH
 from fora_sdk.server_verify import MultisigVerdict, verify_multisig_request_server
 from fora_sdk.signing_transport import SigningTransport
 from fora_sdk.wba import SignatureAgentNotOriginError, SignatureLifetimeError
@@ -149,7 +150,10 @@ def test_a_signed_request_gets_a_second_signature_beside_the_first(
 
     assert relayed["signature-input"].startswith(first["signature-input"] + ", sig2=(")
     assert relayed["signature"].startswith(first["signature"] + ", sig2=:")
-    assert relayed["signature-agent"] == f'sig1="{agent.directory_url}", sig2="{_BROKER_DIR}"'
+    assert relayed["signature-agent"] == (
+        f'sig1="{agent.directory_url}{WBA_DIRECTORY_PATH}", '
+        f'sig2="{_BROKER_DIR}{WBA_DIRECTORY_PATH}"'
+    )
     # Independent: the second signature covers only its own request and member.
     assert '"signature";key="sig1"' not in relayed["signature-input"]
     verdict = _verify(relayed, (agent.directory_url, agent.keys), (_BROKER_DIR, broker))

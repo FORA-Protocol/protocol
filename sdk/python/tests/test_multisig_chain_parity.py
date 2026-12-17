@@ -6,7 +6,8 @@ Go verifies in Python and the hop-budget / broken-chain / signature rejections m
 the Go taxonomy token for token. The shared Go emitter is the sole oracle
 (multisig-chain-vectors.json).
 
-Each signature names its own key directory: it adds a member ``<label>="<origin>"`` to
+Each signature names its own key directory: it adds a member
+``<label>="<key directory URL>"`` to
 the Signature-Agent dictionary and covers it as ``"signature-agent";key="<label>"``.
 The verifier resolves each keyid in the directory THAT signature's member names. The
 resolver in this suite is therefore keyed by (directory, keyid): a port that resolved a
@@ -44,7 +45,7 @@ from harness.corpus import (
     row_named,
     row_refusal,
 )
-from harness.replay import MemoryReplayStore, hop_resolver, vector_headers
+from harness.replay import MemoryReplayStore, hop_resolver, member_values, vector_headers
 from harness.wba01_pending import (
     Wba01Observer,
     sign_outcome,
@@ -54,6 +55,7 @@ from harness.wba01_pending import (
 
 from fora_sdk import HttpRequest, SignOptions
 from fora_sdk.httpsig import SignedRequest, append_signature, sign_request
+from fora_sdk.resolvers import WBA_DIRECTORY_PATH
 from fora_sdk.server_verify import MultisigVerdict, verify_multisig_request_server
 from fora_sdk.wba import SignatureAgentFormError, SignatureLabelError
 
@@ -66,12 +68,19 @@ _VECTORS = load_json(GO_TESTDATA / _FILE)["vectors"]
 
 #: The vectors the oracle built only by signing and appending, hop by hop, so a port
 #: re-signing the hops in order must reproduce them byte for byte. The others were
-#: edited after signing (reordered, stripped, tampered, repointed) and cannot be.
+#: edited after signing (reordered, stripped, tampered, repointed) and cannot be. Nor can
+#: a vector whose members name bare origins: the oracle signs it in that form so that a
+#: verifier is held to accepting it, and no SDK's signer writes it.
 _RESIGNABLE = [
     str(v["name"])
     for v in _VECTORS
-    if str(v["name"]).startswith(("positive_", "hop_budget_", "absent_authorization", "duplicate_"))
-    or v["name"] == "canonical_case_two"
+    if (
+        str(v["name"]).startswith(
+            ("positive_", "hop_budget_", "absent_authorization", "duplicate_")
+        )
+        or v["name"] == "canonical_case_two"
+    )
+    and all(m.endswith(WBA_DIRECTORY_PATH) for m in member_values(str(v["signature_agent"])))
 ]
 
 
@@ -173,9 +182,9 @@ def test_positive_case_verifies_with_go_keyids_and_directories(
     assert list(verdict.directories) == list(v["expected_directories"])
 
 
-#: The covering pair the per-signature tests run over: the WG-01 set, pending until the
-#: reader moves, and the same chain over bare-origin members, which the reader verifies
-#: today, so the checks below run now.
+#: The covering pair the per-signature tests run over: the WG-01 set, and the same chain
+#: over bare-origin members, which a verifier still accepts, completed to the well-known
+#: URL.
 _COVERING_PAIRS = wba01_cases(
     "multisig-chain",
     [
@@ -319,7 +328,7 @@ def test_append_takes_the_first_label_no_signature_or_member_uses(agent: Agent) 
         signature_agent=first.signature_agent + ', sig2="https://other.example"',
     )
     assert appended.signature_input.split(", ")[-1].startswith("sig3=(")
-    assert appended.signature_agent.endswith('sig3="https://broker.example"')
+    assert appended.signature_agent.endswith(f'sig3="https://broker.example{WBA_DIRECTORY_PATH}"')
 
 
 def test_append_refuses_a_label_already_in_use(agent: Agent) -> None:

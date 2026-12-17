@@ -9,7 +9,7 @@ FORA RPC components, the key directory its own covered Signature-Agent member na
 the created/expires window, the content digest, then the key that
 directory publishes and Ed25519 over the rebuilt base. A request carrying several
 signatures first has its hop budget checked, counting every signature, then every
-coverage of an earlier signature checked for completeness (WG-00 §5.2.2). Labels carry
+coverage of an earlier signature checked for completeness (WG-01 §5.2.2). Labels carry
 no meaning beyond naming.
 
 A failure raises: a :class:`~fora_sdk.wba.SignatureProfileError` for the profile's
@@ -27,6 +27,7 @@ from typing import TYPE_CHECKING
 from cryptography.exceptions import InvalidSignature
 from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PublicKey
 
+from . import _wbadir
 from ._sigbase import (
     SignatureCheckError,
     SigParams,
@@ -41,11 +42,10 @@ from ._sigbase import (
     parse_all_signatures,
     render_component,
 )
+from .refusal import refusal_reason
 from .wba import (
     _RPC_COMPONENTS,
     MissingComponentError,
-    SignatureAgentFormError,
-    SignatureAgentNotOriginError,
     SignatureTagError,
     signature_directory,
 )
@@ -102,7 +102,8 @@ class Checks:
 @dataclass(frozen=True)
 class VerifiedSignature:
     """One signature that verified. ``signature_agent`` is the https origin of the key
-    directory its keyid was resolved in, the value of the member it covers. ``alg`` is
+    directory its keyid was resolved in, which the member it covers names, and
+    ``key_directory`` that directory's well-known URL. ``alg`` is
     the algorithm it verified under: the alg it declares, or ``ed25519`` when it
     declares none and the key decided it."""
 
@@ -114,6 +115,7 @@ class VerifiedSignature:
     signature: bytes
     public_key: bytes
     signature_agent: str
+    key_directory: str
 
 
 def verify_first(
@@ -175,6 +177,7 @@ def verify_signature(
         signature=sig,
         public_key=pub,
         signature_agent=directory,
+        key_directory=_wbadir.url(directory),
     )
 
 
@@ -225,7 +228,7 @@ def _verify_content_digest(req: HttpRequest, p: SigParams) -> None:
 
 
 def enforce_earlier_coverage(all_params: list[SigParams]) -> None:
-    """WG-00 §5.2.2 for every signature that covers another: each covered
+    """WG-01 §5.2.2 for every signature that covers another: each covered
     ``"signature";key=X`` or ``"signature-input";key=X`` must name a signature appearing
     EARLIER in Signature-Input, and one covering ``"signature";key=X`` must also cover
     ``"signature-input";key=X`` and every component X lists. Covering an earlier
@@ -262,6 +265,9 @@ def failure_reason(exc: Exception) -> str:
     """The fine-grained reason token for a verification failure."""
     if isinstance(exc, SignatureCheckError):
         return exc.reason
+    token = refusal_reason(exc)
+    if token:
+        return token
     for kind, reason in _PROFILE_REASONS:
         if isinstance(exc, kind):
             return reason
@@ -271,6 +277,4 @@ def failure_reason(exc: Exception) -> str:
 _PROFILE_REASONS: tuple[tuple[type[Exception], str], ...] = (
     (MissingComponentError, "missing_component"),
     (SignatureTagError, "signature_tag"),
-    (SignatureAgentFormError, "signature_agent_form"),
-    (SignatureAgentNotOriginError, "signature_agent_not_origin"),
 )

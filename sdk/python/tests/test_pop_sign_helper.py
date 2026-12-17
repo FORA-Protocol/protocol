@@ -25,6 +25,7 @@ from fora_sdk.pop import (
 )
 from fora_sdk.wba import (
     InvalidNonceError,
+    SignatureAgentNotKeyDirectoryError,
     SignatureAgentNotOriginError,
     SignatureAgentRequiredError,
     SignatureLifetimeError,
@@ -169,13 +170,22 @@ def test_sign_agent_binding_refuses_control_bytes_in_the_url(url: str, agent: Ag
     ("overrides", "error"),
     [
         ({"signature_agent": ""}, SignatureAgentRequiredError),
-        ({"signature_agent": "https://agent.example/"}, SignatureAgentNotOriginError),
+        ({"signature_agent": "https://agent.example/"}, SignatureAgentNotKeyDirectoryError),
         ({"signature_agent": "http://agent.example"}, SignatureAgentNotOriginError),
+        ({"signature_agent": "https://agent.example."}, SignatureAgentNotOriginError),
         ({"created": 100, "expires": 401}, SignatureLifetimeError),
         ({"created": 100, "expires": 100}, SignatureLifetimeError),
         ({"nonce": "not base64url!"}, InvalidNonceError),
     ],
-    ids=["no_directory", "directory_with_path", "plain_http", "too_long", "empty", "bad_nonce"],
+    ids=[
+        "no_directory",
+        "directory_with_path",
+        "plain_http",
+        "trailing_dot",
+        "too_long",
+        "empty",
+        "bad_nonce",
+    ],
 )
 def test_sign_agent_binding_refuses_what_no_profile_proof_carries(
     overrides: dict[str, Any], error: type[Exception]
@@ -194,4 +204,7 @@ def test_sign_agent_binding_still_signs_an_ordinary_url(agent: Agent) -> None:
         assert binding.agent_key
         assert binding.signature_input.startswith("sig1=")
         assert binding.signature.startswith("sig1=:")
-        assert binding.signature_agent == f'sig1="{agent.directory_url}"'
+        assert (
+            binding.signature_agent
+            == f'sig1="{agent.directory_url}/.well-known/http-message-signatures-directory"'
+        )

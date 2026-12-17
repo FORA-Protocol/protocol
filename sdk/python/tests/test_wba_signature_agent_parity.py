@@ -8,10 +8,10 @@ row through the Python public faces: ``verify_request_server`` for the verdict, 
 and Accept-Signature, ``verify_request`` for the typed refusal, and ``SigningTransport``
 for the signer rows.
 
-The Python reader still implements -00. The rows it does not meet yet are listed in
-wba01_pending.PENDING_WBA_01, the one list every replay reads, each with the WG-01 rule it
-needs and the outcome the SDK produces today, as STRICT expected failures that fail for
-that outcome only. An unlisted row that fails is a regression.
+The Python reader and signers implement WG-01, as the Go oracle does.
+wba01_pending.PENDING_WBA_01, the one list every replay reads, would list a row they do not
+meet, with the outcome the SDK produces; it lists none, so a row that fails is a
+regression.
 """
 
 from __future__ import annotations
@@ -26,8 +26,6 @@ from harness.agent import AGENT_KEY_ID
 from harness.corpus import GO_TESTDATA, load_json, row_refusal
 from harness.replay import (
     MemoryReplayStore,
-    identity_of,
-    key_directory_of,
     vector_headers,
     vector_keyid,
     vector_resolver,
@@ -41,8 +39,9 @@ from harness.wba01_pending import (
     wba01_rows,
 )
 
-from fora_sdk import HttpRequest, SigningTransportOptions, wba
+from fora_sdk import HttpRequest, SigningTransportOptions, refusal_reason, wba
 from fora_sdk.b64 import b64url_decode
+from fora_sdk.hosts import host_of
 from fora_sdk.httpsig import verify_request, verify_request_server
 from fora_sdk.signing_transport import SigningTransport
 
@@ -126,8 +125,8 @@ def test_verifier_row(row: dict[str, Any], wba01: Wba01Observer) -> None:
         assert verdict.valid is True, verdict.reason
         assert verdict.signature_agent == row["expected_signature_agent"]
         assert resolver.calls == [(str(row["expected_signature_agent"]), keyid)]
-        assert identity_of(verdict) == row["expected_identity"]
-        assert key_directory_of(verdict) == row["expected_key_directory"]
+        assert verdict.key_directory == row["expected_key_directory"]
+        assert host_of(verdict.key_directory or "") == row["expected_identity"]
         return
     assert verdict.valid is False
     # Every refusal in this corpus is a single-signature one, which the server face
@@ -180,6 +179,7 @@ def test_signer_row(row: dict[str, Any], wba01: Wba01Observer, keys: Keys) -> No
         error = getattr(wba, _error_class(refusal), None) if refusal else None
         assert error is not None, f"refused with {type(exc).__name__}: {exc}"
         assert isinstance(exc, error), f"refused with {type(exc).__name__}: {exc}"
+        assert refusal_reason(exc) == refusal
         return
     wba01.observe(sign_outcome(signed.headers["signature-agent"]))
     assert refusal == "", f"signed what the oracle refuses as {refusal}"
@@ -202,4 +202,4 @@ def test_signer_row(row: dict[str, Any], wba01: Wba01Observer, keys: Keys) -> No
         now=1_700_000_010,
     )
     assert verdict.valid is True, verdict.reason
-    assert key_directory_of(verdict) == row["expected_key_directory"]
+    assert verdict.key_directory == row["expected_key_directory"]

@@ -21,6 +21,7 @@ from fora_sdk import (
     MAX_SIGNATURE_LIFETIME,
     HttpRequest,
     InvalidNonceError,
+    SignatureAgentNotKeyDirectoryError,
     SignatureAgentNotOriginError,
     SignatureAgentRequiredError,
     SignatureLabelError,
@@ -69,6 +70,7 @@ _ORIGINS_REFUSED = [
     "https://bücher.example",
     "https://",
     "https://a..example",
+    "https://agent.example.",
     "https://agent.example%2F",
     'https://agent.example"',
     "https://[::1",
@@ -108,7 +110,8 @@ def _sign(agent: Agent, **overrides: object) -> SignedRequest:
     [
         ({"signature_agent": ""}, SignatureAgentRequiredError),
         ({"signature_agent": "agent.example"}, SignatureAgentNotOriginError),
-        ({"signature_agent": "https://agent.example/"}, SignatureAgentNotOriginError),
+        ({"signature_agent": "https://agent.example/"}, SignatureAgentNotKeyDirectoryError),
+        ({"signature_agent": "https://agent.example."}, SignatureAgentNotOriginError),
         ({"created": 0}, SignatureLifetimeError),
         ({"expires": SIGNED_AT}, SignatureLifetimeError),
         ({"expires": SIGNED_AT - 1}, SignatureLifetimeError),
@@ -121,6 +124,7 @@ def _sign(agent: Agent, **overrides: object) -> SignedRequest:
         "no_directory",
         "bare_host",
         "trailing_slash",
+        "trailing_dot",
         "no_created",
         "zero_window",
         "negative_window",
@@ -147,7 +151,10 @@ def test_every_sign_side_refusal_is_a_profile_error_and_a_value_error(agent: Age
 
 def test_sign_request_emits_the_profile(agent: Agent) -> None:
     signed = _sign(agent, nonce="abc", label="agent")
-    assert signed.signature_agent == f'agent="{agent.directory_url}"'
+    assert (
+        signed.signature_agent
+        == f'agent="{agent.directory_url}/.well-known/http-message-signatures-directory"'
+    )
     assert signed.signature_input == (
         'agent=("@method" "@target-uri" "content-digest" "authorization" '
         f'"signature-agent";key="agent");created={SIGNED_AT};'
@@ -193,6 +200,10 @@ def test_verify_request_reports_the_directory_the_member_names(agent: Agent) -> 
     verdict = _verify(agent, _sign(agent))
     assert verdict.valid is True
     assert verdict.signature_agent == agent.directory_url
+    assert (
+        verdict.key_directory
+        == f"{agent.directory_url}/.well-known/http-message-signatures-directory"
+    )
     assert verdict.accept_signature is None
 
 

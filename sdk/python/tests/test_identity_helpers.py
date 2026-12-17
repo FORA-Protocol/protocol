@@ -212,7 +212,10 @@ def test_signing_transport_for_signs_as_the_identity(agent: Agent) -> None:
     signed = transport.sign_outbound(
         method="POST", url=f"https://{EXCHANGE_HOST}/x", body=b"{}", authorization=""
     )
-    assert signed.headers["signature-agent"] == f'sig1="{agent.directory_url}"'
+    assert (
+        signed.headers["signature-agent"]
+        == f'sig1="{agent.directory_url}/.well-known/http-message-signatures-directory"'
+    )
     assert f'keyid="{keyid}"' in signed.headers["signature-input"]
 
 
@@ -236,7 +239,13 @@ def test_a_fresh_identity_is_accepted_by_a_verifier_reading_its_directory(
     assert got.verdict is not None
     assert got.verdict.valid, got.verdict.reason
     assert got.verdict.signature_agent == origin.url
-    assert got.header("signature-agent") == f'sig1="{origin.url}"'
+    assert (
+        got.verdict.key_directory == f"{origin.url}/.well-known/http-message-signatures-directory"
+    )
+    assert (
+        got.header("signature-agent")
+        == f'sig1="{origin.url}/.well-known/http-message-signatures-directory"'
+    )
     assert f'keyid="{keyid}"' in (got.header("signature-input") or "")
 
 

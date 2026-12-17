@@ -51,7 +51,8 @@ def _new_nonce() -> str:
 #: Resolves the signer for one request, for a service that signs as many identities —
 #: an identity service signing as the calling agent, a console signing as the calling
 #: publisher. Returns ``(signer_seed, keyid, signature_agent)``: the 32-byte Ed25519
-#: seed, the RFC 9421 keyid, and the signer's key-directory origin. The Python peer of
+#: seed, the RFC 9421 keyid, and the signer's key directory (its well-known URL, or the bare
+#: https origin, which is completed to that URL). The Python peer of
 #: Go ``core.SignerSource``. An exception it raises means nothing is signed or sent.
 SignerSource: TypeAlias = Callable[[HttpRequest], tuple[bytes, str, str]]
 
@@ -72,12 +73,14 @@ class SigningTransportOptions:
 
     The signer is either fixed (``signer_seed``, ``keyid`` and ``signature_agent``) or
     resolved per request by ``signer_source``, which overrides the fixed one; one of the
-    two is required. ``signature_agent`` is the signer's key-directory origin, such as
-    ``"https://agent.example"``, written as the Signature-Agent member every signature
-    covers. It is required unless ``signer_source`` supplies it per request: signing with
-    none raises :class:`~fora_sdk.wba.SignatureAgentRequiredError`, and a value that is
-    not an https origin :class:`~fora_sdk.wba.SignatureAgentNotOriginError`, before
-    anything is sent.
+    two is required. ``signature_agent`` is the signer's key directory: its well-known URL,
+    or the bare https origin, such as ``"https://agent.example"``, which is completed to
+    that URL. The URL is written as the Signature-Agent member every signature covers. It
+    is required unless ``signer_source`` supplies it per request: signing with none raises
+    :class:`~fora_sdk.wba.SignatureAgentRequiredError`, a value that is not an https origin
+    :class:`~fora_sdk.wba.SignatureAgentNotOriginError`, and an https origin followed by
+    anything but the well-known path
+    :class:`~fora_sdk.wba.SignatureAgentNotKeyDirectoryError`, before anything is sent.
 
     ``window`` supplies each signature's (created, expires); without one the transport
     reads ``now`` and lets the signature live ``ttl_sec`` seconds.
@@ -87,7 +90,7 @@ class SigningTransportOptions:
     request already carrying signatures gets one more, with its own label and member,
     the earlier ones untouched. Without it, a request whose headers carry a Signature is
     appended to and any other is signed fresh. ``cover_previous`` makes an appended
-    signature cover the last earlier one completely (Go ``WithCoverPrevious``), as WG-00
+    signature cover the last earlier one completely (Go ``WithCoverPrevious``), as WG-01
     §5.2.2 permits a party forwarding a request unchanged; a party that changed the
     request must not set it.
     """
@@ -132,8 +135,9 @@ class SigningTransport:
 
     @property
     def signature_agent(self) -> str:
-        """The key-directory origin this transport signs as — the Signature-Agent member
-        origin, possibly empty when a ``signer_source`` names it per request. Read-only:
+        """The key directory this transport signs as, as it was configured (its well-known
+        URL or its bare https origin), possibly empty when a ``signer_source`` names it per
+        request. Read-only:
         a relayed purchase checks that ``requester.domain`` names this directory's host,
         because a Broker refuses a request whose requester is not the directory its
         signature resolved from."""

@@ -35,7 +35,7 @@ from harness.corpus import (
     own_result_applies,
     row_named,
 )
-from harness.replay import key_directory_of, verify_signedurl_row
+from harness.replay import verify_signedurl_row
 from harness.wba01_pending import Wba01Observer, verify_outcome, wba01_cases
 
 from fora_sdk._sigbase import authority_of
@@ -96,7 +96,7 @@ def _assert_oracle_verdict(
         expected_accept = vector.get("expected_accept_signature") or None
         assert result.accept_signature == expected_accept
         if result.ok:
-            assert key_directory_of(result) == vector["expected_key_directory"]
+            assert result.key_directory == vector["expected_key_directory"]
 
 
 def _verify_pop_vector(vector: dict[str, Any]) -> PopResult:

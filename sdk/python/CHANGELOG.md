@@ -21,6 +21,9 @@ compared; list what it breaks the same way.
 
 ### Breaking
 
+- `fora_sdk.wba.signature_agent_member` takes the key directory URL as `key_directory`, where it
+  took `origin`: under Web Bot Auth -01 a signer's member names its key directory's well-known URL,
+  not its origin. Pass the value by position, or by the new name.
 - `fora_sdk.wba.accept_signature` and `fora_sdk.accept_signature` take no `entitlement`
   argument. The `X-Entitlement-Token` header is not part of the protocol, so the value
   never asks for it: call `accept_signature()`.
