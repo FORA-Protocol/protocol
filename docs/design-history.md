@@ -3774,5 +3774,5 @@ Python's `verify_request` reports the token as its reason. A delivery proof's `P
 keeps it in `PoPError.Err`. The field is for the verifier's log, as Go's error is, and an answer
 built from the verdict reads `reason` and `Accept-Signature` alone. Each SDK states each token
 once: a Python error class carries its token, and a TypeScript `Refusal` kind is the token, so
-no table maps a refusal to its token. `pop-vectors.json` records the member rule's token beside
+no table maps a Signature-Agent refusal to its token. `pop-vectors.json` records the member rule's token beside
 the outcome, so the three SDKs are held to the same token.
