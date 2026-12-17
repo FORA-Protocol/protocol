@@ -114,6 +114,9 @@ func TestVerifyAgentBinding_RefusesEachMemberAsBadSignatureAgentAndKeepsItsToken
 			_ = stack.Refused(t, err, string(helpers.PoPBadSignatureAgent))
 			perr := requireAcceptSignature(t, err, helpers.PoPAcceptSignature)
 			_ = stack.Refused(t, perr.Err, token)
+			if rule := stack.SignatureAgentErrors()[token]; !errors.Is(err, rule) {
+				t.Errorf("the proof's refusal %v does not match %v, its member's error, through errors.Is", err, rule)
+			}
 		})
 	}
 }

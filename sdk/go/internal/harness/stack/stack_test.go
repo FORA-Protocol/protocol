@@ -31,6 +31,45 @@ func TestRefusedPassesForTheReasonAndFailsForAnyOther(t *testing.T) {
 	}
 }
 
+// TestRefusedHoldsASignatureAgentTokenToItsError: a refusal for a Signature-Agent rule's
+// token passes only when it carries that rule's exported error and no other that the
+// error does not wrap. An ignored member's error wraps the form error, so it passes for
+// its own token; a token of no Signature-Agent rule is held to no error.
+func TestRefusedHoldsASignatureAgentTokenToItsError(t *testing.T) {
+	const notOrigin = "signature_agent_not_origin"
+	errs := stack.SignatureAgentErrors()
+	if len(errs) != 5 || !errors.Is(errs[notOrigin], helpers.ErrSignatureAgentNotOrigin) {
+		t.Fatalf("SignatureAgentErrors = %v, want the five errors under their tokens", errs)
+	}
+	for name, tc := range map[string]struct {
+		err    error
+		reason string
+		passes bool
+	}{
+		"the rule's own error": {fmt.Errorf("refused: %w", helpers.ErrSignatureAgentNotOrigin), notOrigin, true},
+		"an ignored member, which wraps the form error": {
+			helpers.ErrSignatureAgentIgnored, "signature_agent_ignored", true,
+		},
+		"the token without the rule's error": {
+			&helpers.RefusalError{Reason: notOrigin, Err: errors.New("not an origin")}, notOrigin, false,
+		},
+		"the rule's error beside another rule's": {
+			fmt.Errorf("%w: %w", helpers.ErrSignatureAgentNotOrigin, helpers.ErrSignatureAgentNotKeyDirectory),
+			notOrigin, false,
+		},
+		"a token of no Signature-Agent rule": {
+			&helpers.RefusalError{Reason: "expired", Err: helpers.ErrSignatureAgentNotOrigin}, "expired", true,
+		},
+	} {
+		t.Run(name, func(t *testing.T) {
+			msg := harness.FailureOf(t, func(tb testing.TB) { _ = stack.Refused(tb, tc.err, tc.reason) })
+			if passed := msg == ""; passed != tc.passes {
+				t.Errorf("Refused passed = %v, want %v (failure: %q)", passed, tc.passes, msg)
+			}
+		})
+	}
+}
+
 func TestSignerSignsUnderTheThumbprintOfItsKey(t *testing.T) {
 	key := harness.Key(t, "stack-signer")
 	signer, keyID := stack.Signer(t, key)

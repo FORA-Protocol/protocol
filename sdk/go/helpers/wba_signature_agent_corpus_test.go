@@ -5,11 +5,11 @@ package helpers_test
 // rebuilt from its columns alone, verified, and held to every column the corpus
 // records: the key directory URL, origin and identity of an accepted row; the
 // typed refusal and Accept-Signature of a refused one. It also holds the sentinel
-// contract: the exported Signature-Agent errors match the refusals of their tokens.
+// contract: the exported Signature-Agent errors match the refusals of their tokens, and
+// no others.
 
 import (
 	"context"
-	"errors"
 	"os"
 	"strings"
 	"testing"
@@ -31,12 +31,14 @@ func TestWBASignatureAgentCorpus_Replay(t *testing.T) {
 }
 
 // TestWBASignatureAgentCorpus_EachSentinelMatchesItsRefusals holds the sentinel
-// contract: every refused row, verifier and signer, matches through errors.Is the
-// exported error of the token it records, and each of those five errors is matched
-// by some row.
+// contract: every refused row, verifier and signer, carries the exported error of the
+// token it records and no other that error does not wrap (stack.Refused), and each of
+// those five errors is the error of some row.
 func TestWBASignatureAgentCorpus_EachSentinelMatchesItsRefusals(t *testing.T) {
+	errs := stack.SignatureAgentErrors()
 	matched := map[string]bool{}
-	hold := func(pointer, outcome string, err error) {
+	hold := func(t *testing.T, outcome string, err error) {
+		t.Helper()
 		token, perr := vectorio.RefusalOf(outcome)
 		if perr != nil {
 			t.Fatal(perr)
@@ -44,18 +46,17 @@ func TestWBASignatureAgentCorpus_EachSentinelMatchesItsRefusals(t *testing.T) {
 		if token == "" {
 			return
 		}
-		sentinel, ok := wbaSentinels[token]
-		if !ok {
-			t.Fatalf("%s: no exported error carries %q", pointer, token)
+		if _, ok := errs[token]; !ok {
+			t.Fatalf("no exported error carries %q", token)
 		}
-		if !errors.Is(err, sentinel) {
-			t.Errorf("%s: %v does not match %v", pointer, err, sentinel)
-		}
+		_ = stack.Refused(t, err, token)
 		matched[token] = true
 	}
 	for _, r := range loadWBACorpus(t).Vectors {
-		_, _, err := verifyWBARow(t, r)
-		hold("wba-signature-agent.vectors#"+r.Name, r.Outcome, err)
+		t.Run("vectors#"+r.Name, func(t *testing.T) {
+			_, _, err := verifyWBARow(t, r)
+			hold(t, r.Outcome, err)
+		})
 	}
 	signers, err := vectorio.WBASigners(os.DirFS("testdata"))
 	if err != nil {
@@ -63,12 +64,14 @@ func TestWBASignatureAgentCorpus_EachSentinelMatchesItsRefusals(t *testing.T) {
 	}
 	sign := wbaSigningFaces(t)["SignRequest"]
 	for _, r := range signers {
-		_, err := sign(t, r.Configured)
-		hold("wba-signature-agent.signer#"+r.Name, r.Outcome, err)
+		t.Run("signer#"+r.Name, func(t *testing.T) {
+			_, err := sign(t, r.Configured)
+			hold(t, r.Outcome, err)
+		})
 	}
-	for token, sentinel := range wbaSentinels {
+	for token, e := range errs {
 		if !matched[token] {
-			t.Errorf("no refused row matched %v, the error of %s", sentinel, token)
+			t.Errorf("no refused row carries %v, the error of %s", e, token)
 		}
 	}
 }

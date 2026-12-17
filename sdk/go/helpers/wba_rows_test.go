@@ -1,8 +1,7 @@
 package helpers_test
 
-// The rows of testdata/wba-signature-agent-vectors.json as the replays read them, the
-// faces they drive, and the exported error each Signature-Agent reason token stands
-// for.
+// The rows of testdata/wba-signature-agent-vectors.json as the replays read them, and the
+// faces they drive.
 
 import (
 	"context"
@@ -20,17 +19,6 @@ import (
 	"github.com/FORA-Protocol/protocol/sdk/go/internal/harness/stack"
 	"github.com/FORA-Protocol/protocol/sdk/go/internal/vectorio"
 )
-
-// wbaSentinels pairs each Signature-Agent reason token with the exported error
-// that carries it: a caller that matches the error with errors.Is sees the same
-// refusals as one that compares the token (RefusalReason).
-var wbaSentinels = map[string]error{
-	"signature_agent_form":              helpers.ErrSignatureAgentForm,
-	"signature_agent_ignored":           helpers.ErrSignatureAgentIgnored,
-	"signature_agent_not_origin":        helpers.ErrSignatureAgentNotOrigin,
-	"signature_agent_not_key_directory": helpers.ErrSignatureAgentNotKeyDirectory,
-	"signature_agent_required":          helpers.ErrSignatureAgentRequired,
-}
 
 // wbaCorpus is the corpus file as the verifier replays read it.
 type wbaCorpus struct {
