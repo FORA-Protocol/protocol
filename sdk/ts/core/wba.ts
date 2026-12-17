@@ -16,10 +16,10 @@
 //     ed25519. It refuses the bare unquoted value the v1.0.8 SDKs sent.
 
 import { redactUserinfo } from "../src/host-ref.ts";
-import { HTTPS_DEFAULT_PORT, MAX_PORT, MIN_PORT } from "../src/ports.ts";
 import { RefusalError } from "../src/refusal.ts";
 import { WBATag } from "../src/wire.ts";
 import { parseDictionary, parseItem, type SfDictionary, type SfMember, serializeBareItem } from "./sfv.ts";
+import { originRefusal } from "./wbadir.ts";
 
 /** The longest window (expires − created), in seconds, a FORA signer gives a request
  * signature. A signature is never a long-lived credential. */
@@ -59,86 +59,14 @@ export class WebBotAuthError extends RefusalError {
  * helpers.CheckHTTPSOrigin and Python check_https_origin.
  */
 export function checkHttpsOrigin(s: string): void {
+	const why = originRefusal(s);
 	// A Signature-Agent can carry a credential, and the message reaches logs.
-	const notOrigin = (why: string): WebBotAuthError =>
-		new WebBotAuthError("signature_agent_not_origin", `Signature-Agent ${JSON.stringify(redactUserinfo(s))} ${why}`);
-	if (!s.startsWith("https://")) throw notOrigin("does not start with https://");
-	const rest = s.slice("https://".length);
-	if (rest === "" || /[/?#@\\%]/.test(rest)) throw notOrigin("carries more than a host and port");
-	if (Array.from(rest, (ch) => ch.charCodeAt(0)).some(isNonOriginByte))
-		throw notOrigin("is not a lowercase ASCII origin");
-	const split = splitHostPort(rest);
-	if (split === undefined || split.host === "") throw notOrigin("is not a host[:port]");
-	const { host, port } = split;
-	if (host.includes(":") ? !isIPv6(host) : !isOriginHostName(host)) throw notOrigin("is not a host[:port]");
-	const portProblem = port === undefined ? undefined : portRefusal(port);
-	if (portProblem !== undefined) throw notOrigin(portProblem);
-}
-
-// isNonOriginByte reports whether a UTF-16 unit cannot appear in a lowercase ASCII origin: non-ASCII,
-// a control or space, or an uppercase letter.
-function isNonOriginByte(c: number): boolean {
-	return c >= 0x80 || c < 0x21 || (c >= 0x41 && c <= 0x5a);
-}
-
-// portRefusal is why `port` cannot appear in an origin, or undefined when it can.
-function portRefusal(port: string): string | undefined {
-	const n = Number(port);
-	if (!/^[0-9]+$/.test(port) || n < MIN_PORT || n > MAX_PORT || port[0] === "0") return "carries an invalid port";
-	return n === HTTPS_DEFAULT_PORT ? "spells out the default port" : undefined;
-}
-
-// splitHostPort separates host from port the way a URL authority does: a bracketed IPv6
-// literal, or a host with at most one colon. port is "" for a trailing colon and
-// undefined when there is no colon at all.
-function splitHostPort(rest: string): { host: string; port: string | undefined } | undefined {
-	if (rest.startsWith("[")) {
-		const close = rest.indexOf("]");
-		if (close < 0) return undefined;
-		const after = rest.slice(close + 1);
-		if (after !== "" && !after.startsWith(":")) return undefined;
-		return { host: rest.slice(1, close), port: after === "" ? undefined : after.slice(1) };
+	if (why !== undefined) {
+		throw new WebBotAuthError(
+			"signature_agent_not_origin",
+			`Signature-Agent ${JSON.stringify(redactUserinfo(s))} ${why}`,
+		);
 	}
-	const colon = rest.indexOf(":");
-	if (colon < 0) return { host: rest, port: undefined };
-	if (rest.indexOf(":", colon + 1) >= 0) return undefined;
-	return { host: rest.slice(0, colon), port: rest.slice(colon + 1) };
-}
-
-// isOriginHostName reports whether name is a lowercase registered name or IPv4 literal:
-// letters, digits, '-', '.' and '_' only, with no empty label.
-function isOriginHostName(name: string): boolean {
-	if (name === "" || name.startsWith(".") || name.includes("..")) return false;
-	return /^[a-z0-9._-]+$/.test(name);
-}
-
-// isIPv6 reports whether s is an IPv6 address in text form: eight 16-bit hex groups, or
-// fewer around a single "::", the last two optionally written as a dotted IPv4 address.
-function isIPv6(s: string): boolean {
-	const halves = s.split("::");
-	if (halves.length > 2) return false;
-	const groups = (part: string): string[] => (part === "" ? [] : part.split(":"));
-	const head = groups(halves[0] ?? "");
-	const tail = halves.length === 2 ? groups(halves[1] ?? "") : [];
-	const all = [...head, ...tail];
-	let count = 0;
-	for (let i = 0; i < all.length; i += 1) {
-		const g = all[i] as string;
-		if (i === all.length - 1 && g.includes(".")) {
-			if (!isIPv4(g)) return false;
-			count += 2;
-		} else if (/^[0-9a-f]{1,4}$/.test(g)) {
-			count += 1;
-		} else {
-			return false;
-		}
-	}
-	return halves.length === 2 ? count < 8 : count === 8;
-}
-
-function isIPv4(s: string): boolean {
-	const parts = s.split(".");
-	return parts.length === 4 && parts.every((p) => /^[0-9]{1,3}$/.test(p) && Number(p) <= 255);
 }
 
 /** checkNonce refuses a nonce with a character outside the base64url alphabet, the same

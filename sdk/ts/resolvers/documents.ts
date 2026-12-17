@@ -49,6 +49,7 @@ import {
 } from "../../../gen/ts/wire/schemas.ts";
 import { verifyDirectoryResponse } from "../core/directory-response.ts";
 import { requestAuthority } from "../core/sign-parts.ts";
+import { KEY_DIRECTORY_PATH } from "../core/wbadir.ts";
 import { invalidHost } from "../src/host-ref.ts";
 import { isBareHost } from "../src/hosts.ts";
 import { RefusalError } from "../src/refusal.ts";
@@ -75,8 +76,8 @@ export const WBA_DIRECTORY_MEDIA_TYPE = "application/http-message-signatures-dir
 
 /** The single public well-known path a WBA identity directory is served at (Web
  * Bot Auth; the identity half of the identity/commercial split — the commercial
- * overlay stays in /.well-known/fora.json). The one shared copy across the whole SDK. */
-export const WBA_DIRECTORY_PATH = "/.well-known/http-message-signatures-directory";
+ * overlay stays in /.well-known/fora.json). The SDK states it once, in core/wbadir.ts. */
+export const WBA_DIRECTORY_PATH = KEY_DIRECTORY_PATH;
 
 /** Build the full WBA identity-directory URL from a scheme and an already-joined
  * host: `${scheme}://${host}` + {@link WBA_DIRECTORY_PATH}. An empty scheme
