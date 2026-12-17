@@ -81,7 +81,8 @@ func requireAcceptSignature(t *testing.T, err error, want string) *helpers.PoPEr
 // proof's Signature-Agent member is read by the reader a request signature's is, so
 // each member wba-signature-agent-vectors.json refuses on a request is refused on a
 // proof, as bad_signature_agent with PoPAcceptSignature, and the refusal's cause, the
-// PoPError's Err, carries the token the corpus records for that member. Each proof is
+// PoPError's Err, carries the token the corpus records for that member. A verifier
+// answers it with the proof's own refusal without that cause (helpers.AnswerFor). Each proof is
 // signed afresh with the key and the options of the corpus's valid proof, over the row's
 // member as the row sends it (stack.MemberOf, stack.Member.VerifyProof).
 func TestVerifyAgentBinding_RefusesEachMemberAsBadSignatureAgentAndKeepsItsToken(t *testing.T) {
@@ -117,6 +118,7 @@ func TestVerifyAgentBinding_RefusesEachMemberAsBadSignatureAgentAndKeepsItsToken
 			if rule := stack.SignatureAgentErrors()[token]; !errors.Is(err, rule) {
 				t.Errorf("the proof's refusal %v does not match %v, its member's error, through errors.Is", err, rule)
 			}
+			requireCoarseProofAnswer(t, helpers.AnswerFor(err))
 		})
 	}
 }

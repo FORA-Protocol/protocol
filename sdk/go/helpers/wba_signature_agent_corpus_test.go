@@ -147,11 +147,16 @@ func assertWBAAccepted(
 	}
 }
 
-// assertWBARefusal holds a refusal to the recorded token and Accept-Signature.
+// assertWBARefusal holds a refusal to the recorded token and Accept-Signature, and to the
+// answer a verifier writes for it (helpers.AnswerFor): every refused row of this corpus is
+// refused for its member, which is answered as a signature that does not verify.
 func assertWBARefusal(t *testing.T, r vectorio.WBAVerifierRow, token string, err error) {
 	t.Helper()
 	_ = stack.Refused(t, err, token)
 	if accept, _ := helpers.AcceptSignatureFor(err); accept != r.ExpectedAcceptSignature {
 		t.Errorf("Accept-Signature = %q, want %q", accept, r.ExpectedAcceptSignature)
+	}
+	if answer := helpers.AnswerFor(err); !isExactly(answer, helpers.ErrSignatureVerify) {
+		t.Errorf("answered with %v, want %v", answer, helpers.ErrSignatureVerify)
 	}
 }
