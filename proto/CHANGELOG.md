@@ -28,7 +28,9 @@ corpus where such a row differs from its control in any column but the declared 
 differ in each declared one, declares a column no row has or is not refused, or where the
 control is not accepted. `multisig-chain#absent_authorization_over_budget` is the one row changed
 after signing without an accepted control: it pins that a request over the hop budget is refused
-before any signature is checked, so its control would be refused too. Three controls are new:
+before any signature is checked, so its control would be refused too. Every other refused row is
+built with its fault, and the emitter refuses a corpus with a refused row that is neither derived
+from a control nor marked as having none. Three controls are new:
 `multisig-chain#positive_independent_two_origin_form`,
 `multisig-chain#positive_covering_two_empty_authorization` and
 `multisig-chain#positive_covering_two_empty_authorization_origin_form`. No existing row changes.

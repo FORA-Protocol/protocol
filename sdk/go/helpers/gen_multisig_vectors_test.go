@@ -16,11 +16,16 @@ package helpers
 // A port that resolves a signature through any member but the one that signature
 // covers fails the vectors.
 //
-// A refused row that changes a signed chain is its accepted control with one declared
-// change (msFixture.derive), so it fails for that change alone: the emitter refuses to
-// write a corpus where such a row differs from its control in any other column or not
-// in a declared one, declares a column no row has, or is not refused, or where the
-// control is not accepted (requireDerivedFromControls). The one exception is the
+// Every refused row is of one of two kinds, and the emitter refuses to write a corpus
+// with a refused row of neither kind or of both, or a mark that names no refused row
+// (requireEveryRefusalAccountedFor). A row derived from its accepted control is that
+// control with one declared change (msFixture.derive, or the derivation a hand-signed
+// row's builder declares, as wrongDirectoryMember does), so it fails for that change
+// alone: the emitter refuses to write a corpus where such a row differs from its control
+// in any other column or not in a declared one, declares a column no row has, or is not
+// refused, or where the control is not accepted (requireDerivedFromControls). A row
+// with no accepted control is marked as such (msFixture.withoutControl) and held to no
+// control: a chain built with its fault, such as one over the hop budget, and the
 // dependency row absent_authorization_over_budget, whose chain without the change is
 // refused too (absentHeaderRefusals).
 //
@@ -201,14 +206,16 @@ func mkMultisigVector(name string, req *http.Request, hops []multisigHop, body [
 	}
 }
 
-// msFixture is the body and the three signers the multi-signature cases use, and the
+// msFixture is the body and the three signers the multi-signature cases use, the
 // accepted chains by name, which the refused rows that change a chain derive from
-// (derive).
+// (derive), and the names of the refused rows that have no accepted control
+// (withoutControl).
 type msFixture struct {
 	t                    *testing.T
 	body                 []byte
 	agent, broker, relay hopSpec
 	controls             map[string]multisigChainVector
+	uncontrolled         map[string]bool
 }
 
 // covering returns h covering the signature before it.
@@ -242,6 +249,8 @@ func buildMultisigChainVectors(t *testing.T) []multisigChainVector {
 		agent:  hopSpec{seedByte: 0x90, directory: "https://agent.example"},
 		broker: hopSpec{seedByte: 0x91, directory: "https://broker.example"},
 		relay:  hopSpec{seedByte: 0x92, directory: "https://relay.example:8443"},
+
+		uncontrolled: map[string]bool{},
 	}
 	accepted := m.acceptedChains()
 	m.controls = make(map[string]multisigChainVector, len(accepted))
@@ -275,6 +284,8 @@ func buildMultisigChainVectors(t *testing.T) []multisigChainVector {
 	for i := range out {
 		recordOracleOutcome(t, &out[i])
 	}
-	requireDerivedFromControls(t, out, slices.Concat(originDerived, urlDerived, budgetDerived, absentDerived))
+	derived := slices.Concat(originDerived, urlDerived, budgetDerived, absentDerived)
+	requireDerivedFromControls(t, out, derived)
+	requireEveryRefusalAccountedFor(t, out, derived, m.uncontrolled)
 	return out
 }

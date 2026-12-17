@@ -46,16 +46,19 @@ func (m msFixture) acceptedChains() []multisigChainVector {
 	return out
 }
 
-// budgetAndCoverageRefusals are over-budget chains and covered signatures moved or
-// removed. The moved and the removed one are derived from their accepted control, and
-// the derivations are returned with them.
+// budgetAndCoverageRefusals are over-budget chains, built with their fault, and covered
+// signatures moved or removed. The moved and the removed one are derived from their
+// accepted control, and the derivations are returned with them.
 func (m msFixture) budgetAndCoverageRefusals() ([]multisigChainVector, []tamperDerivation) {
 	m.t.Helper()
 	out := make([]multisigChainVector, 0, 4)
 	// Three valid signatures under a budget of two: refused before any crypto,
 	// whether or not they cover each other.
-	out = append(out, m.signed("hop_budget_three_independent_over_two", 2, m.agent, m.broker, m.relay))
-	out = append(out, m.signed("hop_budget_three_covering_over_two", 2, m.agent, covering(m.broker), covering(m.relay)))
+	out = append(out,
+		m.withoutControl(m.signed("hop_budget_three_independent_over_two", 2, m.agent, m.broker, m.relay)),
+		m.withoutControl(m.signed("hop_budget_three_covering_over_two", 2,
+			m.agent, covering(m.broker), covering(m.relay))),
+	)
 
 	// A covering pair with its order swapped: sig2 now covers a signature that
 	// appears after it.
@@ -75,7 +78,7 @@ func (m msFixture) budgetAndCoverageRefusals() ([]multisigChainVector, []tamperD
 }
 
 // partialCoverage is a second signature covering only the components of sig1 given,
-// beside its own.
+// beside its own: a chain built with its fault.
 func (m msFixture) partialCoverage(name string, ofFirst ...CoveredComponent) multisigChainVector {
 	m.t.Helper()
 	req := msRequest(m.t, []string{msAuth})
@@ -84,7 +87,7 @@ func (m msFixture) partialCoverage(name string, ofFirst ...CoveredComponent) mul
 		signer: m.broker, label: "sig2", covered: append(coveredFor("sig2"), ofFirst...),
 		memberHeader: signatureAgentMember("sig2", m.broker.directory),
 	}))
-	return mkMultisigVector(name, req, recs, m.body, 0)
+	return m.withoutControl(mkMultisigVector(name, req, recs, m.body, 0))
 }
 
 // The legacy String form cannot name two directories: refused on a request
@@ -102,7 +105,7 @@ func (m msFixture) legacyFormOnTwoSignatures() multisigChainVector {
 		signHopByHand(m.t, req, handHop{signer: m.agent, label: "sig1", covered: legacy}),
 		signHopByHand(m.t, req, handHop{signer: brokerInAgentDirectory, label: "sig2", covered: legacy}),
 	}
-	return mkMultisigVector("legacy_form_on_two_signatures", req, recs, m.body, 0)
+	return m.withoutControl(mkMultisigVector("legacy_form_on_two_signatures", req, recs, m.body, 0))
 }
 
 // absentHeaderRefusals are requests that miss a header their signatures cover. The one
@@ -125,7 +128,7 @@ func (m msFixture) absentHeaderRefusals() ([]multisigChainVector, []tamperDeriva
 	// TypeScript signers still write, so their re-signed headers match the row.
 	absentAgent, absentAgentFrom := m.derive("absent_signature_agent_two", "positive_covering_two_origin_form",
 		[]string{"omit_headers"}, func(v *multisigChainVector) { v.OmitHeaders = []string{SignatureAgentHeader} })
-	return []multisigChainVector{absentOver, absentAgent}, []tamperDerivation{absentAgentFrom}
+	return []multisigChainVector{m.withoutControl(absentOver), absentAgent}, []tamperDerivation{absentAgentFrom}
 }
 
 // headerSpellingChains are headers spelled or split another way.
@@ -173,14 +176,15 @@ func msSwapTwoMembers(raw string) string {
 // limitChains are the chains that pin the limits no option relaxes: a signature's
 // lifetime may not pass MaxAcceptedSignatureLifetime, and a verifier given no hop budget
 // accepts DefaultMaxSignatures signatures and refuses one more. The lifetime chains are
-// signed by hand, because the shipped signer refuses a window over its own limit.
+// signed by hand, because the shipped signer refuses a window over its own limit. Each
+// refused chain is built with its fault.
 func (m msFixture) limitChains() []multisigChainVector {
 	m.t.Helper()
 	day := int64(MaxAcceptedSignatureLifetime / time.Second)
 	out := make([]multisigChainVector, 0, 4)
 	out = append(out,
 		m.longChain("lifetime_at_ceiling", day),
-		m.longChain("lifetime_over_ceiling", day+1),
+		m.withoutControl(m.longChain("lifetime_over_ceiling", day+1)),
 	)
 	hops := make([]hopSpec, DefaultMaxSignatures+1)
 	for i := range hops {
@@ -188,7 +192,7 @@ func (m msFixture) limitChains() []multisigChainVector {
 	}
 	out = append(out,
 		m.signed("default_budget_eight", 0, hops[:DefaultMaxSignatures]...),
-		m.signed("default_budget_nine", 0, hops...),
+		m.withoutControl(m.signed("default_budget_nine", 0, hops...)),
 	)
 	return out
 }
