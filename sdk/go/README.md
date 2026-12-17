@@ -75,9 +75,10 @@ Every Signature-Agent refusal of a signer or of a request verifier is a
 error of the same rule. `connectserver` does not send that rule: its signature check
 answers through `connectserver.WriteReject`, whose message is the text of
 `helpers.AnswerFor(err)`, and hands the error to a `connectserver.WithOnReject` observer,
-for the server's log. `helpers.AnswerFor` answers a refused member with the message of a
-signature that does not verify (`helpers.ErrSignatureVerify`), and any other refusal with
-itself. A server that verifies a request itself and writes its own refusal answers the
+for the server's log. `helpers.AnswerFor` answers a request's refused member with the
+message of a signature that does not verify (`helpers.ErrSignatureVerify`), a delivery
+proof's as the end of this paragraph says, and any other refusal with itself. A server that
+verifies a request itself and writes its own refusal answers the
 same way: with the text of `helpers.AnswerFor(err)` and with
 `helpers.AcceptSignatureFor(err)`, and it logs the error. The delivery-proof verifier,
 `helpers.VerifyAgentBinding`, refuses a proof whose member a rule refuses as

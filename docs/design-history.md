@@ -3717,10 +3717,9 @@ verifier's reader, so the same rule refuses it and the member's error carries th
 proof's refusal is still `bad_signature_agent` for every member rule, with `Accept-Signature`, for
 the reason the next paragraph gives for the request's wire reason. The member's error stays the
 refusal's cause (`PoPError.Err`), where `helpers.RefusalReason` reads the rule's token for the
-verifier's log. Its answer carries that token and no rule: the proof's own refusal without its
-cause, `delivery proof refused: bad_signature_agent`, the form every other proof refusal is
-answered in. Answering the four member tokens on a proof, as a request's error carries them, was
-proposed and declined.
+verifier's log. Its answer carries that token and no rule: the proof's own refusal without that
+cause, `delivery proof refused: bad_signature_agent`. Answering the four member tokens on a proof,
+as a request's error carries them, was proposed and declined.
 
 **The member rules share the coarse wire reason and message.** A refused member is answered
 `SIGNATURE_INVALID`, the reason of a signature that does not verify, with `Accept-Signature`. A
@@ -3732,11 +3731,12 @@ member the next step is the one for any invalid signature: send a valid one. The
 stays in the error, where `helpers.RefusalReason` reads it for the server's log; in Go, a
 `connectserver.WithOnReject` observer receives that error. The refusal's message follows: it is
 the message of a signature that does not verify, because a message that named the rule would give
-away what the typed reason withholds. `helpers.AnswerFor` states that answer once, for a request
-and for a proof, and `connectserver.WriteReject` writes it. It is public because a server that
-verifies a request and writes its own refusal must answer the same way: without it, such a server
-keeps its own list of the member errors, which falls behind a new rule, or sends its own error's
-text, which names the rule. `Accept-Signature` still marks a refusal that signing again
+away what the typed reason withholds. `helpers.AnswerFor` states the answer to a refused member
+once, this one for a request and the one the paragraph above gives for a proof, and
+`connectserver.WriteReject` writes it. It is public because a server that verifies a request and
+writes its own refusal must answer the same way: without it, such a server keeps its own list of
+the member errors, which falls behind a new rule, or sends its own error's text, which names the
+rule. `Accept-Signature` still marks a refusal that signing again
 can fix: it states the components and the form the verifier requires, and no rule. A token string
 beside the enum was declined too: clients branch on the typed reason, never on a string (see
 "Failure as a typed contract: `ErrorDetail`, not strings").
