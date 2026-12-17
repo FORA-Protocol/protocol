@@ -117,7 +117,11 @@ are each a `helpers.RefusalError` now, carrying the token of its rule: `signatur
 `WithOnReject` observer), and that the Broker purchase check makes. `helpers.VerifyAgentBinding`
 still refuses a delivery proof's member as `bad_signature_agent`, and keeps the member's error,
 which carries the rule's token, as the cause (`helpers.PoPError.Err`). `errors.Is` still matches
-each error, and no error text changes. The Python and TypeScript SDKs are unchanged.
+each error, and none of their texts changes. `connect.Client.Fetch` refuses a client with no
+`Signature-Agent`, or one whose value names no key directory, as the RPC verbs do: `CallMalformed`,
+with the error and its token, before anything is sent. It answered `CallNotSignable`, and a
+missing value's error was its own text, with no token. The Python and TypeScript SDKs are
+unchanged.
 
 **Profile 1.1: subscription entitlements travel in a presentation addressed to one recipient
 (additive wire change).** `Delegation` gains `presentation` (field 12), the agent's

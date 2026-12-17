@@ -115,6 +115,10 @@ Behavior that changes without a change of signature:
   without its cause, `helpers: delivery proof refused: bad_signature_agent` (`helpers.AnswerFor`).
   A `connectserver.WithOnReject` observer still receives the error, where `helpers.RefusalReason`
   reads the rule.
+- `connect.Client.Fetch` refuses a client with no `Signature-Agent`, or one whose value names no
+  key directory, as `CallMalformed`, as the RPC verbs do, with the `helpers.ErrSignatureAgent*`
+  error of the rule and its reason token. It answered `CallNotSignable`. A client with no signer or
+  no agent public key is still `CallNotSignable`.
 - `helpers.AcceptSignatureFor` answers a delivery proof's refusal with the proof's own value,
   `helpers.PoPAcceptSignature`, or with none when the proof carries none, and
   `connectserver.WriteReject` sends it in a 401. It answered a proof with no signature, no
