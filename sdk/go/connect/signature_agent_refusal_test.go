@@ -22,9 +22,9 @@ import (
 // TestWithSignatureAgent_ARefusedValueIsMalformedAndNothingIsSent drives every
 // value the signer rows of wba-signature-agent-vectors.json refuse through each signed
 // face of the client: each is CallMalformed with the row's reason token, and the server
-// receives nothing. The corpus is the one list of signer cases. A client with a valid
-// value reaches the same server on each face, so a count of no connection says the
-// refusal stopped the call.
+// receives nothing. The corpus is the one list of signer cases. On each face a client
+// with a valid value reaches a server answered the same way, so no connection at such a
+// server says the refusal stopped the call.
 func TestWithSignatureAgent_ARefusedValueIsMalformedAndNothingIsSent(t *testing.T) {
 	refused := refusedSignerRows(t)
 	if len(refused) == 0 {
