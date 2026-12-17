@@ -130,21 +130,22 @@ describe("sdk/ts Hono server-verify binding — Accept-Signature on a fixable re
 		expect(res?.headers.get("Accept-Signature")).toBe(POP_ACCEPT_SIGNATURE);
 	});
 
-	test("a proof whose Signature-Agent is the bare v1.0.8 value is answered 401 with Accept-Signature", async ({
-		agent,
-	}) => {
-		const res = await denied(agent, (h) => h.set("signature-agent", agent.directoryUrl));
-		expect(res?.status).toBe(401);
-		expect(res?.headers.get("Accept-Signature")).toBe(POP_ACCEPT_SIGNATURE);
-	});
-
-	test("a proof whose Signature-Agent member is not an https origin is answered 401 with Accept-Signature", async ({
-		agent,
-	}) => {
-		const res = await denied(agent, (h) => h.set("signature-agent", 'sig1="http://agent.example"'));
-		expect(res?.status).toBe(401);
-		expect(res?.headers.get("Accept-Signature")).toBe(POP_ACCEPT_SIGNATURE);
-	});
+	// A refused Signature-Agent member is answered with the same fixed text whatever its rule,
+	// so the answer never says which rule refused it.
+	for (const [name, value] of [
+		["is the bare v1.0.8 value", (agent: Agent) => agent.directoryUrl],
+		["member is not an https origin", () => 'sig1="http://agent.example"'],
+		["member carries a parameter", (agent: Agent) => `sig1="${agent.directoryUrl}";type=directory`],
+	] as const) {
+		test(`a proof whose Signature-Agent ${name} is answered 401 with Accept-Signature and fixed text`, async ({
+			agent,
+		}) => {
+			const res = await denied(agent, (h) => h.set("signature-agent", value(agent)));
+			expect(res?.status).toBe(401);
+			expect(res?.headers.get("Accept-Signature")).toBe(POP_ACCEPT_SIGNATURE);
+			expect(await res?.text()).toBe("unauthorized");
+		});
+	}
 
 	test("a forged signature is answered 403 with no Accept-Signature", async ({ agent }) => {
 		const res = await denied(agent, (h) => h.set("signature", `sig1=:${"A".repeat(86)}==:`));
@@ -194,7 +195,8 @@ describe("sdk/ts Hono server-verify binding — replay", () => {
 		const keyid = /keyid="([^"]+)"/.exec(signed.headers.get("signature-input") ?? "")?.[1];
 		const signature = /:([^:]+):/.exec(signed.headers.get("signature") ?? "")?.[1];
 		expect([...store.kept.keys()]).toEqual([`${keyid}\u0000${signature}`]);
-		// Until the last second the proof is accepted (expiry is inclusive), counted from the clock.
+		// The TTL every face gives a nonce, counted from the clock: one second past expires. A proof is
+		// refused from its expires on, so the extra second only keeps the nonce a little longer.
 		expect([...store.kept.values()]).toEqual([expires - Math.floor(wall / 1000) + 1]);
 	});
 
