@@ -7,8 +7,8 @@ package helpers
 // member that carries parameters is ignored. FORA accepts exactly one URL, the
 // origin's well-known key directory, and completes a bare https origin to it. This
 // corpus pins, for each wire value, the key directory URL and the identity the Go
-// verifier reads from it, or the typed refusal it answers with, so the Python and
-// TypeScript readers can be ported against it.
+// verifier reads from it, or the typed refusal it answers with, and the Python and
+// TypeScript readers replay it.
 //
 // Every row is a real signature over the fixed request the single-signature verify
 // corpora use (seed 0x77), made by the SDK signer or, for the forms the signer

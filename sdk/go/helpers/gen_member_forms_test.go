@@ -53,8 +53,8 @@ func signHopInOriginForm(t *testing.T, req *http.Request, body []byte, h hopSpec
 // the form SDK v1.2 and earlier sent and every FORA verifier completes to the
 // well-known key directory URL. The SDK signer now writes the URL, so such a hop is
 // signed through signHopInOriginForm. A negative row signed this way is refused for the
-// check it tests by a reader of either form, so the Python and TypeScript replays
-// reach that check before their readers move to WG-01.
+// check it tests, so the check is pinned over the bare-origin form too, which every
+// FORA verifier still accepts.
 func (h hopSpec) inOriginForm() hopSpec {
 	h.originForm = true
 	return h
@@ -122,9 +122,9 @@ func (m msFixture) derive(row, control string, columns []string, change func(*mu
 // another spelling. A broker signature that covers the AGENT's member, resolved in
 // the agent's directory where the broker's key is not published, is signed by hand:
 // it differs from its control, the independent pair, in its Signature-Input and its
-// signature. Each is emitted in both member forms: over bare origins, so a reader
-// that has not moved to WG-01 reaches the check each row tests, and over the
-// well-known URL, so the check is pinned behind the member the Go signers send. The
+// signature. Each is emitted in both member forms: over bare origins, which every
+// FORA verifier still accepts, and over the well-known URL, the member the SDK
+// signers send, so the check each row tests is pinned behind both. The
 // derivations returned let the emitter hold each row to its control
 // (requireDerivedFromControls).
 func (m msFixture) memberFormNegatives(form memberForm) ([]multisigChainVector, []tamperDerivation) {

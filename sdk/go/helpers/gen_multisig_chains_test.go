@@ -25,8 +25,8 @@ func (m msFixture) acceptedChains() []multisigChainVector {
 	agentN.nonce, brokerN.nonce = nonce64A, nonce64B
 	out = append(out, m.signed("positive_covering_two_nonce", 0, agentN, brokerN))
 	// A covering pair over bare-origin members, which every FORA verifier completes
-	// to the well-known URL and a WG-00 reader verifies too, so a port that has not
-	// moved to WG-01 still exercises the per-signature checks over an accepted chain.
+	// to the well-known URL, so the per-signature checks are pinned over an accepted
+	// chain in that form too.
 	originPair := m.signed(
 		"positive_covering_two_origin_form",
 		0,
@@ -121,8 +121,8 @@ func (m msFixture) absentHeaderRefusals() ([]multisigChainVector, []tamperDeriva
 	absentOver.OmitHeaders = []string{"Authorization"}
 	// A covering pair, in order, whose Signature-Agent header is missing: the one
 	// fault is the absent header both signatures cover, so neither names a key
-	// directory. Its control is signed in the origin form, which the Python and
-	// TypeScript signers still write, so their re-signed headers match the row.
+	// directory. Its control is the covering pair signed in the origin form, which
+	// every FORA verifier accepts.
 	absentAgent, absentAgentFrom := m.derive("absent_signature_agent_two", "positive_covering_two_origin_form",
 		[]string{"omit_headers"}, func(v *multisigChainVector) { v.OmitHeaders = []string{SignatureAgentHeader} })
 	return []multisigChainVector{absentOver, absentAgent}, []tamperDerivation{absentAgentFrom}

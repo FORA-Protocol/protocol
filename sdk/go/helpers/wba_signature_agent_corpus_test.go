@@ -1,7 +1,7 @@
 package helpers_test
 
 // Replays testdata/wba-signature-agent-vectors.json through the public verify
-// faces, the way the Python and TypeScript ports will: every row's request is
+// faces, as the Python and TypeScript replays do: every row's request is
 // rebuilt from its columns alone, verified, and held to every column the corpus
 // records: the key directory URL, origin and identity of an accepted row; the
 // typed refusal and Accept-Signature of a refused one. It also holds the sentinel
