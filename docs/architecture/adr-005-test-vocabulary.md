@@ -86,11 +86,11 @@ This decision folded the modules that predate it into the concepts:
 Some modules hold case data and probes that are not a concept of the vocabulary. They
 stay under `harness/`:
 
-- Python: `acceptance`, `replay`, `trust_legs`, `verbs`, `wba01_pending`, `bursts`,
-  `quiet_log`, `loopback`, and `proxy`.
+- Python: `acceptance`, `replay`, `trust_legs`, `verbs`, `bursts`, `quiet_log`,
+  `loopback`, and `proxy`.
 - TypeScript: `acceptance`, `client`, `requests`, `trust-legs`, `peernet`,
   `peernet-proxy`, `peer-material`, `loopback`, `doubles`, `edge-sandbox`, `paths`,
-  `signed-peer`, `crossfield-instances`, and `wba01-pending`.
+  `signed-peer`, and `crossfield-instances`.
 - Go: `trustlegs.go`, `basetransport.go`, `globaltransport.go`, `roots.go`,
   `network.go`, `serverlog.go`, `ownoptions.go`, and under `stack/`, `keepguard.go`
   and `guardrefusal.go`.
@@ -134,7 +134,6 @@ Some additions exist in one language only:
   to a reserved address, after the test shows that the name resolves there. TypeScript
   reads the same names as `RESERVED_NAMES`.
 - Python's `host_timezone` sets the process's time zone for the rest of the test.
-- Python's `wba01` observes the Web Bot Auth -01 rows that the port does not meet.
 - TypeScript's `peers` returns an `Exchange` for `exchange`, `exchange-a`, and
   `exchange-b`.
 

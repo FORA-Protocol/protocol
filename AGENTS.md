@@ -539,7 +539,7 @@ languages.
 | Bytes a test sends that no SDK client would, and the reply read in full | | | `harness/send.go` (`Send`, `Sender`, `Reply`) |
 | Reason check, the failure a call ends in, and an error's cause chain | `refusals.py`; `origin.py` (`caused_by`) | `refusals.ts`, `corpus.ts` (`expectRecordedReason`), `client.ts` (`rejection`, `thrown`, `callError`); `origin.ts` (`causedBy`, `refusedByGuard`) | `harness/stack/refusal.go`; `vectorio/vectorio.go` (`RefusalOf`) |
 | Corpus locations and reader, row pointers, outcomes | `corpus.py` | `corpus.ts` | `vectorio/vectorio.go`, `corpusrows.go` |
-| A port's expected failures | `corpus.py`; the Web Bot Auth -01 rows, `wba01_pending.py` | `corpus.ts`; the Web Bot Auth -01 rows, `wba01-pending.ts` | |
+| A port's expected failures | `corpus.py` | `corpus.ts` | |
 | The SSRF corpora's rows: the address rows, the redirect chains and the redirect cap, the schemes and the redirect-scheme hops | `corpus.py` (`RESERVED_ROWS`, `ACCEPTED_ROWS`, `url_host`, `REDIRECT_CHAINS`, `REDIRECT_CAP`, `SCHEME_ROWS`, `REDIRECT_SCHEME_ROWS`) | `corpus-ssrf.ts` (`RESERVED_ROWS`, `ACCEPTED_ROWS`, `expectReservedRefusal`, `urlHost`, `REDIRECT_CHAINS`, `REDIRECT_CAP`, `REDIRECT_SCHEME_ROWS`, `SCHEME_ROWS`) | `sdk/go/resolvers/corpus_harness_test.go` (`reservedRows`, `reservedURL`) |
 | The multisig-chain rows, and the Ed25519 corpora's verdicts that a runtime with no WebCrypto Ed25519 is compared on | | `corpus-multisig.ts` (`multisigChainVectors`, `multisigChainRow`), `corpus-verdicts.ts` (`Verdicts`, `allVerdicts`) | |
 | Acceptance-corpus rows as SDK inputs, and a request to accept | `acceptance.py` | `acceptance.ts` | `vectorio/acceptancerows.go`, `fixtures.go` (`TransactionRequest`) |
