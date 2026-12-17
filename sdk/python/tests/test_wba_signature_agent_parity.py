@@ -7,21 +7,13 @@ answers with, and what a signer configured with a value sends. This suite replay
 row through the Python public faces: ``verify_request_server`` for the verdict, reason
 and Accept-Signature, ``verify_request`` for the typed refusal, and ``SigningTransport``
 for the signer rows.
-
-The Python reader and signers implement WG-01, as the Go oracle does.
-wba01_pending.PENDING_WBA_01, the one list every replay reads, would list a row they do not
-meet, with the outcome the SDK produces; it lists none, so a row that fails is a
-regression.
 """
 
 from __future__ import annotations
 
-import importlib
-import pathlib
 from typing import TYPE_CHECKING, Any
 
 import pytest
-from harness import wba01_pending
 from harness.agent import AGENT_KEY_ID
 from harness.corpus import GO_TESTDATA, load_json, row_refusal
 from harness.replay import (
@@ -29,14 +21,6 @@ from harness.replay import (
     vector_headers,
     vector_keyid,
     vector_resolver,
-)
-from harness.wba01_pending import (
-    PENDING_WBA_01,
-    Wba01Observer,
-    raised_outcome,
-    sign_outcome,
-    verify_outcome,
-    wba01_rows,
 )
 
 from fora_sdk import HttpRequest, SigningTransportOptions, refusal_reason, wba
@@ -48,11 +32,7 @@ from fora_sdk.signing_transport import SigningTransport
 if TYPE_CHECKING:
     from harness.keys import Keys
 
-_CORPUS = "wba-signature-agent-vectors"
-
 _DOC = load_json(GO_TESTDATA / "wba-signature-agent-vectors.json")
-_VECTORS: list[dict[str, Any]] = _DOC["vectors"]
-_SIGNER: list[dict[str, Any]] = _DOC["signer"]
 
 
 def _error_class(token: str) -> str:
@@ -68,43 +48,12 @@ def _joined_signature_agent(row: dict[str, Any]) -> str:
     return ", ".join(lines)
 
 
-def test_every_pending_entry_names_a_corpus_row() -> None:
-    # An entry for a row no corpus carries marks nothing, so the port could never
-    # see it shrink. Each one must name a row of its corpus and a face.
-    rows: dict[str, set[str]] = {
-        _CORPUS: {f"vectors/{v['name']}" for v in _VECTORS}
-        | {f"signer/{v['name']}" for v in _SIGNER},
-    }
-    for corpus in ("sign-request-vectors", "multisig-chain-vectors"):
-        vectors = load_json(GO_TESTDATA / f"{corpus}.json")["vectors"]
-        rows[corpus] = {str(v["name"]) for v in vectors}
-    rows["pop-vectors"] = {str(v["name"]) for v in load_json(GO_TESTDATA / "pop-vectors.json")}
-    for entry in PENDING_WBA_01:
-        corpus, rest = entry.split("#", 1)
-        row, face = rest.rsplit(":", 1)
-        assert face in ("sign", "verify"), entry
-        assert row in rows.get(corpus, set()), entry
-
-
-def test_every_pending_entry_is_registered_by_a_test() -> None:
-    # An entry no test registers for its face marks nothing: it never fails, so the
-    # rule "delete each entry when its row passes" would never remove it. Every module
-    # that reads the list is imported, which registers its keys whichever subset of
-    # the suite pytest collected.
-    tests = pathlib.Path(__file__).resolve().parent
-    for path in sorted(tests.glob("test_*.py")):
-        if "wba01_pending" in path.read_text(encoding="utf8"):
-            importlib.import_module(path.stem)
-    unregistered = sorted(set(PENDING_WBA_01) - wba01_pending.REGISTERED)
-    assert not unregistered, f"pending entries no test registers: {unregistered}"
-
-
 def test_the_corpus_pins_draft_01() -> None:
     assert _DOC["draft"] == "draft-ietf-webbotauth-httpsig-protocol-01"
 
 
-@pytest.mark.parametrize("row", wba01_rows(_VECTORS, _CORPUS, "verify", section="vectors"))
-def test_verifier_row(row: dict[str, Any], wba01: Wba01Observer) -> None:
+@pytest.mark.corpus("wba-signature-agent.vectors")
+def test_verifier_row(row: dict[str, Any]) -> None:
     keyid = vector_keyid(row)
     pub = b64url_decode(str(row["resolver_pubkey_b64url"]))
     resolver = vector_resolver(row)
@@ -119,7 +68,6 @@ def test_verifier_row(row: dict[str, Any], wba01: Wba01Observer) -> None:
         replay_store=MemoryReplayStore(),
         now=int(row["now"]),
     )
-    wba01.observe(verify_outcome(verdict.valid, verdict.reason, verdict.accept_signature))
     refusal = row_refusal(row)
     if refusal == "":
         assert verdict.valid is True, verdict.reason
@@ -159,8 +107,8 @@ _SIGNER_SEED = bytes(range(1, 33))
 _SIGNER_URL = "https://broker.example/fora.v1.BrokerService/Fetch"
 
 
-@pytest.mark.parametrize("row", wba01_rows(_SIGNER, _CORPUS, "sign", section="signer"))
-def test_signer_row(row: dict[str, Any], wba01: Wba01Observer, keys: Keys) -> None:
+@pytest.mark.corpus("wba-signature-agent.signer")
+def test_signer_row(row: dict[str, Any], keys: Keys) -> None:
     transport = SigningTransport(
         SigningTransportOptions(
             signer_seed=_SIGNER_SEED,
@@ -175,13 +123,11 @@ def test_signer_row(row: dict[str, Any], wba01: Wba01Observer, keys: Keys) -> No
             method="POST", url=_SIGNER_URL, body=b"{}", authorization=""
         )
     except wba.SignatureProfileError as exc:
-        wba01.observe(raised_outcome(exc))
         error = getattr(wba, _error_class(refusal), None) if refusal else None
         assert error is not None, f"refused with {type(exc).__name__}: {exc}"
         assert isinstance(exc, error), f"refused with {type(exc).__name__}: {exc}"
         assert refusal_reason(exc) == refusal
         return
-    wba01.observe(sign_outcome(signed.headers["signature-agent"]))
     assert refusal == "", f"signed what the oracle refuses as {refusal}"
     assert signed.headers["signature-agent"] == row["signature_agent"]
     pub = keys.from_seed(_SIGNER_SEED.hex()).public
