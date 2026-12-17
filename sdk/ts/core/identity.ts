@@ -85,8 +85,9 @@ export async function directoryDocument(
 /**
  * signingTransportFor returns a signing transport that signs as `keyPair`: keyid is its
  * public key's thumbprint and each signature's Signature-Agent member names `directory`,
- * the https origin ("https://agent.example") of the key directory that publishes it. It
- * wraps `send` exactly as createSigningTransport does.
+ * the key directory that publishes it: its well-known URL, or the bare https origin
+ * ("https://agent.example"), which is completed to that URL. It wraps `send` exactly as
+ * createSigningTransport does.
  */
 export async function signingTransportFor<R>(
 	keyPair: CryptoKeyPair,

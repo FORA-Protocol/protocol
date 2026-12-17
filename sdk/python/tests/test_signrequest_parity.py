@@ -12,7 +12,8 @@ header set a signed request carries, which is what emitted_headers pins. A vecto
 is replayed through ``append_signature``, which must produce the same headers.
 
 ``signature_agent`` is the signer's key-directory ORIGIN; the emitted Signature-Agent is
-the one-member dictionary ``sig1="<origin>"`` the signature covers.
+the one-member dictionary ``sig1="<origin>/.well-known/http-message-signatures-directory"``
+the signature covers.
 """
 
 from __future__ import annotations

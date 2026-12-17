@@ -5,12 +5,13 @@
 // sigbase.go::buildSignatureBase):
 //   - covered set is @method @target-uri content-digest authorization and the
 //     signature's own member "signature-agent";key="sig1", whose base line carries the
-//     member's serialized value `"<origin>"`;
+//     member's serialized value, the key directory URL
+//     `"<origin>/.well-known/http-message-signatures-directory"`;
 //   - parameters are created, expires, keyid, alg, nonce (when set), tag="web-bot-auth";
 //   - Content-Digest = `sha-256=:<STANDARD-base64(SHA-256(body))>:`;
 //   - authorization is ALWAYS bound — an empty string still renders as
 //     `"authorization": ` with the trailing space (a `.trim()` would corrupt it);
-//   - Signature-Agent is emitted as the one-member dictionary sig1="<origin>";
+//   - Signature-Agent is emitted as the one-member dictionary sig1="<key directory URL>";
 //   - created/expires are INJECTED (no wall clock).
 //
 // A vector's `signature_agent` is the ORIGIN the signer is given; the header it emits is

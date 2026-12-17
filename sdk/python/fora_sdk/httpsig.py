@@ -7,9 +7,9 @@ produces, byte for byte, the signature base, Signature-Input, Signature and
 Signature-Agent the Go oracle emits, pinned to the shared
 sdk/go/helpers/testdata/sign-request-vectors.json and multisig-chain-vectors.json.
 
-One signature labelled L, by an agent whose key directory is the https origin O::
+One signature labelled L, by an agent whose key directory is on the https origin O::
 
-    Signature-Agent: L="O"
+    Signature-Agent: L="O/.well-known/http-message-signatures-directory"
     Signature-Input: L=("@method" "@target-uri" "content-digest" "authorization"
                         "signature-agent";key="L");created=C;expires=E;keyid="K";
                         alg="ed25519";nonce="N";tag="web-bot-auth"
@@ -309,7 +309,7 @@ def verify_request(request: HttpRequest, *, pubkey: bytes, now: int) -> Verified
     ``request.headers`` carries the signature headers as they were received. Every rule
     of the profile applies, as in Go ``helpers.VerifyRequest``: alg, when present,
     ed25519; tag web-bot-auth; the FORA RPC components and the signature's own
-    Signature-Agent member covered; the member an https origin; the digest; the
+    Signature-Agent member covered; the member naming a key directory; the digest; the
     created/expires window; and the Ed25519 signature over the rebuilt base. Pure: the
     key and ``now`` are injected. The verdict reports the directory the member names,
     and, for the refusals the profile answers that way, the Accept-Signature value.

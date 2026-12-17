@@ -11,7 +11,7 @@ parameters) plus ``@method`` and ``@target-uri``, with the raw public key in
 ``X-FORA-Agent-Key``::
 
     X-FORA-Agent-Key: <base64url raw public key>
-    Signature-Agent: sig1="https://agent.example"
+    Signature-Agent: sig1="https://agent.example/.well-known/http-message-signatures-directory"
     Signature-Input: sig1=("@method" "@target-uri" "signature-agent";key="sig1");
                      created=C;expires=E;keyid="K";alg="ed25519";nonce="N";
                      tag="web-bot-auth"

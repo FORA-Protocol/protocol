@@ -174,8 +174,9 @@ function rejected(refusal: Refusal): VerifyVerdict {
  * created/expires window → content-digest → key resolution in the signature's own
  * directory → Ed25519 over the rebuilt base → two-phase replay. Every
  * authenticity/freshness/key/covered-set/form failure collapses to "signature" (the Go
- * default branch), with an unsupported alg or a missing component named in `refusal`
- * and `missingComponent`; a replayed signature is "replay". Keys resolve ONLY through
+ * default branch), with an unsupported alg, a missing component or a refused
+ * Signature-Agent member's rule named in `refusal` (and the component in
+ * `missingComponent`), for the server's log; a replayed signature is "replay". Keys resolve ONLY through
  * `resolve`; replay state lives ONLY in `replayStore`, which every call supplies and which is
  * told to keep the nonce until the signature expires; time is read ONLY through `now`.
  */

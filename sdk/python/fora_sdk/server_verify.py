@@ -16,7 +16,7 @@ keeps no store accepts a signature it has already accepted. The pure primitives
 no state and check no replay: the faces that hold a store do.
 
 A verdict refusing a request for a missing component, a wrong tag, a Signature-Agent
-form the profile refuses, or no signature at all carries ``accept_signature``: the
+form or member the profile refuses, or no signature at all carries ``accept_signature``: the
 Accept-Signature value to answer the 401 with (WG-01 §5.3).
 """
 

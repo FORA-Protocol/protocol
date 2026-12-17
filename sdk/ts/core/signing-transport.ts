@@ -187,8 +187,8 @@ export interface OutboundRequest {
 	body: Uint8Array<ArrayBuffer> | undefined;
 }
 
-/** The identity one signature is made as: the private key, its keyid, and the https
- * origin of the key directory that publishes it. */
+/** The identity one signature is made as: the private key, its keyid, and the key
+ * directory that publishes it, as its well-known URL or its bare https origin. */
 export interface SignerIdentity {
 	privKey: CryptoKey;
 	keyid: string;
