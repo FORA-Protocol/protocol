@@ -245,7 +245,7 @@ func TestWriteReject_ARefusedMemberReadsAsABadSignature(t *testing.T) {
 // Signature-Agent member that names value, as that member is sent (stack.Member).
 func refusedProof(t *testing.T, value string) error {
 	t.Helper()
-	_, err := stack.KeyedMember(value).VerifyProof(t)
+	_, err := stack.KeyedMember(value).VerifyProof(t, stack.HarnessProof(t))
 	_ = stack.Refused(t, err, string(helpers.PoPBadSignatureAgent))
 	return err
 }

@@ -1,12 +1,15 @@
 package stack
 
-// A Signature-Agent member as a corpus row sends it, and a signer that signs it as
-// sent. A replay cannot send a row's own bytes when their window is fixed, so it signs
-// afresh with the SDK signer; signing over the row's member, not the SDK's, keeps the
-// request to the row's one fault, the member, whatever order a verifier checks in.
+// A Signature-Agent member as a corpus row sends it, and a request or a delivery proof
+// signed over it as sent. A replay cannot send a row's own bytes when their window is
+// fixed, so it signs afresh with the SDK signer; signing over the row's member, not the
+// SDK's, keeps the request to the row's one fault, the member, whatever order a verifier
+// checks in. Signing and putting the member on the request are one step here, so no
+// test pairs them by hand.
 
 import (
 	"bytes"
+	"cmp"
 	"context"
 	"fmt"
 	"maps"
@@ -15,6 +18,7 @@ import (
 	"slices"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/dunglas/httpsfv"
 
@@ -30,7 +34,7 @@ var memberComponent = regexp.MustCompile(`"signature-agent"(;key="[^"]*")?`)
 // keyedPrefix starts a keyed Signature-Agent component; the member's key follows.
 const keyedPrefix = `"signature-agent";key=`
 
-// proofURL is the document a member's delivery proof is for (Member.VerifyProof).
+// proofURL is the document a harness proof is for (HarnessProof).
 const proofURL = "https://cdn.example/doc"
 
 // Member is a Signature-Agent member as a corpus row sends it: the field lines of the
@@ -64,37 +68,75 @@ func MemberOf(r vectorio.WBAVerifierRow) (Member, error) {
 	return m, nil
 }
 
-// Signer is s, signing each signature base with m in place of the member the SDK signer
-// wrote: the member's line holds m's value, as a verifier rebuilds it, and the signature
-// parameters cover m's component. A request or a proof signed with it that carries m
-// (Apply) has a signature that verifies over m.
-func (m Member) Signer(s helpers.Signer) helpers.Signer { return memberSigner{Signer: s, member: m} }
+// SignRequest signs req as s does with opts, over m in place of the member the SDK signer
+// writes, and puts m on req: the component in Signature-Input and the Signature-Agent field
+// lines. The request's signature verifies over m.
+func (m Member) SignRequest(
+	ctx context.Context,
+	req *http.Request,
+	body []byte,
+	s helpers.Signer,
+	opts helpers.SignOptions,
+) error {
+	if err := helpers.SignRequest(ctx, req, body, m.signer(s), opts); err != nil {
+		return err
+	}
+	return m.apply(req.Header)
+}
 
-// VerifyProof is what helpers.VerifyAgentBinding answers a delivery proof that carries m,
-// as a fetcher sends it: a proof of a GET of a document, signed through Signer by a key of
-// the harness at the harness clock.
-func (m Member) VerifyProof(tb testing.TB) (*helpers.VerifiedAgentBinding, error) {
+// Proof is a delivery proof as Member.VerifyProof makes it: the key that signs it, the
+// keyid it is signed under and the signed URL's agent_id it is verified against, the
+// options it is signed with, and the verifier's clock. An empty Options.SignatureAgent is
+// harness.AgentDirectory: the SDK signer needs a value, and the member replaces it.
+type Proof struct {
+	Key     harness.KeyPair
+	AgentID string
+	Options helpers.PoPOptions
+	Now     time.Time
+}
+
+// HarnessProof is a proof of a GET of a document, signed by a key of the harness under the
+// key's thumbprint at the harness clock, for a minute.
+func HarnessProof(tb testing.TB) Proof {
 	tb.Helper()
 	key := harness.Key(tb, "member-proof")
-	signer, keyID := Signer(tb, key)
 	now := harness.NewClock(tb).Now()
-	proof, err := helpers.SignAgentBinding(tb.Context(), m.Signer(signer), key.Public, helpers.PoPOptions{
-		URL: proofURL, Created: now.Unix(), Expires: now.Unix() + 60, SignatureAgent: harness.AgentDirectory,
-	})
+	return Proof{
+		Key: key, AgentID: Thumbprint(tb, key),
+		Options: helpers.PoPOptions{URL: proofURL, Created: now.Unix(), Expires: now.Unix() + 60},
+		Now:     now,
+	}
+}
+
+// VerifyProof is what helpers.VerifyAgentBinding answers the proof p describes, signed over
+// m and carrying m, as a fetcher sends it.
+func (m Member) VerifyProof(tb testing.TB, p Proof) (*helpers.VerifiedAgentBinding, error) {
+	tb.Helper()
+	opts := p.Options
+	opts.SignatureAgent = cmp.Or(opts.SignatureAgent, harness.AgentDirectory)
+	signer := SignerUnder(tb, p.Key, p.AgentID)
+	proof, err := helpers.SignAgentBinding(tb.Context(), m.signer(signer), p.Key.Public, opts)
 	if err != nil {
 		tb.Fatal(err)
 	}
 	h := http.Header{}
 	proof.Apply(h)
-	if err := m.Apply(h); err != nil {
+	if err := m.apply(h); err != nil {
 		tb.Fatal(err)
 	}
-	return helpers.VerifyAgentBinding(http.MethodGet, proofURL, h, keyID, helpers.PoPVerifyOptions{Now: now})
+	method := cmp.Or(opts.Method, http.MethodGet)
+	return helpers.VerifyAgentBinding(method, opts.URL, h, p.AgentID, helpers.PoPVerifyOptions{Now: p.Now})
 }
 
-// Apply puts m on h, the header of a request or a proof signed with Signer: the component
+// signer is s, signing each signature base with m in place of the member the SDK signer
+// wrote: the member's line holds m's value, as a verifier rebuilds it, and the signature
+// parameters cover m's component. A request or a proof signed with it that carries m
+// (apply) has a signature that verifies over m.
+func (m Member) signer(s helpers.Signer) helpers.Signer { return memberSigner{Signer: s, member: m} }
+
+// apply puts m on h, the header of a request or a proof signed with signer: the component
 // in Signature-Input, and the Signature-Agent field lines.
-func (m Member) Apply(h http.Header) error {
+func (m Member) apply(h http.Header) error {
 	signed := h.Get("Signature-Input")
 	if !memberComponent.MatchString(signed) {
 		return fmt.Errorf("stack: no Signature-Agent component in %q", signed)
@@ -107,7 +149,7 @@ func (m Member) Apply(h http.Header) error {
 	return nil
 }
 
-// memberSigner is the signer Member.Signer returns.
+// memberSigner is the signer Member.signer returns.
 type memberSigner struct {
 	helpers.Signer
 	member Member

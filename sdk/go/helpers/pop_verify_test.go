@@ -13,6 +13,7 @@ import (
 	"github.com/FORA-Protocol/protocol/sdk/go/internal/harness"
 	"github.com/FORA-Protocol/protocol/sdk/go/internal/harness/stack"
 	"github.com/FORA-Protocol/protocol/sdk/go/internal/vectorio"
+	"github.com/FORA-Protocol/protocol/sdk/go/internal/wbadir"
 )
 
 // popHeaders writes a vector's request headers: the presented key and, when the
@@ -81,35 +82,23 @@ func requireAcceptSignature(t *testing.T, err error, want string) *helpers.PoPEr
 // each member wba-signature-agent-vectors.json refuses on a request is refused on a
 // proof, as bad_signature_agent with PoPAcceptSignature, and the refusal's cause, the
 // PoPError's Err, carries the token the corpus records for that member. Each proof is
-// signed afresh with the key of the corpus's valid proof, over the row's member as the
-// row sends it (stack.MemberOf).
+// signed afresh with the key and the options of the corpus's valid proof, over the row's
+// member as the row sends it (stack.MemberOf, stack.Member.VerifyProof).
 func TestVerifyAgentBinding_RefusesEachMemberAsBadSignatureAgentAndKeepsItsToken(t *testing.T) {
 	rows, err := vectorio.WBARefusals(os.DirFS("testdata"))
 	if err != nil {
 		t.Fatal(err)
 	}
 	v := validPopVector(t)
-	signer, pub := signerFor(t, v.SignerSeedHex, v.AgentID)
-	prove := func(t *testing.T, s helpers.Signer) http.Header {
-		t.Helper()
-		binding, err := helpers.SignAgentBinding(context.Background(), s, pub, helpers.PoPOptions{
+	proof := stack.Proof{
+		Key: harness.KeyFromSeed(t, v.SignerSeedHex), AgentID: v.AgentID,
+		Options: helpers.PoPOptions{
 			URL: v.URL, Method: v.Method, Created: v.NowUnix, Expires: v.NowUnix + 60, Nonce: v.Nonce,
-			SignatureAgent: "https://agent.example",
-		})
-		if err != nil {
-			t.Fatal(err)
-		}
-		h := http.Header{}
-		binding.Apply(h)
-		return h
+		},
+		Now: time.Unix(v.NowUnix, 0),
 	}
-	verify := func(h http.Header) error {
-		_, err := helpers.VerifyAgentBinding(v.Method, v.URL, h, v.AgentID,
-			helpers.PoPVerifyOptions{Now: time.Unix(v.NowUnix, 0)})
-		return err
-	}
-	if err := verify(prove(t, signer)); err != nil {
-		t.Fatalf("a proof signed with the valid proof's key is refused: %v", err)
+	if _, err := stack.KeyedMember(wbadir.URL(harness.AgentDirectory)).VerifyProof(t, proof); err != nil {
+		t.Fatalf("a proof signed with the valid proof's key over the member the SDK writes is refused: %v", err)
 	}
 	for _, r := range rows {
 		t.Run(r.Name, func(t *testing.T) {
@@ -121,11 +110,7 @@ func TestVerifyAgentBinding_RefusesEachMemberAsBadSignatureAgentAndKeepsItsToken
 			if err != nil {
 				t.Fatal(err)
 			}
-			h := prove(t, member.Signer(signer))
-			if err := member.Apply(h); err != nil {
-				t.Fatal(err)
-			}
-			err = verify(h)
+			_, err = member.VerifyProof(t, proof)
 			_ = stack.Refused(t, err, string(helpers.PoPBadSignatureAgent))
 			perr := requireAcceptSignature(t, err, helpers.PoPAcceptSignature)
 			_ = stack.Refused(t, perr.Err, token)

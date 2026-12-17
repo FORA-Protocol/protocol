@@ -1,9 +1,9 @@
 package stack_test
 
-// A Member signer signs over the member it carries, not over the one the SDK signer
-// writes: a request or a delivery proof signed with it, carrying that member, verifies.
-// Neither member here is the one the SDK signer writes, the well-known key directory URL
-// in the dictionary form.
+// Member.SignRequest and Member.VerifyProof sign over the member, not over the one the
+// SDK signer writes: a request or a delivery proof signed that way, carrying that member,
+// verifies. Neither member here is the one the SDK signer writes, the well-known key
+// directory URL in the dictionary form.
 
 import (
 	"bytes"
@@ -16,7 +16,7 @@ import (
 	"github.com/FORA-Protocol/protocol/sdk/go/internal/vectorio"
 )
 
-// signedMembers are the members a Member signer is checked with: the bare origin in the
+// signedMembers are the members a Member's signing is checked with: the bare origin in the
 // dictionary form, and the legacy String form, which a verifier reads on a request or a
 // proof that carries one signature.
 func signedMembers() map[string]stack.Member {
@@ -38,12 +38,9 @@ func TestMemberSignerSignsARequestOverItsMember(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			if err := helpers.SignRequest(t.Context(), req, body, member.Signer(signer), helpers.SignOptions{
+			if err := member.SignRequest(t.Context(), req, body, signer, helpers.SignOptions{
 				Created: now.Unix(), Expires: now.Unix() + 60, SignatureAgent: harness.AgentDirectory,
 			}); err != nil {
-				t.Fatal(err)
-			}
-			if err := member.Apply(req.Header); err != nil {
 				t.Fatal(err)
 			}
 			if _, err := helpers.VerifyRequest(req, body, key.Public, helpers.VerifyOptions{Now: now}); err != nil {
@@ -56,7 +53,7 @@ func TestMemberSignerSignsARequestOverItsMember(t *testing.T) {
 func TestMemberSignerSignsAProofOverItsMember(t *testing.T) {
 	for name, member := range signedMembers() {
 		t.Run(name, func(t *testing.T) {
-			if _, err := member.VerifyProof(t); err != nil {
+			if _, err := member.VerifyProof(t, stack.HarnessProof(t)); err != nil {
 				t.Errorf("a proof signed over the %s member and carrying it is refused: %v", name, err)
 			}
 		})
