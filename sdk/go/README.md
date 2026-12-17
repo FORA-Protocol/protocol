@@ -73,15 +73,18 @@ Every Signature-Agent refusal of a signer or of a request verifier is a
 `signature_agent_not_key_directory`, `signature_agent_required`):
 `helpers.RefusalReason(err)` reads it, and `errors.Is` still matches the `helpers`
 error of the same rule. `connectserver` does not send that rule: its signature check
-answers a refused member through `connectserver.WriteReject`, with the message of a
-signature that does not verify, and hands the error to a `connectserver.WithOnReject`
-observer, for the server's log. A server that verifies a request itself and writes its
-own refusal should answer the same way, with the message of `helpers.ErrSignatureVerify`,
-and log the error. The delivery-proof verifier,
+answers through `connectserver.WriteReject`, whose message is the text of
+`helpers.AnswerFor(err)`, and hands the error to a `connectserver.WithOnReject` observer,
+for the server's log. `helpers.AnswerFor` answers a refused member with the message of a
+signature that does not verify (`helpers.ErrSignatureVerify`), and any other refusal with
+itself. A server that verifies a request itself and writes its own refusal answers the
+same way: with the text of `helpers.AnswerFor(err)` and with
+`helpers.AcceptSignatureFor(err)`, and it logs the error. The delivery-proof verifier,
 `helpers.VerifyAgentBinding`, refuses a proof whose member a rule refuses as
 `bad_signature_agent` (`helpers.PoPBadSignatureAgent`), and keeps the member's error as
 the refusal's cause (`helpers.PoPError.Err`), where `helpers.RefusalReason` reads the
-rule's token for the log.
+rule's token for the log. `helpers.AnswerFor` answers that proof with its own refusal
+without the cause: `helpers: delivery proof refused: bad_signature_agent`.
 
 **License-term pre-check** — the two tiers an Exchange applies to a pushed entry,
 runnable by a publisher before signing: the wire rules over the entry as given, then

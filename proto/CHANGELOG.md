@@ -2,18 +2,21 @@
 
 ## Unreleased
 
-**A refused Signature-Agent member's 401 no longer says which rule refused it (Go SDK behavior and
-docs; no wire change).** `connectserver.WriteReject`, which writes every refusal of the Go server's
-verify face, answers a refused `Signature-Agent` member with the message of a signature that does not
-verify, in the Connect envelope and in `ErrorDetail.message`.
+**A refused Signature-Agent member's 401 no longer says which rule refused it (Go SDK behavior, API
+addition and docs; no wire change).** `connectserver.WriteReject`, which writes every refusal of the
+Go server's verify face, answers a refused `Signature-Agent` member with the message of a signature
+that does not verify, in the Connect envelope and in `ErrorDetail.message`.
 `REQUEST_AUTH_FAILURE_REASON_SIGNATURE_INVALID` and `Accept-Signature` stay. Before, the message was
 the verifier's own error, which named the rule and could quote the refused value. It answers a
-delivery proof refused as `bad_signature_agent` with that message too. In a 401 it sends a refused
-delivery proof's own `Accept-Signature`, `helpers.PoPAcceptSignature`, when the refusal carries one,
-as `helpers.AcceptSignatureFor` now answers; before, it sent the RPC value or none. The rule and its
-token stay in the error that a `connectserver.WithOnReject` observer receives, so a server that
-wants them in its log sets that option. The Python SDK writes no 401 of its own, and the TypeScript
-Hono middleware answers fixed text, so neither changes.
+delivery proof refused as `bad_signature_agent` with the proof's own refusal without its cause,
+`helpers: delivery proof refused: bad_signature_agent`. In a 401 it sends a refused delivery proof's
+own `Accept-Signature`, `helpers.PoPAcceptSignature`, when the refusal carries one, as
+`helpers.AcceptSignatureFor` now answers; before, it sent the RPC value or none. The new
+`helpers.AnswerFor(err)` returns the error whose text that answer carries, so a Go server that
+verifies a request itself and writes its own refusal answers the same way. The rule and its token
+stay in the error that a `connectserver.WithOnReject` observer receives, so a server that wants them
+in its log sets that option. The Python SDK writes no 401 of its own, and the TypeScript Hono
+middleware answers fixed text, so neither changes.
 
 **Every tamper row of `multisig-chain-vectors.json` but one is derived from its untampered control
 (corpora and tests; no wire change).** The rows refused for a check past the member rule, a
