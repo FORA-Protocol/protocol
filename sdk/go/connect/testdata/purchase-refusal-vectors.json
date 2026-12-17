@@ -297,6 +297,46 @@
       "outcome": "refused:signature_agent_not_origin"
     },
     {
+      "name": "broker_execute_signature_agent_not_key_directory",
+      "verb": "broker_execute",
+      "requester": {
+        "id": "agent-1",
+        "domain": "agent.test"
+      },
+      "signer": true,
+      "signature_agent": "https://agent.test/",
+      "offers": [
+        {
+          "offer_id": "offer-a",
+          "exchange": "exchange-a.test",
+          "signature": "2208ad48b381af53c092f41aa4cf61790b603d2965e9234524c00920e9b3f275e66cf98343f587b15a8136557dceef5d6697b1948a2bf75d5b842ec322c54c02"
+        }
+      ],
+      "kind": "malformed",
+      "item": null,
+      "outcome": "refused:signature_agent_not_key_directory"
+    },
+    {
+      "name": "broker_execute_signature_agent_trailing_dot",
+      "verb": "broker_execute",
+      "requester": {
+        "id": "agent-1",
+        "domain": "agent.test"
+      },
+      "signer": true,
+      "signature_agent": "https://agent.test.",
+      "offers": [
+        {
+          "offer_id": "offer-a",
+          "exchange": "exchange-a.test",
+          "signature": "2208ad48b381af53c092f41aa4cf61790b603d2965e9234524c00920e9b3f275e66cf98343f587b15a8136557dceef5d6697b1948a2bf75d5b842ec322c54c02"
+        }
+      ],
+      "kind": "malformed",
+      "item": null,
+      "outcome": "refused:signature_agent_not_origin"
+    },
+    {
       "name": "broker_execute_requester_not_signer",
       "verb": "broker_execute",
       "requester": {

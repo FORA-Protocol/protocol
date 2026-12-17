@@ -13,11 +13,9 @@ package connect_test
 // has one fault: an input with several may be refused for any of them, and the SDKs may
 // differ there. The one row with two,
 // purchase-refusal#broker_execute_signature_agent_host_not_bare, pins a dependency, and
-// its comment says which and why. A refusal whose token only the Go client gives is not
-// a row: an https origin followed by another path is signature_agent_not_key_directory
-// in Go, whose reader takes Web Bot Auth -01 key directory URLs, and
-// signature_agent_not_origin in the ports, whose readers do not yet;
-// broker_execute_test.go covers the Go side.
+// its comment says which and why. A Broker purchase reads the Signature-Agent with the
+// reader its signer reads it with, so a value that names no key directory is refused
+// with that reader's token.
 //
 // A row without a signer still configures the Signature-Agent, because a Go client with
 // a signer and no Signature-Agent refuses every signed call, so the missing signer is the
@@ -90,6 +88,8 @@ func purchaseRefusalCases() []purchaseRefusalCase {
 		// domain, so the host is refused whatever requester.domain says.
 		{"broker_execute_signature_agent_host_not_bare", "broker_execute", agent, true, "https://agent_x.test", one},
 		{"broker_execute_signature_agent_not_https", "broker_execute", agent, true, "http://agent.test", one},
+		{"broker_execute_signature_agent_not_key_directory", "broker_execute", agent, true, "https://agent.test/", one},
+		{"broker_execute_signature_agent_trailing_dot", "broker_execute", agent, true, "https://agent.test.", one},
 		{"broker_execute_requester_not_signer", "broker_execute", elsewhere, true, harness.AgentDirectory, one},
 		ok("broker_execute_no_offers", "broker_execute", []*purchaseOffer{}),
 		ok("broker_execute_zero_offer_between", "broker_execute", []*purchaseOffer{offerA, nil, offerB}),
