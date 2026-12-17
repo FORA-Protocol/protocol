@@ -57,7 +57,6 @@ import {
 	withoutNonce,
 } from "./harness/requests.ts";
 import { expect, test } from "./harness/test.ts";
-import { type Observe, signOutcome, wba01It } from "./harness/wba01-pending.ts";
 
 // ---------------------------------------------------------------------------
 // Vector shapes (shared Go emitter output — the sole oracle).
@@ -117,17 +116,11 @@ async function expectForwardedAsVector(
 	expect(h["content-digest"]).toBe(`sha-256=:${stdBase64(fwdDigest)}:`);
 }
 
-// The pending-list registrations for the sign face of the two corpora replayed here.
-const signRequestRow = (row: string) => wba01It("sign-request-vectors", row, "sign");
-const multisigRow = (row: string) => wba01It("multisig-chain-vectors", row, "sign");
-
-// forwardedOnce returns the one request the transport forwarded and its headers, and
-// reports the Signature-Agent it carries to the pending list.
-function forwardedOnce(calls: Captured[], observe: Observe): { fwd: Captured; h: Record<string, string> } {
+// forwardedOnce returns the one request the transport forwarded and its headers.
+function forwardedOnce(calls: Captured[]): { fwd: Captured; h: Record<string, string> } {
 	expect(calls.length).toBe(1);
 	const fwd = calls[0] as Captured;
 	const h = fwd.init.headers ?? {};
-	observe(signOutcome(h[SIGNATURE_AGENT_EMITTED]));
 	return { fwd, h };
 }
 
@@ -146,37 +139,36 @@ describe("createSigningTransport replays the shared Go sign-request vectors byte
 	// The transport always signs with a nonce, so it replays only the vectors signed with
 	// one; the signRequest parity tests replay every vector.
 	for (const v of doc.vectors.filter((x) => x.nonce !== undefined)) {
-		signRequestRow(v.name)(
-			`${v.name}: transport stamps the Go oracle's Content-Digest/Signature-Input/Signature (nonce apart) AND forwards the body unmodified`,
-			async (observe, { keys }) => {
-				const { send, calls } = capturingSend();
-				const priv = (await keys.fromSeed(v.signer_seed_hex)).private;
+		test(`${v.name}: transport stamps the Go oracle's Content-Digest/Signature-Input/Signature (nonce apart) AND forwards the body unmodified`, async ({
+			keys,
+		}) => {
+			const { send, calls } = capturingSend();
+			const priv = (await keys.fromSeed(v.signer_seed_hex)).private;
 
-				// FIXED window per vector: reproduce the vector's created/expires;
-				// the default clockWindow(now) would drift the base.
-				const signing = createSigningTransport(send, {
-					privKey: priv,
-					keyid: v.keyid,
-					window: () => [v.created, v.expires] as [number, number],
-					signatureAgent: v.signature_agent,
-					appendOnly: v.append_only ?? false,
-				});
+			// FIXED window per vector: reproduce the vector's created/expires;
+			// the default clockWindow(now) would drift the base.
+			const signing = createSigningTransport(send, {
+				privKey: priv,
+				keyid: v.keyid,
+				window: () => [v.created, v.expires] as [number, number],
+				signatureAgent: v.signature_agent,
+				appendOnly: v.append_only ?? false,
+			});
 
-				const body = hexToBytes(v.body_hex);
-				await signing(v.url, {
-					method: v.method,
-					// Spelled the CONVENTIONAL HTTP way, deliberately differing in case from the
-					// lowercase key the signer emits. Every test here used to pass the one spelling
-					// that cannot collide, which is why a signed key landing BESIDE a caller's rather
-					// than replacing it went unseen through a whole green suite.
-					headers: { Authorization: v.authorization },
-					body,
-				});
+			const body = hexToBytes(v.body_hex);
+			await signing(v.url, {
+				method: v.method,
+				// Spelled the CONVENTIONAL HTTP way, deliberately differing in case from the
+				// lowercase key the signer emits. Every test here used to pass the one spelling
+				// that cannot collide, which is why a signed key landing BESIDE a caller's rather
+				// than replacing it went unseen through a whole green suite.
+				headers: { Authorization: v.authorization },
+				body,
+			});
 
-				const { fwd } = forwardedOnce(calls, observe);
-				await expectForwardedAsVector(fwd, v, body, priv);
-			},
-		);
+			const { fwd } = forwardedOnce(calls);
+			await expectForwardedAsVector(fwd, v, body, priv);
+		});
 	}
 });
 
@@ -191,52 +183,48 @@ describe("signOutbound returns the RFC 9421 header set byte-identical to the Go 
 	// The header core always signs with a nonce, so it replays only the vectors signed with
 	// one; the signRequest parity tests replay every vector.
 	for (const v of doc.vectors.filter((x) => x.nonce !== undefined)) {
-		signRequestRow(v.name)(
-			`${v.name}: header core matches the oracle (nonce apart), body returned unchanged`,
-			async (observe, { keys }) => {
-				const priv = (await keys.fromSeed(v.signer_seed_hex)).private;
-				const body = hexToBytes(v.body_hex);
-				const out = await signOutbound({
-					privKey: priv,
-					keyid: v.keyid,
-					method: v.method,
-					url: v.url,
-					body,
-					authorization: v.authorization,
-					signatureAgent: v.signature_agent,
-					window: () => [v.created, v.expires] as [number, number],
-					appendOnly: v.append_only ?? false,
-				});
-				observe(signOutcome(out.headers[SIGNATURE_AGENT_EMITTED]));
+		test(`${v.name}: header core matches the oracle (nonce apart), body returned unchanged`, async ({ keys }) => {
+			const priv = (await keys.fromSeed(v.signer_seed_hex)).private;
+			const body = hexToBytes(v.body_hex);
+			const out = await signOutbound({
+				privKey: priv,
+				keyid: v.keyid,
+				method: v.method,
+				url: v.url,
+				body,
+				authorization: v.authorization,
+				signatureAgent: v.signature_agent,
+				window: () => [v.created, v.expires] as [number, number],
+				appendOnly: v.append_only ?? false,
+			});
 
-				const l1 = await signVector(priv, v, requireNonce(out.headers["signature-input"] ?? ""));
-				expect(out.headers["content-digest"]).toBe(v.content_digest);
-				expect(withoutNonce(out.headers["signature-input"])).toBe(withoutNonce(v.signature_input));
-				expect(out.headers["signature-input"]).toBe(l1.signatureInput);
-				expect(out.headers.signature).toBe(l1.signature);
+			const l1 = await signVector(priv, v, requireNonce(out.headers["signature-input"] ?? ""));
+			expect(out.headers["content-digest"]).toBe(v.content_digest);
+			expect(withoutNonce(out.headers["signature-input"])).toBe(withoutNonce(v.signature_input));
+			expect(out.headers["signature-input"]).toBe(l1.signatureInput);
+			expect(out.headers.signature).toBe(l1.signature);
 
-				// The WHOLE emitted set, compared as a map rather than key by key.
-				//
-				// Every assertion above says what was SIGNED; emitted_headers says what is
-				// SENT, and the two are different claims. A verifier rebuilds the base from
-				// the request it received, so a covered value bound but never sent is not
-				// bound: it reads the covered names off signature-input, finds nothing under
-				// one of them, and refuses. A port that bound authorization and signature-agent
-				// and attached neither matched the oracle byte-for-byte on all three fields above
-				// and could not complete a single signed call.
-				//
-				// Membership assertions are what let that ship. A map comparison is what
-				// notices the next header to go missing.
-				expect(asEmitted(out.headers)).toEqual({
-					...v.emitted_headers,
-					"signature-input": [l1.signatureInput],
-					signature: [l1.signature],
-				});
+			// The WHOLE emitted set, compared as a map rather than key by key.
+			//
+			// Every assertion above says what was SIGNED; emitted_headers says what is
+			// SENT, and the two are different claims. A verifier rebuilds the base from
+			// the request it received, so a covered value bound but never sent is not
+			// bound: it reads the covered names off signature-input, finds nothing under
+			// one of them, and refuses. A port that bound authorization and signature-agent
+			// and attached neither matched the oracle byte-for-byte on all three fields above
+			// and could not complete a single signed call.
+			//
+			// Membership assertions are what let that ship. A map comparison is what
+			// notices the next header to go missing.
+			expect(asEmitted(out.headers)).toEqual({
+				...v.emitted_headers,
+				"signature-input": [l1.signatureInput],
+				signature: [l1.signature],
+			});
 
-				// Transport-neutral core forwards the body untouched.
-				expect(bytesEqual(out.body, body)).toBe(true);
-			},
-		);
+			// Transport-neutral core forwards the body untouched.
+			expect(bytesEqual(out.body, body)).toBe(true);
+		});
 	}
 });
 
@@ -269,49 +257,46 @@ describe("createSigningTransport append path mirrors the Go multi-signature vect
 	for (const { pointer, row: v } of namedCases("multisig-chain", multisigChainVectors, [
 		"positive_covering_two_nonce",
 	])) {
-		multisigRow(v.name)(
-			`${pointer}: the second signer's appendOnly transport matches the Go headers`,
-			async (observe, { keys }) => {
-				const h1 = v.hops[0] as MultisigHop;
-				const h2 = v.hops[1] as MultisigHop;
-				const body = hexToBytes(v.body_hex);
-				const second = (await keys.fromSeed(h2.seed_hex)).private;
-				const sig1 = await firstHop(v, (await keys.fromSeed(h1.seed_hex)).private);
+		test(`${pointer}: the second signer's appendOnly transport matches the Go headers`, async ({ keys }) => {
+			const h1 = v.hops[0] as MultisigHop;
+			const h2 = v.hops[1] as MultisigHop;
+			const body = hexToBytes(v.body_hex);
+			const second = (await keys.fromSeed(h2.seed_hex)).private;
+			const sig1 = await firstHop(v, (await keys.fromSeed(h1.seed_hex)).private);
 
-				const { send, calls } = capturingSend();
-				const signing = createSigningTransport(send, {
-					privKey: second,
-					keyid: h2.keyid,
-					window: () => [v.created, v.expires] as [number, number],
-					appendOnly: true,
-					coverPrevious: h2.cover_previous ?? false,
-					signatureAgent: h2.directory,
-				});
-				await signing(v.url, {
-					method: v.method,
-					headers: {
-						authorization: v.authorization,
-						[SignatureAgentHeader]: sig1.signatureAgent,
-						"content-digest": sig1.contentDigest,
-						"signature-input": sig1.signatureInput,
-						signature: sig1.signature,
-					},
-					body,
-				});
+			const { send, calls } = capturingSend();
+			const signing = createSigningTransport(send, {
+				privKey: second,
+				keyid: h2.keyid,
+				window: () => [v.created, v.expires] as [number, number],
+				appendOnly: true,
+				coverPrevious: h2.cover_previous ?? false,
+				signatureAgent: h2.directory,
+			});
+			await signing(v.url, {
+				method: v.method,
+				headers: {
+					authorization: v.authorization,
+					[SignatureAgentHeader]: sig1.signatureAgent,
+					"content-digest": sig1.contentDigest,
+					"signature-input": sig1.signatureInput,
+					signature: sig1.signature,
+				},
+				body,
+			});
 
-				const { fwd, h } = forwardedOnce(calls, observe);
-				// The agent's member is untouched and the second signer's is appended beside it.
-				expect(h[SIGNATURE_AGENT_EMITTED]).toBe(v.signature_agent);
-				// The second signature is the L1 appender's, for the nonce the transport minted; the
-				// agent's own signature is carried unchanged.
-				const nonce = requireNonce((h["signature-input"] ?? "").split(", sig2=")[1] ?? "");
-				expect(nonce, "the transport reused the vector's nonce").not.toBe(h2.nonce);
-				const appended = await l1Appended(v, h2, second, sig1, nonce);
-				expect(withoutNonce(h["signature-input"])).toBe(withoutNonce(v.signature_input));
-				expect(h["signature-input"]).toBe(appended.signatureInput);
-				expect(h.signature).toBe(appended.signature);
-				expect(bytesEqual(fwd.init.body, body)).toBe(true);
-			},
-		);
+			const { fwd, h } = forwardedOnce(calls);
+			// The agent's member is untouched and the second signer's is appended beside it.
+			expect(h[SIGNATURE_AGENT_EMITTED]).toBe(v.signature_agent);
+			// The second signature is the L1 appender's, for the nonce the transport minted; the
+			// agent's own signature is carried unchanged.
+			const nonce = requireNonce((h["signature-input"] ?? "").split(", sig2=")[1] ?? "");
+			expect(nonce, "the transport reused the vector's nonce").not.toBe(h2.nonce);
+			const appended = await l1Appended(v, h2, second, sig1, nonce);
+			expect(withoutNonce(h["signature-input"])).toBe(withoutNonce(v.signature_input));
+			expect(h["signature-input"]).toBe(appended.signatureInput);
+			expect(h.signature).toBe(appended.signature);
+			expect(bytesEqual(fwd.init.body, body)).toBe(true);
+		});
 	}
 });

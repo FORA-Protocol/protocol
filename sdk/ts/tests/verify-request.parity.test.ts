@@ -39,7 +39,6 @@ import {
 	type VerifyRequestRow,
 } from "./harness/requests.ts";
 import { expect, type Keys, test } from "./harness/test.ts";
-import { verifyOutcome, wba01It, wba01Owns } from "./harness/wba01-pending.ts";
 
 // A Go-emitted verify vector: a fully-formed request, the key the resolver serves for
 // resolver_keyid, the pinned clock, and the verdict. `signature_agent` is the
@@ -60,9 +59,6 @@ const LIVE_URL = `${BROKER_URL}/fora.v1.BrokerService/Fetch`;
 async function liveResolver(keys: Keys, directory = AGENT_DIRECTORY) {
 	return directoryResolver([{ directory, keyid: AGENT_KEY_ID, pub: (await keys.fromSeed(LIVE_SEED)).pub }]);
 }
-
-// The pending-list registration for the verify face of sign-request-vectors.json.
-const verifyRow = (row: string) => wba01It("sign-request-vectors", row, "verify");
 
 const signDoc = signRequestVectors as { vectors: SignRequestVector[] };
 const acceptDoc = acceptVerifyVectors as { vectors: VerifyVector[] };
@@ -121,28 +117,24 @@ function positiveVectors(): void {
 	// POSITIVE: every sign-request vector verifies when its key is published in the
 	// directory its member names, and the verdict reports that directory.
 	for (const v of signDoc.vectors) {
-		verifyRow(v.name)(
-			`${v.name}: oracle-signed request verifies and reports its directory`,
-			async (observe, { clock }) => {
-				const resolver = directoryResolver([
-					{ directory: v.signature_agent, keyid: v.keyid, pub: b64urlToBytes(v.pubkey_b64url) },
-				]);
-				const verdict = await verifyRequestServer({
-					method: v.method,
-					url: v.url,
-					body: hexToBytes(v.body_hex),
-					headers: headersFor({ ...v, signature_agent: v.emitted_headers["signature-agent"]?.[0] ?? "" }),
-					resolve: resolver,
-					replayStore: memoryReplayStore(),
-					now: clock(Math.floor((v.created + v.expires) / 2) * 1000).unix,
-				});
-				observe(verifyOutcome(verdict.valid, verdict.reason, verdict.acceptSignature));
-				// The key directory is the URL the Go signer wrote in the member it emitted.
-				const [keyDirectory] = memberValues(v.emitted_headers["signature-agent"]?.[0] ?? "");
-				expect(verdict).toEqual({ valid: true, keyid: v.keyid, signatureAgent: v.signature_agent, keyDirectory });
-				expect(resolver.calls).toEqual([[v.signature_agent, v.keyid]]);
-			},
-		);
+		test(`${v.name}: oracle-signed request verifies and reports its directory`, async ({ clock }) => {
+			const resolver = directoryResolver([
+				{ directory: v.signature_agent, keyid: v.keyid, pub: b64urlToBytes(v.pubkey_b64url) },
+			]);
+			const verdict = await verifyRequestServer({
+				method: v.method,
+				url: v.url,
+				body: hexToBytes(v.body_hex),
+				headers: headersFor({ ...v, signature_agent: v.emitted_headers["signature-agent"]?.[0] ?? "" }),
+				resolve: resolver,
+				replayStore: memoryReplayStore(),
+				now: clock(Math.floor((v.created + v.expires) / 2) * 1000).unix,
+			});
+			// The key directory is the URL the Go signer wrote in the member it emitted.
+			const [keyDirectory] = memberValues(v.emitted_headers["signature-agent"]?.[0] ?? "");
+			expect(verdict).toEqual({ valid: true, keyid: v.keyid, signatureAgent: v.signature_agent, keyDirectory });
+			expect(resolver.calls).toEqual([[v.signature_agent, v.keyid]]);
+		});
 	}
 	// POSITIVE: the forms WG-01 permits that the SDK never emits, and the limits' edges.
 	for (const v of acceptDoc.vectors) {
@@ -276,5 +268,3 @@ describe("sdk/ts single-sig server-verify mirrors the Go connectserver oracle", 
 	liveRoundTrip();
 	maxAgeClamp();
 });
-
-wba01Owns("sign-request-vectors", "verify");

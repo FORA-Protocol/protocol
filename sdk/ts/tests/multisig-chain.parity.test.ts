@@ -50,30 +50,17 @@ import {
 	verifyChain as verify,
 } from "./harness/requests.ts";
 import { expect, type Keys, test } from "./harness/test.ts";
-import { type Observe, signOutcome, verifyOutcome, wba01It, wba01Owns } from "./harness/wba01-pending.ts";
 
 // PER_SIGNATURE_CHAINS are the chains the per-signature MaxSignatureAge clamp runs over:
-// the WG-01 set, pending until the reader moves, and the covering pair in the bare-origin
-// form, which the reader verifies today.
+// the WG-01 set, and the covering pair in the bare-origin form, which the reader completes
+// to the well-known URL.
 const PER_SIGNATURE_CHAINS = ["positive_independent_two", "positive_covering_two_origin_form"];
-
-// outcomeOf is the verify face's outcome, as the pending list records it.
-function outcomeOf(verdict: { valid: boolean; reason?: string; acceptSignature?: string }): string {
-	return verifyOutcome(verdict.valid, verdict.reason, verdict.acceptSignature);
-}
-
-// reportVerdict reports the verdict to the pending list, then holds it to the row's outcome.
-function reportVerdict(v: MultisigChainVector, verdict: MultisigVerifyVerdict, observe: Observe): void {
-	observe(outcomeOf(verdict));
-	expect(corpusOutcome(verdict.valid, verdict.reason)).toBe(v.outcome);
-}
 
 /** The verdict of `v` when this port meets the row. A row its expected-failure entry lists is
  * checked against the outcome the entry records, and no verdict is returned. */
 async function ownVerdict(
 	v: MultisigChainVector,
 	clock: Parameters<typeof verify>[1],
-	observe: Observe,
 ): Promise<MultisigVerifyVerdict | undefined> {
 	const verdict = await verify(v, clock);
 	const pointer = `multisig-chain#${v.name}`;
@@ -81,7 +68,7 @@ async function ownVerdict(
 		expect(corpusOutcome(verdict.valid, verdict.reason)).toBe(expectedOutcome(pointer, v.outcome));
 		return undefined;
 	}
-	reportVerdict(v, verdict, observe);
+	expect(corpusOutcome(verdict.valid, verdict.reason)).toBe(v.outcome);
 	return verdict;
 }
 
@@ -110,10 +97,6 @@ async function signHops(keys: Keys, v: MultisigChainVector, authorization: strin
 }
 
 const byName = multisigChainRow;
-
-// The pending-list registrations for the two faces of this corpus.
-const verifyRow = (row: string) => wba01It("multisig-chain-vectors", row, "verify");
-const signRow = (row: string) => wba01It("multisig-chain-vectors", row, "sign");
 
 function coverageAndVerdicts(): void {
 	test("vector set covers the independent, covering, budget, coverage and directory cases", () => {
@@ -145,31 +128,25 @@ function coverageAndVerdicts(): void {
 	// The reject and accept cases, DERIVED from the corpus rather than hand-listed, so
 	// every row the emitter adds is driven the day it is committed.
 	for (const v of multisigChainVectors.filter((x) => x.outcome === ACCEPTED)) {
-		verifyRow(v.name)(
-			`${v.name} verifies and returns the Go-emitted keyids and directories`,
-			async (observe, { clock }) => {
-				const verdict = await ownVerdict(v, clock, observe);
-				if (verdict === undefined) return;
-				expect(verdict.valid, `${v.name}: ${verdict.reason}`).toBe(true);
-				expect(verdict.keyids).toEqual(v.expected_keyids);
-				expect(verdict.signatureAgents).toEqual(v.expected_directories);
-			},
-		);
+		test(`${v.name} verifies and returns the Go-emitted keyids and directories`, async ({ clock }) => {
+			const verdict = await ownVerdict(v, clock);
+			if (verdict === undefined) return;
+			expect(verdict.valid, `${v.name}: ${verdict.reason}`).toBe(true);
+			expect(verdict.keyids).toEqual(v.expected_keyids);
+			expect(verdict.signatureAgents).toEqual(v.expected_directories);
+		});
 	}
 
 	for (const v of multisigChainVectors.filter((x) => x.outcome !== ACCEPTED)) {
-		verifyRow(v.name)(
-			`${v.name} rejects with the Go-emitted reason and Accept-Signature`,
-			async (observe, { clock }) => {
-				const verdict = await ownVerdict(v, clock, observe);
-				if (verdict === undefined) return;
-				expect(verdict.valid).toBe(false);
-				expect(verdict).toBeRefused(rowRefusal(v.outcome));
-				// A refusal of a Signature-Agent form carries Accept-Signature, a tampered or
-				// misdirected signature does not, so a tamper row cannot pass on a form refusal.
-				expect(verdict.acceptSignature).toBe(v.expected_accept_signature);
-			},
-		);
+		test(`${v.name} rejects with the Go-emitted reason and Accept-Signature`, async ({ clock }) => {
+			const verdict = await ownVerdict(v, clock);
+			if (verdict === undefined) return;
+			expect(verdict.valid).toBe(false);
+			expect(verdict).toBeRefused(rowRefusal(v.outcome));
+			// A refusal of a Signature-Agent form carries Accept-Signature, a tampered or
+			// misdirected signature does not, so a tamper row cannot pass on a form refusal.
+			expect(verdict.acceptSignature).toBe(v.expected_accept_signature);
+		});
 	}
 }
 
@@ -188,11 +165,10 @@ function byteIdentity(): void {
 		(x) => RESIGNED.test(x.name) && !x.name.endsWith("_reordered") && namesKeyDirectories(x),
 	);
 	for (const v of resigned) {
-		signRow(v.name)(`${v.name}: signRequest + appendSignature reproduce the Go headers`, async (observe, { keys }) => {
+		test(`${v.name}: signRequest + appendSignature reproduce the Go headers`, async ({ keys }) => {
 			const authorization =
 				v.outcome === ACCEPTED ? (readHeader(headersFor(v), "authorization") ?? "") : v.authorization;
 			const signed = await signHops(keys, v, authorization);
-			observe(signOutcome(signed.signatureAgent));
 			expect(signed.signatureInput).toBe(v.signature_input);
 			expect(signed.signature).toBe(v.signature);
 			expect(signed.signatureAgent).toBe(v.signature_agent);
@@ -225,18 +201,16 @@ function byteIdentity(): void {
 }
 
 function appendRefusals(): void {
-	verifyRow("positive_covering_three")(
-		"tampering with the first signature breaks it and every signature covering it",
-		async (observe, { clock }) => {
-			const v = byName("positive_covering_three");
-			observe(outcomeOf(await verify(v, clock)));
-			const signature = v.signature.replace(/^sig1=:./, (m) =>
-				m.endsWith("A") ? `${m.slice(0, -1)}B` : `${m.slice(0, -1)}A`,
-			);
-			const verdict = await verify(v, clock, { ...headersFor(v), signature });
-			expect(verdict).toEqual({ valid: false, reason: "signature" });
-		},
-	);
+	test("tampering with the first signature breaks it and every signature covering it", async ({ clock }) => {
+		const v = byName("positive_covering_three");
+		// The control: the chain as signed verifies, so the refusal below comes from the tamper.
+		expect((await verify(v, clock)).valid).toBe(true);
+		const signature = v.signature.replace(/^sig1=:./, (m) =>
+			m.endsWith("A") ? `${m.slice(0, -1)}B` : `${m.slice(0, -1)}A`,
+		);
+		const verdict = await verify(v, clock, { ...headersFor(v), signature });
+		expect(verdict).toEqual({ valid: false, reason: "signature" });
+	});
 
 	describe("appendSignature refuses a label or a Signature-Agent it cannot extend", () => {
 		const v = byName("positive_independent_two");
@@ -312,27 +286,19 @@ for (const name of PER_SIGNATURE_CHAINS) {
 			});
 		}
 
-		verifyRow(name)("unbounded (undefined) accepts the chain's declared window", async (observe, { clock }) => {
+		test("unbounded (undefined) accepts the chain's declared window", async ({ clock }) => {
 			const verdict = await verifyWithMaxAge(clock, undefined);
-			observe(outcomeOf(verdict));
 			expect(verdict.valid).toBe(true);
 		});
 		// The chain first verifies at a maxAge equal to its window (the bound is
 		// inclusive), so the refusal one second below can only come from the clamp: a
 		// reader that refused the chain for any other reason fails the control.
-		verifyRow(name)(
-			"maxAge equal to the window is accepted, one second below is refused (signature)",
-			async (observe, { clock }) => {
-				const atBound = await verifyWithMaxAge(clock, window);
-				observe(outcomeOf(atBound));
-				expect(atBound.valid).toBe(true);
-				const verdict = await verifyWithMaxAge(clock, window - 1);
-				expect(verdict.valid).toBe(false);
-				expect(verdict).toBeRefused("signature");
-			},
-		);
+		test("maxAge equal to the window is accepted, one second below is refused (signature)", async ({ clock }) => {
+			const atBound = await verifyWithMaxAge(clock, window);
+			expect(atBound.valid).toBe(true);
+			const verdict = await verifyWithMaxAge(clock, window - 1);
+			expect(verdict.valid).toBe(false);
+			expect(verdict).toBeRefused("signature");
+		});
 	});
 }
-
-wba01Owns("multisig-chain-vectors", "verify");
-wba01Owns("multisig-chain-vectors", "sign");
