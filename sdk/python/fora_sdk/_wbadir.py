@@ -12,9 +12,7 @@ into the typed refusal, so this module imports nothing from it.
 
 from __future__ import annotations
 
-import ipaddress
-
-from ._hostref import HTTPS_PORT, MAX_PORT, MIN_PORT
+from ._hostref import HTTPS_PORT, MAX_PORT, MIN_PORT, _ip_literal_refusal
 
 #: The well-known path a Web Bot Auth key directory is served at (RFC 8615, registered by
 #: the Web Bot Auth draft). :mod:`fora_sdk.resolvers` exports it as ``WBA_DIRECTORY_PATH``.
@@ -73,7 +71,10 @@ def origin_refusal(s: str) -> str | None:
     if any(ord(c) >= _ASCII_HIGH or ord(c) < _ASCII_LOW or "A" <= c <= "Z" for c in rest):
         return "is not a lowercase ASCII origin"
     host, port, has_port = _split_host_port(rest)
-    if host is None or not (_is_ip(host) if ":" in host else _is_origin_host_name(host)):
+    if host is None:
+        return "is not a host[:port]"
+    bracketed = rest.startswith("[")
+    if (_ip_literal_refusal(host) is not None) if bracketed else not _is_origin_host_name(host):
         return "is not a host[:port]"
     return _port_refusal(port) if has_port else None
 
@@ -89,9 +90,9 @@ def _port_refusal(port: str) -> str | None:
 
 
 def _split_host_port(rest: str) -> tuple[str | None, str, bool]:
-    """Split ``host[:port]`` the way Go's URL parser does: a bracketed IPv6 literal, or a
-    host with at most one colon. Returns ``(None, "", False)`` for a value that is not
-    one."""
+    """Split ``host[:port]`` as Go's URL parser does: a bracketed literal, which
+    :func:`origin_refusal` holds to the bracket rule, or a host with at most one colon.
+    Returns ``(None, "", False)`` for a value that is not one."""
     if rest.startswith("["):
         close = rest.find("]")
         if close < 0:
@@ -106,14 +107,6 @@ def _split_host_port(rest: str) -> tuple[str | None, str, bool]:
     if ":" in port:
         return None, "", False
     return (host or None), port, colon == ":"
-
-
-def _is_ip(host: str) -> bool:
-    try:
-        ipaddress.ip_address(host)
-    except ValueError:
-        return False
-    return True
 
 
 def _is_origin_host_name(name: str) -> bool:

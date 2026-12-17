@@ -110,19 +110,13 @@ export function redactUserinfo(ref: string): string {
 	return ref;
 }
 
-/** Refuse brackets that enclose anything but an IPv6 address.
- *
- * Per RFC 3986 only an IPv6 address may be bracketed, and the oracle enforces it:
- * `netip.ParseAddr` must succeed AND the result must not be IPv4, so `[]`,
+/** isBracketedIpv6 reports whether `literal`, the text an authority's brackets enclose,
+ * is an IPv6 address. Per RFC 3986 only an IPv6 address may be bracketed, and the oracle
+ * enforces it: `netip.ParseAddr` must succeed AND the result must not be IPv4, so `[]`,
  * `[not-an-ip]`, `[1:2]` and `[127.0.0.1]` are all refused — the last as an "invalid
  * IP-literal", since a v4 address in brackets is a spelling no parser is obliged to
- * accept.
- *
- * Stripping the brackets without reading what is between them is what the platform
- * parsers this module replaces did NOT do: both of them validate the literal, so the
- * hand-rolled split had to take that job over with them. Left out, a value the oracle
- * refuses at the caller boundary is accepted here and only surfaces later as a
- * transport failure.
+ * accept. A host reference here and a Signature-Agent origin (core/wbadir.ts) read
+ * brackets by this one rule. Not on the package export map, so it stays in-repo.
  *
  * `new URL` is the validator, and this is NOT the reading the module header refuses.
  * The header refuses platform parsers because they NORMALIZE what they return —
@@ -132,12 +126,24 @@ export function redactUserinfo(ref: string): string {
  * An IPv6 grammar written out by hand is the alternative, and the shapes that catch
  * one out — `::ffff:0:127.0.0.1`, `64:ff9b::192.0.2.1`, `::1.2.3.4` — are exactly
  * where a port would drift. */
-function vetIpLiteral(ref: string, literal: string): void {
+export function isBracketedIpv6(literal: string): boolean {
 	try {
 		new URL(`https://[${literal}]`);
+		return true;
 	} catch {
-		throw invalidHost(ref, "brackets enclose no IP literal");
+		return false;
 	}
+}
+
+/** Refuse brackets that enclose anything but an IPv6 address (isBracketedIpv6).
+ *
+ * Stripping the brackets without reading what is between them is what the platform
+ * parsers this module replaces did NOT do: both of them validate the literal, so the
+ * hand-rolled split had to take that job over with them. Left out, a value the oracle
+ * refuses at the caller boundary is accepted here and only surfaces later as a
+ * transport failure. */
+function vetIpLiteral(ref: string, literal: string): void {
+	if (!isBracketedIpv6(literal)) throw invalidHost(ref, "brackets enclose no IP literal");
 }
 
 // An authority admits a CLOSED set of ASCII characters; everything outside it is

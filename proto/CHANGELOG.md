@@ -10,7 +10,9 @@ sends `sig1="https://<host>/.well-known/http-message-signatures-directory"`, and
 well-known URL as it is. A verifier accepts that URL, and a bare https origin read as naming it, in
 the dictionary form and in the legacy String form. It refuses another path, a query or a fragment as
 `signature_agent_not_key_directory`, and another scheme, a malformed authority or a host that ends
-in a dot as `signature_agent_not_origin`. It ignores a member that carries any parameter,
+in a dot as `signature_agent_not_origin`. A host in brackets must be an IPv6 address, as in Go:
+`https://[agent.example]` and `https://[192.0.2.1]`, which the Python and TypeScript origin checks
+accepted, are refused. It ignores a member that carries any parameter,
 `type=directory` included, so a signature whose covered member carries one is refused as
 `signature_agent_ignored`. The server faces still answer each of these with the reason `signature`
 and `Accept-Signature`, so their answer names no rule. In Python, `SignatureAgentRequiredError`,

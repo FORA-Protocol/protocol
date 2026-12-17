@@ -209,7 +209,8 @@ func wbaRefusedCases() []wbaCase {
 type wbaOriginCase struct{ name, value, refusal string }
 
 // wbaOriginCases are the values CheckHTTPSOrigin reads as the ASCII serialization of
-// an https origin, and the ones it refuses.
+// an https origin, and the ones it refuses. Brackets enclose an IPv6 address and
+// nothing else (RFC 3986 §3.2.2), which the bracketed cases pin.
 func wbaOriginCases() []wbaOriginCase {
 	no := wbadir.ReasonNotOrigin
 	return []wbaOriginCase{
@@ -241,6 +242,11 @@ func wbaOriginCases() []wbaOriginCase {
 		{"percent_escape", "https://agent.example%2F", no},
 		{"quote", `https://agent.example"`, no},
 		{"unclosed_bracket", "https://[::1", no},
+		{"empty_brackets", "https://[]", no},
+		{"bracketed_name", "https://[agent.example]", no},
+		{"bracketed_ipv4", "https://[192.0.2.1]", no},
+		{"bracketed_ipv4_before_two_colons", "https://[1.2.3.4::]", no},
+		{"bracketed_ipv4_part_with_leading_zero", "https://[::01.2.3.4]", no},
 	}
 }
 

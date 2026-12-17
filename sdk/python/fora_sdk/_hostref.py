@@ -313,14 +313,27 @@ def _parse_ref(ref: str) -> ParsedRef:
     return ParsedRef(host, hostname, port, had_scheme, scheme, has_userinfo)
 
 
-def _vet_ip_literal(ref: str, literal: str) -> None:
-    """Refuse brackets that enclose anything but an IPv6 address.
+def _ip_literal_refusal(literal: str) -> str | None:
+    """Why brackets cannot enclose ``literal``, or None when it is an IPv6 address.
 
     Per RFC 3986 only an IPv6 address may be bracketed, and the oracle enforces it:
     ``netip.ParseAddr`` must succeed AND the result must not be IPv4, so ``[]``,
     ``[not-an-ip]``, ``[1:2]`` and ``[127.0.0.1]`` are all refused — the last as an
     "invalid IP-literal", since a v4 address in brackets is a spelling no parser is
-    obliged to accept.
+    obliged to accept. A host reference here and a Signature-Agent origin
+    (:mod:`fora_sdk._wbadir`) read brackets by this one rule.
+    """
+    try:
+        parsed = ipaddress.ip_address(literal)
+    except ValueError:
+        return "brackets enclose no IP literal"
+    if not isinstance(parsed, ipaddress.IPv6Address):
+        return "brackets enclose an IPv4 literal"
+    return None
+
+
+def _vet_ip_literal(ref: str, literal: str) -> None:
+    """Refuse brackets that enclose anything but an IPv6 address (:func:`_ip_literal_refusal`).
 
     Stripping the brackets without reading what is between them is what the platform
     parsers this module replaces did NOT do: both of them validate the literal, so
@@ -328,12 +341,9 @@ def _vet_ip_literal(ref: str, literal: str) -> None:
     oracle refuses at the caller boundary is accepted here and only surfaces later
     as a transport failure.
     """
-    try:
-        parsed = ipaddress.ip_address(literal)
-    except ValueError:
-        raise _invalid_host(ref, "brackets enclose no IP literal") from None
-    if not isinstance(parsed, ipaddress.IPv6Address):
-        raise _invalid_host(ref, "brackets enclose an IPv4 literal")
+    why = _ip_literal_refusal(literal)
+    if why is not None:
+        raise _invalid_host(ref, why)
 
 
 def _split_host(ref: str, host: str) -> tuple[str, str]:

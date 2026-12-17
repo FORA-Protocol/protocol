@@ -10,7 +10,7 @@
 // entry point of the package; the public names it holds are re-exported by the entry points that use
 // them.
 
-import { redactUserinfo } from "../src/host-ref.ts";
+import { isBracketedIpv6, redactUserinfo } from "../src/host-ref.ts";
 import { HTTPS_DEFAULT_PORT, MAX_PORT, MIN_PORT } from "../src/ports.ts";
 
 /** The well-known path a Web Bot Auth key directory is served at (RFC 8615, registered by the Web
@@ -121,7 +121,8 @@ export function originRefusal(s: string): string | undefined {
 	const split = splitHostPort(rest);
 	if (split === undefined || split.host === "") return "is not a host[:port]";
 	const { host, port } = split;
-	if (host.includes(":") ? !isIPv6(host) : !isOriginHostName(host)) return "is not a host[:port]";
+	const bracketed = rest.startsWith("[");
+	if (bracketed ? !isBracketedIpv6(host) : !isOriginHostName(host)) return "is not a host[:port]";
 	return port === undefined ? undefined : portRefusal(port);
 }
 
@@ -138,8 +139,8 @@ function portRefusal(port: string): string | undefined {
 	return n === HTTPS_DEFAULT_PORT ? "spells out the default port" : undefined;
 }
 
-// splitHostPort separates host from port the way a URL authority does: a bracketed IPv6
-// literal, or a host with at most one colon. port is "" for a trailing colon and
+// splitHostPort separates host from port as a URL authority does: a bracketed literal,
+// which originRefusal holds to the bracket rule, or a host with at most one colon. port is "" for a trailing colon and
 // undefined when there is no colon at all.
 function splitHostPort(rest: string): { host: string; port: string | undefined } | undefined {
 	if (rest.startsWith("[")) {
@@ -160,33 +161,4 @@ function splitHostPort(rest: string): { host: string; port: string | undefined }
 function isOriginHostName(name: string): boolean {
 	if (name === "" || name.startsWith(".") || name.endsWith(".") || name.includes("..")) return false;
 	return /^[a-z0-9._-]+$/.test(name);
-}
-
-// isIPv6 reports whether s is an IPv6 address in text form: eight 16-bit hex groups, or
-// fewer around a single "::", the last two optionally written as a dotted IPv4 address.
-function isIPv6(s: string): boolean {
-	const halves = s.split("::");
-	if (halves.length > 2) return false;
-	const groups = (part: string): string[] => (part === "" ? [] : part.split(":"));
-	const head = groups(halves[0] ?? "");
-	const tail = halves.length === 2 ? groups(halves[1] ?? "") : [];
-	const all = [...head, ...tail];
-	let count = 0;
-	for (let i = 0; i < all.length; i += 1) {
-		const g = all[i] as string;
-		if (i === all.length - 1 && g.includes(".")) {
-			if (!isIPv4(g)) return false;
-			count += 2;
-		} else if (/^[0-9a-f]{1,4}$/.test(g)) {
-			count += 1;
-		} else {
-			return false;
-		}
-	}
-	return halves.length === 2 ? count < 8 : count === 8;
-}
-
-function isIPv4(s: string): boolean {
-	const parts = s.split(".");
-	return parts.length === 4 && parts.every((p) => /^[0-9]{1,3}$/.test(p) && Number(p) <= 255);
 }

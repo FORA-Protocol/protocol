@@ -814,6 +814,31 @@
       "name": "unclosed_bracket",
       "value": "https://[::1",
       "outcome": "refused:signature_agent_not_origin"
+    },
+    {
+      "name": "empty_brackets",
+      "value": "https://[]",
+      "outcome": "refused:signature_agent_not_origin"
+    },
+    {
+      "name": "bracketed_name",
+      "value": "https://[agent.example]",
+      "outcome": "refused:signature_agent_not_origin"
+    },
+    {
+      "name": "bracketed_ipv4",
+      "value": "https://[192.0.2.1]",
+      "outcome": "refused:signature_agent_not_origin"
+    },
+    {
+      "name": "bracketed_ipv4_before_two_colons",
+      "value": "https://[1.2.3.4::]",
+      "outcome": "refused:signature_agent_not_origin"
+    },
+    {
+      "name": "bracketed_ipv4_part_with_leading_zero",
+      "value": "https://[::01.2.3.4]",
+      "outcome": "refused:signature_agent_not_origin"
     }
   ]
 }
