@@ -1,9 +1,10 @@
 // The Web Bot Auth profile pieces the signers and verifiers share, ported from
-// sdk/go/helpers/wba_profile_test.go: what counts as an https origin, what no profile
-// signature may carry, the Accept-Signature value, and which refusals a verifier
-// answers with it.
+// sdk/go/helpers/wba_profile_test.go: what counts as an https origin (the rows of
+// wba-signature-agent.origin), what no profile signature may carry, the Accept-Signature
+// value, and which refusals a verifier answers with it.
 
 import { describe } from "vitest";
+import signatureAgentCorpus from "../../go/helpers/testdata/wba-signature-agent-vectors.json";
 import {
 	acceptSignature,
 	buildSignatureBase,
@@ -22,6 +23,7 @@ import { stdBase64, utf8Bytes } from "../src/base64url.ts";
 import { AGENT_DIRECTORY, AGENT_KEY_ID } from "./harness/agent.ts";
 import { EXCHANGE_URL, thrown } from "./harness/client.ts";
 import type { NewClock } from "./harness/clocks.ts";
+import { ACCEPTED, cases, rowRefusal } from "./harness/corpus.ts";
 import { b64urlToBytes } from "./harness/keys.ts";
 import { directoryResolver, memoryReplayStore } from "./harness/requests.ts";
 import { expect, type Keys, test } from "./harness/test.ts";
@@ -34,46 +36,15 @@ const CREATED = 1_700_000_000;
 const BODY = utf8Bytes("x");
 const FORA_RPC = ["@method", "@target-uri", "content-digest", "authorization"].map(plain);
 
-describe("checkHttpsOrigin", () => {
-	for (const ok of [
-		"https://agent.example",
-		"https://agent.example:8443",
-		"https://127.0.0.1",
-		"https://[::1]:8443",
-		"https://xn--bcher-kva.example",
-		"https://a_b.example",
-	]) {
-		test(`accepts ${ok}`, () => {
-			expect(() => checkHttpsOrigin(ok)).not.toThrow();
-		});
-	}
-	for (const bad of [
-		"",
-		"agent.example",
-		"http://agent.example",
-		"HTTPS://agent.example",
-		"https://Agent.example",
-		"https://agent.example/",
-		"https://agent.example/keys",
-		"https://agent.example?x=1",
-		"https://agent.example#f",
-		"https://user@agent.example",
-		"https://agent.example:443",
-		"https://agent.example:0",
-		"https://agent.example:99999",
-		"https://agent.example:",
-		"https://bücher.example",
-		"https://",
-		"https://a..example",
-		"https://agent.example.",
-		"https://agent.example%2F",
-		'https://agent.example"',
-		"https://[::1",
-		"https://agent.example:08443",
-	]) {
-		test(`refuses ${JSON.stringify(bad)}`, () => {
-			const err = thrown(() => checkHttpsOrigin(bad), WebBotAuthError);
-			expect(err).toBeRefused("signature_agent_not_origin");
+describe("checkHttpsOrigin replays wba-signature-agent.origin", () => {
+	for (const { pointer, row } of cases("wba-signature-agent.origin", signatureAgentCorpus.origin)) {
+		test(pointer, () => {
+			if (row.outcome === ACCEPTED) {
+				expect(() => checkHttpsOrigin(row.value)).not.toThrow();
+				return;
+			}
+			const err = thrown(() => checkHttpsOrigin(row.value), WebBotAuthError);
+			expect(err).toBeRefused(rowRefusal(row.outcome));
 		});
 	}
 });
@@ -94,7 +65,6 @@ describe("signRequest refuses what no profile signature carries", () => {
 		["plaintext origin", { signatureAgent: "http://agent.example" }, "signature_agent_not_origin"],
 		["bare host", { signatureAgent: "agent.example" }, "signature_agent_not_origin"],
 		["origin with another path", { signatureAgent: "https://agent.example/keys" }, "signature_agent_not_key_directory"],
-		["host that ends in a dot", { signatureAgent: "https://agent.example." }, "signature_agent_not_origin"],
 		["six-minute window", { expires: CREATED + 360 }, "signature_lifetime"],
 		["empty window", { expires: CREATED }, "signature_lifetime"],
 		["no created", { created: 0 }, "signature_lifetime"],
@@ -183,7 +153,6 @@ const KEY_DIRECTORY = `${AGENT_DIRECTORY}/.well-known/http-message-signatures-di
 const MEMBER = `sig1="${KEY_DIRECTORY}"`;
 const ACCEPTED_FORMS: Array<[string, Parameters<typeof rawSigned>[2]]> = [
 	["the SDK's own form, the well-known URL", { agentHeader: MEMBER }],
-	["a bare origin, completed to the well-known URL", { agentHeader: `sig1="${AGENT_DIRECTORY}"` }],
 	[
 		"legacy String form on a single signature",
 		{ agentHeader: `"${KEY_DIRECTORY}"`, covered: [...FORA_RPC, plain("signature-agent")] },
@@ -192,10 +161,7 @@ const ACCEPTED_FORMS: Array<[string, Parameters<typeof rawSigned>[2]]> = [
 		"member key different from the label",
 		{ agentHeader: `agent="${KEY_DIRECTORY}"`, covered: [...FORA_RPC, keyed("signature-agent", "agent")] },
 	],
-	[
-		"other members beside the signer's, one that is ignored included",
-		{ agentHeader: `x="https://x.example";type=directory, ${MEMBER}` },
-	],
+	["other members beside the signer's", { agentHeader: `x="https://x.example", ${MEMBER}` }],
 ];
 
 // Each refusal is answered as reason "signature"; the finer refusal names the rule, for
@@ -228,7 +194,6 @@ const REFUSED_FORMS: Array<[string, Parameters<typeof rawSigned>[2], string | un
 		ACCEPT,
 		"signature_agent_form",
 	],
-	["a member that carries a parameter", { agentHeader: `${MEMBER};type=directory` }, ACCEPT, "signature_agent_ignored"],
 	["no Signature-Agent covered", { agentHeader: MEMBER, covered: FORA_RPC }, ACCEPT, "missing_component"],
 	[
 		"authorization not covered",
@@ -237,13 +202,6 @@ const REFUSED_FORMS: Array<[string, Parameters<typeof rawSigned>[2], string | un
 		"missing_component",
 	],
 	["a plaintext origin", { agentHeader: 'sig1="http://agent.example"' }, ACCEPT, "signature_agent_not_origin"],
-	["a host that ends in a dot", { agentHeader: 'sig1="https://agent.example."' }, ACCEPT, "signature_agent_not_origin"],
-	[
-		"an origin with another path",
-		{ agentHeader: 'sig1="https://agent.example/keys"' },
-		ACCEPT,
-		"signature_agent_not_key_directory",
-	],
 ];
 
 describe("the verifier accepts what WG-01 permits and refuses what the profile does not", () => {

@@ -18,7 +18,9 @@ package helpers
 // REAL Go verifier disagrees with it: the corpus is derived, never hand-typed.
 //
 // The signer section pins what a signer configured with a value sends: every
-// signing path completes an origin to its well-known URL. core's corpus test
+// signing path completes an origin to its well-known URL. The origin section pins
+// what CheckHTTPSOrigin reads as the ASCII serialization of an https origin, the
+// check every reader of a value applies to the origin it names. core's corpus test
 // replays every row through the real transport, and connect's drives the refused
 // rows through the client.
 //
@@ -55,6 +57,7 @@ type wbaSignatureAgentDoc struct {
 	Draft   string                    `json:"draft"`
 	Vectors []wbaSignatureAgentVector `json:"vectors"`
 	Signer  []vectorio.WBASignerRow   `json:"signer"`
+	Origin  []vectorio.WBAOriginRow   `json:"origin"`
 }
 
 // wbaWellKnown is the key directory URL served from negAgent.

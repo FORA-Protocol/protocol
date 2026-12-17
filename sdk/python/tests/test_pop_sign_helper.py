@@ -169,20 +169,11 @@ def test_sign_agent_binding_refuses_control_bytes_in_the_url(url: str, agent: Ag
         ({"signature_agent": ""}, SignatureAgentRequiredError),
         ({"signature_agent": "https://agent.example/"}, SignatureAgentNotKeyDirectoryError),
         ({"signature_agent": "http://agent.example"}, SignatureAgentNotOriginError),
-        ({"signature_agent": "https://agent.example."}, SignatureAgentNotOriginError),
         ({"created": 100, "expires": 401}, SignatureLifetimeError),
         ({"created": 100, "expires": 100}, SignatureLifetimeError),
         ({"nonce": "not base64url!"}, InvalidNonceError),
     ],
-    ids=[
-        "no_directory",
-        "directory_with_path",
-        "plain_http",
-        "trailing_dot",
-        "too_long",
-        "empty",
-        "bad_nonce",
-    ],
+    ids=["no_directory", "directory_with_path", "plain_http", "too_long", "empty", "bad_nonce"],
 )
 def test_sign_agent_binding_refuses_what_no_profile_proof_carries(
     overrides: dict[str, Any], error: type[Exception]

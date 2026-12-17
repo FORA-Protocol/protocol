@@ -673,5 +673,147 @@
       "configured": "https://agent.example#k",
       "outcome": "refused:signature_agent_not_key_directory"
     }
+  ],
+  "origin": [
+    {
+      "name": "host",
+      "value": "https://agent.example",
+      "outcome": "accepted"
+    },
+    {
+      "name": "host_with_port",
+      "value": "https://agent.example:8443",
+      "outcome": "accepted"
+    },
+    {
+      "name": "ipv4",
+      "value": "https://127.0.0.1",
+      "outcome": "accepted"
+    },
+    {
+      "name": "ipv6_with_port",
+      "value": "https://[::1]:8443",
+      "outcome": "accepted"
+    },
+    {
+      "name": "a_label",
+      "value": "https://xn--bcher-kva.example",
+      "outcome": "accepted"
+    },
+    {
+      "name": "underscore",
+      "value": "https://a_b.example",
+      "outcome": "accepted"
+    },
+    {
+      "name": "empty",
+      "value": "",
+      "outcome": "refused:signature_agent_not_origin"
+    },
+    {
+      "name": "no_scheme",
+      "value": "agent.example",
+      "outcome": "refused:signature_agent_not_origin"
+    },
+    {
+      "name": "http",
+      "value": "http://agent.example",
+      "outcome": "refused:signature_agent_not_origin"
+    },
+    {
+      "name": "uppercase_scheme",
+      "value": "HTTPS://agent.example",
+      "outcome": "refused:signature_agent_not_origin"
+    },
+    {
+      "name": "uppercase_host",
+      "value": "https://Agent.example",
+      "outcome": "refused:signature_agent_not_origin"
+    },
+    {
+      "name": "trailing_slash",
+      "value": "https://agent.example/",
+      "outcome": "refused:signature_agent_not_origin"
+    },
+    {
+      "name": "path",
+      "value": "https://agent.example/keys",
+      "outcome": "refused:signature_agent_not_origin"
+    },
+    {
+      "name": "query",
+      "value": "https://agent.example?x=1",
+      "outcome": "refused:signature_agent_not_origin"
+    },
+    {
+      "name": "fragment",
+      "value": "https://agent.example#f",
+      "outcome": "refused:signature_agent_not_origin"
+    },
+    {
+      "name": "userinfo",
+      "value": "https://user@agent.example",
+      "outcome": "refused:signature_agent_not_origin"
+    },
+    {
+      "name": "default_port",
+      "value": "https://agent.example:443",
+      "outcome": "refused:signature_agent_not_origin"
+    },
+    {
+      "name": "port_zero",
+      "value": "https://agent.example:0",
+      "outcome": "refused:signature_agent_not_origin"
+    },
+    {
+      "name": "port_out_of_range",
+      "value": "https://agent.example:99999",
+      "outcome": "refused:signature_agent_not_origin"
+    },
+    {
+      "name": "empty_port",
+      "value": "https://agent.example:",
+      "outcome": "refused:signature_agent_not_origin"
+    },
+    {
+      "name": "port_with_leading_zero",
+      "value": "https://agent.example:08443",
+      "outcome": "refused:signature_agent_not_origin"
+    },
+    {
+      "name": "non_ascii_host",
+      "value": "https://bücher.example",
+      "outcome": "refused:signature_agent_not_origin"
+    },
+    {
+      "name": "no_host",
+      "value": "https://",
+      "outcome": "refused:signature_agent_not_origin"
+    },
+    {
+      "name": "empty_label",
+      "value": "https://a..example",
+      "outcome": "refused:signature_agent_not_origin"
+    },
+    {
+      "name": "trailing_dot",
+      "value": "https://agent.example.",
+      "outcome": "refused:signature_agent_not_origin"
+    },
+    {
+      "name": "percent_escape",
+      "value": "https://agent.example%2F",
+      "outcome": "refused:signature_agent_not_origin"
+    },
+    {
+      "name": "quote",
+      "value": "https://agent.example\"",
+      "outcome": "refused:signature_agent_not_origin"
+    },
+    {
+      "name": "unclosed_bracket",
+      "value": "https://[::1",
+      "outcome": "refused:signature_agent_not_origin"
+    }
   ]
 }

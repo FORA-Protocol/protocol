@@ -3,10 +3,11 @@ accepts, and the Accept-Signature answer — the Python port of the Go oracle's
 sdk/go/helpers/wba_profile_test.go.
 
 The byte-level contract is pinned by the shared corpora elsewhere (sign-request,
-verify-request-neg, verify-request-accept, multisig-chain). This suite pins the rules
-those corpora cannot show on their own: the https-origin check case by case, every
-sign-side refusal raising its typed error before anything is signed, and the verdict
-the pure verifier returns for each profile refusal.
+verify-request-neg, verify-request-accept, multisig-chain), and the https-origin check
+case by case by wba-signature-agent.origin, which the first test below replays. This
+suite pins the rules those corpora cannot show on their own: every sign-side refusal
+raising its typed error before anything is signed, and the verdict the pure verifier
+returns for each profile refusal.
 """
 
 from __future__ import annotations
@@ -15,6 +16,7 @@ from typing import TYPE_CHECKING, Any
 
 import pytest
 from harness.clocks import SIGNED_AT
+from harness.corpus import ACCEPTED, outcome_of
 from harness.exchange import DISCOVER_URL
 
 from fora_sdk import (
@@ -30,6 +32,7 @@ from fora_sdk import (
     SignOptions,
     accept_signature,
     check_https_origin,
+    refusal_reason,
 )
 from fora_sdk.httpsig import SignedRequest, VerifiedRequest, sign_request, verify_request
 
@@ -43,50 +46,15 @@ _BODY = b'{"ver":"1.0"}'
 
 # --- check_https_origin -------------------------------------------------------------
 
-_ORIGINS_ACCEPTED = [
-    "https://agent.example",
-    "https://agent.example:8443",
-    "https://127.0.0.1",
-    "https://[::1]:8443",
-    "https://xn--bcher-kva.example",
-    "https://a_b.example",
-]
 
-_ORIGINS_REFUSED = [
-    "",
-    "agent.example",
-    "http://agent.example",
-    "HTTPS://agent.example",
-    "https://Agent.example",
-    "https://agent.example/",
-    "https://agent.example/keys",
-    "https://agent.example?x=1",
-    "https://agent.example#f",
-    "https://user@agent.example",
-    "https://agent.example:443",
-    "https://agent.example:0",
-    "https://agent.example:99999",
-    "https://agent.example:",
-    "https://bücher.example",
-    "https://",
-    "https://a..example",
-    "https://agent.example.",
-    "https://agent.example%2F",
-    'https://agent.example"',
-    "https://[::1",
-    "https://agent.example:08443",
-]
-
-
-@pytest.mark.parametrize("origin", _ORIGINS_ACCEPTED)
-def test_check_https_origin_accepts_an_origin(origin: str) -> None:
-    check_https_origin(origin)
-
-
-@pytest.mark.parametrize("origin", _ORIGINS_REFUSED)
-def test_check_https_origin_refuses_anything_else(origin: str) -> None:
-    with pytest.raises(SignatureAgentNotOriginError):
-        check_https_origin(origin)
+@pytest.mark.corpus("wba-signature-agent.origin")
+def test_check_https_origin_replays_the_oracle(row: dict[str, Any]) -> None:
+    try:
+        check_https_origin(str(row["value"]))
+    except SignatureAgentNotOriginError as exc:
+        assert outcome_of(False, refusal_reason(exc)) == row["outcome"]
+    else:
+        assert row["outcome"] == ACCEPTED
 
 
 # --- sign-side refusals -------------------------------------------------------------
@@ -111,7 +79,6 @@ def _sign(agent: Agent, **overrides: object) -> SignedRequest:
         ({"signature_agent": ""}, SignatureAgentRequiredError),
         ({"signature_agent": "agent.example"}, SignatureAgentNotOriginError),
         ({"signature_agent": "https://agent.example/"}, SignatureAgentNotKeyDirectoryError),
-        ({"signature_agent": "https://agent.example."}, SignatureAgentNotOriginError),
         ({"created": 0}, SignatureLifetimeError),
         ({"expires": SIGNED_AT}, SignatureLifetimeError),
         ({"expires": SIGNED_AT - 1}, SignatureLifetimeError),
@@ -124,7 +91,6 @@ def _sign(agent: Agent, **overrides: object) -> SignedRequest:
         "no_directory",
         "bare_host",
         "trailing_slash",
-        "trailing_dot",
         "no_created",
         "zero_window",
         "negative_window",

@@ -87,10 +87,11 @@ type PopRow struct {
 }
 
 // WBASignatureAgentFile is the Web Bot Auth -01 Signature-Agent corpus under
-// sdk/go/helpers/testdata. The tests of more than one package read its two lists:
-// the helpers emitter renders both, the connect and core replays read the signer
-// list through WBASigners, and the connectserver replay and the helpers
-// delivery-proof test read the refused verifier rows through WBARefusals.
+// sdk/go/helpers/testdata. The tests of more than one package read its lists: the
+// helpers emitter renders all three, the connect and core replays read the signer
+// list through WBASigners, the connectserver replay and the helpers delivery-proof
+// test read the refused verifier rows through WBARefusals, and the helpers replay of
+// CheckHTTPSOrigin reads the origin list through WBAOrigins.
 const WBASignatureAgentFile = "wba-signature-agent-vectors.json"
 
 // VerifyWire is the request a verify vector carries on the wire: the scalar header
@@ -232,6 +233,20 @@ type WBASignerRow struct {
 // testdata directory. A list with no row is an error: a replay over it would check
 // nothing.
 func WBASigners(dir fs.FS) ([]WBASignerRow, error) { return wbaList[WBASignerRow](dir, "signer") }
+
+// WBAOriginRow is one origin case of WBASignatureAgentFile: a value, and whether
+// CheckHTTPSOrigin reads it as the ASCII serialization of an https origin.
+type WBAOriginRow struct {
+	Name  string `json:"name"`
+	Value string `json:"value"`
+	// Outcome is "accepted", or "refused:signature_agent_not_origin".
+	Outcome string `json:"outcome"`
+}
+
+// WBAOrigins reads the origin list of WBASignatureAgentFile in dir, the helpers
+// testdata directory. A list with no row is an error: a replay over it would check
+// nothing.
+func WBAOrigins(dir fs.FS) ([]WBAOriginRow, error) { return wbaList[WBAOriginRow](dir, "origin") }
 
 // wbaList reads the list named list of WBASignatureAgentFile in dir, and refuses
 // an empty one.

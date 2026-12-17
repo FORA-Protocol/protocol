@@ -11,6 +11,7 @@ import (
 	"crypto/ed25519"
 	"errors"
 	"net/http"
+	"os"
 	"strings"
 	"testing"
 	"time"
@@ -135,30 +136,25 @@ func TestSignRequest_refusesWhatNoProfileSignatureCarries(t *testing.T) {
 	}
 }
 
-// TestCheckHTTPSOrigin pins what counts as the ASCII serialization of an https
-// origin, the origin a Signature-Agent key directory is served from.
+// TestCheckHTTPSOrigin replays wba-signature-agent.origin: what counts as the ASCII
+// serialization of an https origin, the origin a Signature-Agent key directory is
+// served from. A refused value's error carries the row's token and matches
+// helpers.ErrSignatureAgentNotOrigin.
 func TestCheckHTTPSOrigin(t *testing.T) {
-	for _, ok := range []string{
-		"https://agent.example", "https://agent.example:8443", "https://127.0.0.1",
-		"https://[::1]:8443", "https://xn--bcher-kva.example", "https://a_b.example",
-	} {
-		if err := helpers.CheckHTTPSOrigin(ok); err != nil {
-			t.Errorf("CheckHTTPSOrigin(%q) = %v, want accepted", ok, err)
-		}
+	rows, err := vectorio.WBAOrigins(os.DirFS("testdata"))
+	if err != nil {
+		t.Fatal(err)
 	}
-	for _, bad := range []string{
-		"", "agent.example", "http://agent.example", "HTTPS://agent.example", "https://Agent.example",
-		"https://agent.example/", "https://agent.example/keys", "https://agent.example?x=1",
-		"https://agent.example#f", "https://user@agent.example", "https://agent.example:443",
-		"https://agent.example:0", "https://agent.example:99999", "https://agent.example:",
-		"https://bücher.example", "https://", "https://a..example", "https://agent.example%2F",
-		`https://agent.example"`, "https://[::1", "https://agent.example:08443", "https://agent.example.",
-	} {
-		err := helpers.CheckHTTPSOrigin(bad)
-		if helpers.RefusalReason(err) != "signature_agent_not_origin" || !errors.Is(err, helpers.ErrSignatureAgentNotOrigin) {
-			t.Errorf("CheckHTTPSOrigin(%q) = %v, want refused:signature_agent_not_origin, matching "+
-				"helpers.ErrSignatureAgentNotOrigin", bad, err)
-		}
+	for _, r := range rows {
+		t.Run(r.Name, func(t *testing.T) {
+			err := helpers.CheckHTTPSOrigin(r.Value)
+			if got := helpers.CorpusOutcomeForTest(t, "wba-signature-agent.origin#"+r.Name, err); got != r.Outcome {
+				t.Fatalf("CheckHTTPSOrigin(%q) = %v, want %s", r.Value, err, r.Outcome)
+			}
+			if err != nil && !errors.Is(err, helpers.ErrSignatureAgentNotOrigin) {
+				t.Errorf("CheckHTTPSOrigin(%q) = %v, which is not helpers.ErrSignatureAgentNotOrigin", r.Value, err)
+			}
+		})
 	}
 }
 

@@ -32,7 +32,10 @@ and `VerifiedSignature` gain `keyDirectory`. A delivery proof is still refused a
 `bad_signature_agent` for every refused member. `PopResult` gains `refusal`, that member rule's
 token, which is for the verifier's log, and `key_directory` (`keyDirectory` in TypeScript), the URL
 an accepted proof names. `pop-vectors.json` records the member rule's token in a new column,
-`expected_member_refusal`, which the three SDKs replay, and gains `pop#member_trailing_dot`. A
+`expected_member_refusal`, which the three SDKs replay, and gains `pop#member_trailing_dot`.
+`wba-signature-agent-vectors.json` gains a third list, `wba-signature-agent.origin`: the values
+`CheckHTTPSOrigin`, `check_https_origin` and `checkHttpsOrigin` read as an https origin or refuse,
+in place of the copy each SDK's tests kept. A
 Broker purchase reads its signer's `Signature-Agent` with the signer's reader in all three SDKs and
 reports that reader's token: `purchase-refusal-vectors.json` gains
 `purchase-refusal#broker_execute_signature_agent_not_key_directory` and
