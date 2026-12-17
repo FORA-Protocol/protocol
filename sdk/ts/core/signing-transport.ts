@@ -116,7 +116,7 @@ export interface SignedOutbound {
  * SignedOutbound sibling). It orchestrates the parity-locked primitives:
  * appendSignature when appendOnly is set OR a prior Signature is present, signRequest
  * otherwise. Throws, before anything is signed, when the signer's directory is missing
- * or not an https origin, the window is longer than MAX_SIGNATURE_LIFETIME, or the
+ * or names no key directory, the window is longer than MAX_SIGNATURE_LIFETIME, or the
  * prior Signature-Agent cannot take another member (WebBotAuthError).
  *
  * It returns EVERY covered header at the value that entered the signature base, empty

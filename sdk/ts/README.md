@@ -74,14 +74,15 @@ own client, which signs the bytes you give it, and is read with `checkStrict`. A
 SDK does not add is added in your own transport, below the signer.
 
 Requests are signed under the Web Bot Auth profile of RFC 9421
-(draft-ietf-webbotauth-httpsig-protocol-00). A signature covers `@method`, `@target-uri`,
+(draft-ietf-webbotauth-httpsig-protocol-01). A signature covers `@method`, `@target-uri`,
 `content-digest`, `authorization` and its own `Signature-Agent` member, such as
-`sig1="https://agent.example"`, which names the key directory its keyid is resolved in. It
+`sig1="https://agent.example/.well-known/http-message-signatures-directory"`, which names the
+key directory its keyid is resolved in. It
 carries `tag="web-bot-auth"`, a 64-byte nonce the signing transport mints for every
 signature (no option replaces it), and a window of at most five minutes
-(`MAX_SIGNATURE_LIFETIME`). A client needs `signatureAgent`, the https origin of its key
-directory, to sign: without one, a signed call is refused as `malformed` before anything is
-sent. A party that adds its own signature to a request (`appendSignature`, or `appendOnly`
+(`MAX_SIGNATURE_LIFETIME`). A client needs `signatureAgent`, its key directory's
+well-known URL or the bare https origin, which is completed to that URL, to sign: without
+one, a signed call is refused as `malformed` before anything is sent. A party that adds its own signature to a request (`appendSignature`, or `appendOnly`
 on `createSigningTransport`) appends its member beside the earlier ones, and covers the
 earlier signature only when `coverPrevious` is set; a `signerSource` signs each request as
 a different identity. `verifyRequestServer` and `verifyMultisigRequestServer` resolve each
@@ -99,9 +100,12 @@ verifier's clock by 300 seconds at most: `maxSignatureAge` and `maxSignatures` o
 and a value that is not a positive number (`undefined`, zero, a negative number, `NaN`,
 `Infinity`) is the default. A delivery proof over 24 hours is refused as `pop_lifetime`, a
 request over its hop budget as `hop_budget`. A refusal
-for a missing component, a missing or wrong tag, a refused `Signature-Agent` form, or a
-`Signature-Agent` member that is not an https origin carries the `Accept-Signature` value
-(`acceptSignature`) to answer with. The delivery proof `fetch` presents is the same profile
+for a missing component, a missing or wrong tag, or a refused `Signature-Agent` form or
+member carries the `Accept-Signature` value (`acceptSignature`) to answer with. A member is
+refused when it names any URL but the key directory's well-known URL or its bare https
+origin, or carries a parameter, `type=directory` included. `verifyRequestServer` answers it
+with the reason `signature` and names the rule in the verdict's `refusal`, for the server's
+log. The delivery proof `fetch` presents is the same profile
 over `@method`, `@target-uri` and the agent's member. `verifyAgentBinding` accepts a proof
 that covers at least those three, so a Web Bot Auth library's proof that also covers
 `@authority` or a header verifies, and the `@fora-protocol/sdk/hono` middleware answers a

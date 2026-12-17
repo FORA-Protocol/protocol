@@ -243,7 +243,7 @@ function encodeBody(op: string, message: unknown): Uint8Array<ArrayBuffer> {
 }
 
 // signCall produces the RFC 9421 headers for this request. A request the profile will
-// not sign — no Signature-Agent origin, one that is not an https origin, a window longer
+// not sign — no Signature-Agent, a value that names no key directory, a window longer
 // than the profile allows — is `malformed`, refused before anything is sent, as Go
 // classifies the same signing refusal. Any other failure is a custody failure and is
 // `not_signable`, matching what the content leg answers for the same missing holder: a
