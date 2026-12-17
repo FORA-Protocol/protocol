@@ -144,8 +144,7 @@ func WriteReject(w http.ResponseWriter, code connectrpc.Code, err error) {
 // WithOnReject observer receives. A request's refusal carries the rule's own token. A
 // delivery proof's carries PoPBadSignatureAgent for every rule, with the rule in its text.
 func answeredError(err error) error {
-	reason := helpers.RefusalReason(err)
-	if wbadir.MemberRule(reason) || reason == string(helpers.PoPBadSignatureAgent) {
+	if wbadir.MemberRule(err) || helpers.RefusalReason(err) == string(helpers.PoPBadSignatureAgent) {
 		return helpers.ErrSignatureVerify
 	}
 	return err

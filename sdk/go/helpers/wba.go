@@ -384,7 +384,7 @@ func AcceptSignatureFor(err error) (string, bool) {
 	switch {
 	case errors.Is(err, ErrMissingRequiredComponent), errors.Is(err, ErrMissingSignatureInput),
 		errors.Is(err, ErrMissingSignature), errors.Is(err, ErrSignatureTag),
-		wbadir.MemberRule(RefusalReason(err)):
+		wbadir.MemberRule(err):
 		return AcceptSignature(), true
 	default:
 		return "", false

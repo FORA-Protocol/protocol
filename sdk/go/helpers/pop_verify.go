@@ -168,7 +168,7 @@ func readPoPSignature(h http.Header) (sigParams, map[string][]byte, string, erro
 	}
 	directory, err := signatureDirectory(h, p, len(all))
 	if err != nil {
-		if wbadir.MemberRule(RefusalReason(err)) {
+		if wbadir.MemberRule(err) {
 			return sigParams{}, nil, "", popRefusal(PoPBadSignatureAgent, true, err)
 		}
 		return sigParams{}, nil, "", popRefusal(PoPBadCoveredComponents, true, err)

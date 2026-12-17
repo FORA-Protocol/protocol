@@ -299,12 +299,11 @@ func localRefusal(op string, err error) *CallError {
 // signingRefused reports whether err is the signer refusing the request before
 // anything was sent: no Signature-Agent configured (WithSignatureAgent), a value
 // that names no key directory or a request whose Signature-Agent cannot take
-// another member (each read from its reason token), a window longer than the
-// profile allows, or an unusable label or nonce. Each is a malformed call, never a
-// peer that did not answer. Only those tokens count: another refusal the call ends
-// in, such as the SSRF guard's, keeps its own class.
+// another member (each matched by its error, wherever the chain carries it), a
+// window longer than the profile allows, or an unusable label or nonce. Each is a
+// malformed call, never a peer that did not answer. Only those refusals count:
+// another refusal the call ends in, such as the SSRF guard's, keeps its own class.
 func signingRefused(err error) bool {
-	reason := helpers.RefusalReason(err)
-	return wbadir.MemberRule(reason) || reason == wbadir.ReasonRequired ||
-		isAny(err, helpers.ErrSignatureLifetime, helpers.ErrSignatureLabel, helpers.ErrInvalidNonce)
+	return wbadir.MemberRule(err) || isAny(err, helpers.ErrSignatureAgentRequired,
+		helpers.ErrSignatureLifetime, helpers.ErrSignatureLabel, helpers.ErrInvalidNonce)
 }

@@ -52,18 +52,17 @@ const (
 	ReasonNotKeyDirectory = "signature_agent_not_key_directory"
 )
 
-// MemberRule reports whether reason is a refusal of the Signature-Agent member a
+// MemberRule reports whether err is a refusal of the Signature-Agent member a
 // signature covers: a form the profile does not accept, a member that carries
 // parameters, a value that is not an https origin, or one that names another URL.
-// It is the one statement of which refusals those are. ReasonRequired is not one:
-// a signer refuses to sign without a value, so no request carries that refusal.
-func MemberRule(reason string) bool {
-	switch reason {
-	case ReasonForm, ReasonIgnored, ReasonNotOrigin, ReasonNotKeyDirectory:
-		return true
-	default:
-		return false
-	}
+// It is the one statement of which refusals those are. It matches the error with
+// errors.Is, so it holds wherever the chain carries it, under another refusal too: a
+// delivery proof refused for its member carries the member's error as its cause.
+// ErrRequired is not a member rule: a signer refuses to sign without a value, so no
+// request carries that refusal.
+func MemberRule(err error) bool {
+	return errors.Is(err, ErrForm) || errors.Is(err, ErrIgnored) ||
+		errors.Is(err, ErrNotOrigin) || errors.Is(err, ErrNotKeyDirectory)
 }
 
 // The five Signature-Agent refusals, each a refusal error that carries its rule's
