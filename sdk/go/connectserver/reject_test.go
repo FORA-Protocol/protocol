@@ -125,7 +125,8 @@ func TestWriteReject_StatusAgreesWithTheCodeItIsGiven(t *testing.T) {
 // through Connect's canonical code→status table — connect-go keeps that unexported,
 // and a copy of it here would be the second authority this function exists to remove.
 // It is refused 401, with the body still reporting what the caller passed so a misuse
-// is visible in the response rather than translated away.
+// is visible in the response rather than translated away, and carrying no details: only
+// a signature refusal has a reason block.
 func TestWriteReject_CodeOutsideTheSeamIsRefusedNotTranslated(t *testing.T) {
 	t.Parallel()
 	for _, code := range []connectrpc.Code{
@@ -145,7 +146,9 @@ func TestWriteReject_CodeOutsideTheSeamIsRefusedNotTranslated(t *testing.T) {
 					rec.Code,
 				)
 			}
-			if body := answerIn(t, rec.Body.Bytes()); body["code"] != code.String() {
+			body := answerIn(t, rec.Body.Bytes())
+			assertEnvelopeKeys(t, body, false)
+			if body["code"] != code.String() {
 				t.Errorf(
 					"body code = %q, want %q — the writer reports the verdict it was given, so a misuse stays visible",
 					body["code"],
