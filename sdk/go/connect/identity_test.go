@@ -85,8 +85,10 @@ func assertDirectoryKey(t *testing.T, jwk *forav1.JsonWebKey, now time.Time) {
 	}
 }
 
-// directoryPeer serves doc as the profile requires: its own media type, and a
-// response signed by the key it lists for the authority it was fetched from.
+// directoryPeer serves doc as a FORA signer serves its directory: the profile's
+// media type, and a response signed by the key it lists for the authority it was
+// fetched from. A reader does not require the signature; serving it keeps the
+// fixture what an agent publishes.
 func directoryPeer(
 	t *testing.T, keyID string, priv ed25519.PrivateKey, doc proto.Message, now time.Time,
 ) *harness.Peer {

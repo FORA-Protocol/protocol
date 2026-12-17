@@ -8,6 +8,8 @@ import (
 	"net/http"
 	"testing"
 	"time"
+
+	"github.com/FORA-Protocol/protocol/sdk/go/internal/vectorio"
 )
 
 // verifyRequestNegVector mirrors the NegVerifyVector shape the TS/py server-verify
@@ -36,30 +38,16 @@ type verifyRequestNegVector struct {
 	Replay bool `json:"replay,omitempty"`
 }
 
-// verifyRequestRow is the request part of every single-signature verify vector: its
-// name, the wire columns (vectorWire) and the key and clock the verifier is given.
-type verifyRequestRow struct {
-	Name string `json:"name"`
-	vectorWire
-	// KeyID is the keyid the request's Signature-Input claims.
-	KeyID string `json:"keyid"`
-	// ResolverKeyID / ResolverPubkeyB64URL describe the key the injected resolver
-	// serves: for most cases resolver_keyid==keyid and the pubkey is the true
-	// signer key; for neg_wrong_key the resolver serves a DIFFERENT (wrong) key so
-	// the crypto check fails.
-	ResolverKeyID        string `json:"resolver_keyid"`
-	ResolverPubkeyB64URL string `json:"resolver_pubkey_b64url"`
-	// Now is the verifier clock the case is pinned to: inside the window, except for
-	// neg_expired, which is past expires, and the created-ahead cases, which are before
-	// created.
-	Now int64 `json:"now"`
-}
+// verifyRequestRow is the request part of every single-signature verify vector
+// (vectorio.VerifyRow): its name, the wire columns and the key and clock the verifier
+// is given.
+type verifyRequestRow = vectorio.VerifyRow
 
 // negRow is the verify row for r under name, the single-signature corpora's fixed
 // key served under its own keyid, at the clock now.
 func negRow(name string, r negRequest, pubB64 string, now int64) verifyRequestRow {
 	return verifyRequestRow{
-		Name: name, vectorWire: r.wire(),
+		Name: name, VerifyWire: r.wire(),
 		KeyID: negKeyID, ResolverKeyID: negKeyID, ResolverPubkeyB64URL: pubB64, Now: now,
 	}
 }
@@ -229,7 +217,7 @@ func verifyNegRequest(
 	resolverPub ed25519.PublicKey,
 ) ([]VerifiedRequest, error) {
 	t.Helper()
-	req, body := v.request(t, v.Name)
+	req, body := v.Request(t, v.Name)
 	resolver := NewStaticKeyResolver(map[string]ed25519.PublicKey{})
 	if resolverPub != nil {
 		resolver.Put(v.ResolverKeyID, resolverPub)

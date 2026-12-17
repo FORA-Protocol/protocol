@@ -1,27 +1,21 @@
 package helpers
 
-import "errors"
+import (
+	"errors"
+
+	"github.com/FORA-Protocol/protocol/sdk/go/internal/refusal"
+)
 
 // RefusalError reports why an operation refused, as a token of the shared reason
 // vocabulary (sdk/parity/reasons.json in the protocol repository). Python and
 // TypeScript report the same token for the same refusal, so a conformance corpus
 // records it once and every SDK's replay compares it as it is.
 //
-// Err is the error the operation refused with. Unwrap returns it, and Error returns its
-// message unchanged.
-type RefusalError struct {
-	Reason string
-	Err    error
-}
-
-func (e *RefusalError) Error() string {
-	if e.Err == nil {
-		return "helpers: refused: " + e.Reason
-	}
-	return e.Err.Error()
-}
-
-func (e *RefusalError) Unwrap() error { return e.Err }
+// Its fields are Reason, the token, and Err, the error the operation refused with.
+// Unwrap returns Err, and Error returns Err's message unchanged, or "helpers: refused: "
+// and the token when Err is nil. It is the refusal type of an internal package, so that
+// the packages helpers is built from refuse with the same type.
+type RefusalError = refusal.Error
 
 // RefusalReason returns the reason token of the first *RefusalError in err's chain, or
 // "" when err is nil or carries none. It reads only the SDK's own refusal tokens; a

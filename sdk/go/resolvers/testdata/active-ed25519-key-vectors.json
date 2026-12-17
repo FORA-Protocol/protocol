@@ -371,7 +371,7 @@
     },
     {
       "label": "jwk-alg-ed25519-selected",
-      "note": "a key whose JWK alg is ed25519, the WG-00 wording, is selected: the selector does not read alg",
+      "note": "a key whose JWK alg is ed25519, the HTTP Message Signatures name WG-00 directories carry, is selected",
       "max_scan": null,
       "keys": [
         {
@@ -386,6 +386,26 @@
       "revoked": [],
       "expected_index": 0,
       "expected_pub": "EDzS7rIFgLieg0QPTJyNkfDSWvgs_gno2T1R062tEks",
+      "expected_not_after": "2026-05-01T13:00:00Z",
+      "outcome": "accepted"
+    },
+    {
+      "label": "jwk-alg-fully-specified-ed25519-selected",
+      "note": "a key whose JWK alg is Ed25519, the fully specified JOSE name of RFC 9864, is selected",
+      "max_scan": null,
+      "keys": [
+        {
+          "kty": "OKP",
+          "crv": "Ed25519",
+          "alg": "Ed25519",
+          "x": "JIP-n4JFWetVnvyD9XpJrqOkCTyssYgB_1UuThcrdoc",
+          "not_before": "2026-05-01T11:00:00Z",
+          "not_after": "2026-05-01T13:00:00Z"
+        }
+      ],
+      "revoked": [],
+      "expected_index": 0,
+      "expected_pub": "JIP-n4JFWetVnvyD9XpJrqOkCTyssYgB_1UuThcrdoc",
       "expected_not_after": "2026-05-01T13:00:00Z",
       "outcome": "accepted"
     },
@@ -405,6 +425,66 @@
       "revoked": [],
       "expected_index": 0,
       "expected_pub": "640EApMVmeYC-Izreh8yZ6umGO0Jo7y4r2esMR9brb0",
+      "expected_not_after": "2026-05-01T13:00:00Z",
+      "outcome": "accepted"
+    },
+    {
+      "label": "jwk-alg-uppercase-eddsa-selected",
+      "note": "a key whose JWK alg is EDDSA is selected: the letter case of EdDSA is ignored",
+      "max_scan": null,
+      "keys": [
+        {
+          "kty": "OKP",
+          "crv": "Ed25519",
+          "alg": "EDDSA",
+          "x": "Wd4FxpIHNaStR9yVRIFH0AAkLnCqA-_PmqB5H76onwA",
+          "not_before": "2026-05-01T11:00:00Z",
+          "not_after": "2026-05-01T13:00:00Z"
+        }
+      ],
+      "revoked": [],
+      "expected_index": 0,
+      "expected_pub": "Wd4FxpIHNaStR9yVRIFH0AAkLnCqA-_PmqB5H76onwA",
+      "expected_not_after": "2026-05-01T13:00:00Z",
+      "outcome": "accepted"
+    },
+    {
+      "label": "jwk-alg-lowercase-eddsa-selected",
+      "note": "a key whose JWK alg is eddsa is selected: the letter case of EdDSA is ignored",
+      "max_scan": null,
+      "keys": [
+        {
+          "kty": "OKP",
+          "crv": "Ed25519",
+          "alg": "eddsa",
+          "x": "a3aC3uce3ZbVhKfR0Lpbi6kAD9_VWFPKACqVawvlQIs",
+          "not_before": "2026-05-01T11:00:00Z",
+          "not_after": "2026-05-01T13:00:00Z"
+        }
+      ],
+      "revoked": [],
+      "expected_index": 0,
+      "expected_pub": "a3aC3uce3ZbVhKfR0Lpbi6kAD9_VWFPKACqVawvlQIs",
+      "expected_not_after": "2026-05-01T13:00:00Z",
+      "outcome": "accepted"
+    },
+    {
+      "label": "jwk-alg-uppercase-ed25519-selected",
+      "note": "a key whose JWK alg is ED25519 is selected: the letter case of Ed25519 is ignored",
+      "max_scan": null,
+      "keys": [
+        {
+          "kty": "OKP",
+          "crv": "Ed25519",
+          "alg": "ED25519",
+          "x": "2E88eLR2eJEu-QKWj0c3_LSMspH-b-jIfE9NHj_P8m0",
+          "not_before": "2026-05-01T11:00:00Z",
+          "not_after": "2026-05-01T13:00:00Z"
+        }
+      ],
+      "revoked": [],
+      "expected_index": 0,
+      "expected_pub": "2E88eLR2eJEu-QKWj0c3_LSMspH-b-jIfE9NHj_P8m0",
       "expected_not_after": "2026-05-01T13:00:00Z",
       "outcome": "accepted"
     },

@@ -81,19 +81,23 @@ func httpStatus(code connectrpc.Code, err error) int {
 
 // WriteReject emits a Connect-compatible error response so a Connect client sees a
 // proper code (and matching HTTP status) instead of a raw status. The body shape
-// is Connect's unary error JSON: code and message, where err's own text is the
-// message, so a caller that rejects with a wrapped internal error publishes that
-// text.
+// is Connect's unary error JSON: code and message, where the message is the text of
+// helpers.AnswerFor(err). That is err's own text, so a caller that rejects with a
+// wrapped internal error publishes that text, except for a refused Signature-Agent
+// member, whose text names the rule that refused it: a request's is answered with the
+// message of a signature that does not verify, and a delivery proof's with the proof's
+// own refusal without its cause, bad_signature_agent. err itself, rule and all, is what
+// a WithOnReject observer receives.
 //
 // An Unauthenticated refusal also carries one fora.v1.ErrorDetail in details,
 // whose request_auth_failure block holds the typed reason requestAuthFailureReason
 // derives from err, because the contract tells a client to branch on a typed reason
-// and never on the message. The detail's message is err's text, the same as the
-// envelope's, and its domain is empty: this writer is handed no request, so it
-// cannot name the service the refused call was addressed to, and the reason block
-// already says which surface refused. No other code carries a detail: a resource
-// limit has no reason block in the contract, and a code outside the two this writer
-// models is the caller's verdict, not a signature refusal.
+// and never on the message. The detail's message is the envelope's, and its domain
+// is empty: this writer is handed no request, so it cannot name the service the
+// refused call was addressed to, and the reason block already says which surface
+// refused. No other code carries a detail: a resource limit has no reason block in
+// the contract, and a code outside the two this writer models is the caller's
+// verdict, not a signature refusal.
 //
 // The code is a parameter rather than derived, so a mount whose gate carries a
 // resource-limit sentinel this package cannot know about supplies its own verdict
@@ -102,17 +106,18 @@ func httpStatus(code connectrpc.Code, err error) int {
 //
 // It answers the verify seam's two verdicts. ResourceExhausted is a resource or
 // policy limit — 413 for a body past the read cap, 429 otherwise; Unauthenticated is
-// 401, and carries an Accept-Signature header naming the components and form the
-// profile requires when the request was unsigned, a signature omits a required
-// component, or its tag or Signature-Agent form is refused
-// (helpers.AcceptSignatureFor). Any other Connect code is answered 401 as well, and the body still reports the
-// code the caller passed: this is a REJECTION writer, not a code→status table, and it
-// refuses rather than translating a verdict it does not model. connect-go keeps the
-// canonical table unexported, so a copy of it here would be the second authority this
-// function exists to remove; a caller holding a verdict outside those two — a
-// malformed request, say — writes that response itself.
+// 401, and carries the Accept-Signature header helpers.AcceptSignatureFor gives: for a
+// request, the components and form the profile requires when the request was unsigned,
+// a signature omits a required component, or its tag or Signature-Agent form is
+// refused; for a delivery proof's refusal, the proof's own value,
+// helpers.PoPAcceptSignature, or none. Any other Connect code is answered 401 as well,
+// and the body still reports the code the caller passed: this is a REJECTION writer,
+// not a code→status table, and it refuses rather than translating a verdict it does
+// not model. connect-go keeps the canonical table unexported, so a copy of it here
+// would be the second authority this function exists to remove; a caller holding a
+// verdict outside those two — a malformed request, say — writes that response itself.
 func WriteReject(w http.ResponseWriter, code connectrpc.Code, err error) {
-	ce := connectrpc.NewError(code, err)
+	ce := connectrpc.NewError(code, helpers.AnswerFor(err))
 	out := rejectBody{Code: code.String(), Message: ce.Message()}
 	if code == connectrpc.CodeUnauthenticated {
 		detail := helpers.RequestAuthFailureDetail("", ce.Message(), requestAuthFailureReason(err))
@@ -181,7 +186,10 @@ func wireDetailOf(d *forav1.ErrorDetail) (wireDetail, bool) {
 //   - SIGNATURE_INVALID: everything else, including an error this function has never
 //     heard of. The default is the arm that matters: a sentinel added to the verifier
 //     later lands here without an edit, and the most general reason is the only one
-//     that cannot send a caller after the wrong remedy.
+//     that cannot send a caller after the wrong remedy. A refused Signature-Agent
+//     member lands here too: WriteReject answers it with Accept-Signature, and its
+//     rule's token stays in the error, where a WithOnReject observer reads it with
+//     helpers.RefusalReason.
 func requestAuthFailureReason(err error) forav1.RequestAuthFailureReason {
 	switch {
 	case errors.Is(err, helpers.ErrMissingSignatureInput),

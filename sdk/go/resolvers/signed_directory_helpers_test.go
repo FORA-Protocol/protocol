@@ -5,6 +5,7 @@ import (
 	"encoding/base64"
 	"net/http"
 	"net/http/httptest"
+	"slices"
 	"sync"
 
 	"google.golang.org/protobuf/encoding/protojson"
@@ -15,10 +16,15 @@ import (
 )
 
 // A key directory is served under the Web Bot Auth profile: its own media type
-// and a response signed by every key it lists, for the authority it was fetched
-// from. The test origins here serve directories built from keys the tests mint,
-// so every minted private key is registered by its public half and
-// writeSignedDirectory signs with the ones a body lists.
+// and, as FORA signers serve it, a response signed by every key it lists, for the
+// authority it was fetched from. A reader reads the keys whether or not the response
+// is signed. The test origins here serve directories built from keys the tests mint,
+// so every minted private key is registered by its public half.
+// writeSignedDirectory and writeSignedDirectoryWindow sign with the registered keys a
+// body lists, and writeDirectoryAsJWKSet serves that signed response under another
+// media type; writeUnsignedDirectory serves no signature, and
+// writeDirectorySignedOverAnotherBody and writeDirectoryWithWrongDigest serve
+// signatures that do not hold.
 
 var testDirectoryKeys sync.Map // base64url public key -> ed25519.PrivateKey
 
@@ -36,13 +42,14 @@ const (
 
 // writeSignedDirectory answers r with body as a key directory: the profile's
 // media type and a response signature by each listed key a test registered. A
-// listed key nobody registered is left unsigned, which a reader treats as absent.
+// listed key nobody registered is left unsigned.
 func writeSignedDirectory(w http.ResponseWriter, r *http.Request, body []byte) {
 	writeSignedDirectoryWindow(w, r, body, directoryResponseCreated, directoryResponseExpires)
 }
 
 // writeSignedDirectoryWindow is writeSignedDirectory with the response signatures'
-// window given: a test of the clock a read judges them at signs for a narrow one.
+// window given: a test of a response whose signatures have expired signs for a
+// window long past.
 func writeSignedDirectoryWindow(w http.ResponseWriter, r *http.Request, body []byte, created, expires int64) {
 	var file forav1.WBAFile
 	_ = protojson.UnmarshalOptions{DiscardUnknown: true}.Unmarshal(body, &file)
@@ -75,6 +82,26 @@ func writeSignedDirectoryWindow(w http.ResponseWriter, r *http.Request, body []b
 		sig.Apply(w.Header())
 	}
 	w.Header().Set("Content-Type", resolvers.WBADirectoryMediaType)
+	_, _ = w.Write(body)
+}
+
+// writeUnsignedDirectory answers r with body as a key directory with no response
+// signature: the profile's media type and nothing else.
+func writeUnsignedDirectory(w http.ResponseWriter, _ *http.Request, body []byte) {
+	w.Header().Set("Content-Type", resolvers.WBADirectoryMediaType)
+	_, _ = w.Write(body)
+}
+
+// writeDirectorySignedOverAnotherBody answers r with body under the response
+// signatures of other bytes listing the same keys, and the Content-Digest of body:
+// the digest matches what was served, and no signature verifies over it.
+func writeDirectorySignedOverAnotherBody(w http.ResponseWriter, r *http.Request, body []byte) {
+	rec := httptest.NewRecorder()
+	writeSignedDirectory(rec, r, append(slices.Clone(body), ' '))
+	for k, v := range rec.Header() {
+		w.Header()[k] = v
+	}
+	w.Header().Set("Content-Digest", helpers.ContentDigest(body))
 	_, _ = w.Write(body)
 }
 

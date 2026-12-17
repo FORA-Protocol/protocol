@@ -74,29 +74,29 @@ func wbaIgnoredCases() []wbaCase {
 			name:    "member_with_parameter",
 			lines:   []string{wbaWellKnownMember + `;type=directory`},
 			edit:    noEdit,
-			refusal: wbaRefusalIgnored,
+			refusal: wbadir.ReasonIgnored,
 		},
 		{
 			name:    "member_type_directory_string",
 			lines:   []string{wbaMember(negAgent) + `;type="directory"`},
 			edit:    noEdit,
-			refusal: wbaRefusalIgnored,
+			refusal: wbadir.ReasonIgnored,
 		},
 		{
 			name: "member_type_directory_token", lines: []string{wbaMember(negAgent) + `;type=directory`}, edit: noEdit,
-			refusal: wbaRefusalIgnored,
+			refusal: wbadir.ReasonIgnored,
 		},
 		{
 			name:    "member_with_other_parameter",
 			lines:   []string{wbaWellKnownMember + `;x=1`},
 			edit:    noEdit,
-			refusal: wbaRefusalIgnored,
+			refusal: wbadir.ReasonIgnored,
 		},
 		{
 			name:    "member_type_other",
 			lines:   []string{wbaWellKnownMember + `;type="jwks"`},
 			edit:    noEdit,
-			refusal: wbaRefusalIgnored,
+			refusal: wbadir.ReasonIgnored,
 		},
 		// A dependency row, which ADR-002 rule 9 allows: WG-01 §5.2.1 has a verifier ignore
 		// a member that carries a parameter, so the member's value is never read, and one
@@ -106,19 +106,19 @@ func wbaIgnoredCases() []wbaCase {
 			name:    "member_not_a_string_with_parameter",
 			lines:   []string{`sig1=agent;x=1`},
 			edit:    noEdit,
-			refusal: wbaRefusalIgnored,
+			refusal: wbadir.ReasonIgnored,
 		},
 		{
 			name:    "legacy_string_with_parameter",
 			lines:   []string{`"` + wbaWellKnown + `";type=directory`},
 			edit:    legacyCovered,
-			refusal: wbaRefusalIgnored,
+			refusal: wbadir.ReasonIgnored,
 		},
 		{
 			name:    "repeated_field_lines_member_with_parameter",
 			lines:   []string{wbaOtherMember, wbaWellKnownMember + `;type=directory`},
 			edit:    noEdit,
-			refusal: wbaRefusalIgnored,
+			refusal: wbadir.ReasonIgnored,
 		},
 	}
 }
@@ -130,64 +130,72 @@ func wbaRefusedCases() []wbaCase {
 			name:    "other_path",
 			lines:   []string{wbaMember(negAgent + "/jwks.json")},
 			edit:    noEdit,
-			refusal: wbaRefusalNotKeyDirectory,
+			refusal: wbadir.ReasonNotKeyDirectory,
 		},
 		{
 			name:    "origin_with_trailing_slash",
 			lines:   []string{wbaMember(negAgent + "/")},
 			edit:    noEdit,
-			refusal: wbaRefusalNotKeyDirectory,
+			refusal: wbadir.ReasonNotKeyDirectory,
 		},
 		{
 			name: "well_known_path_with_trailing_slash", lines: []string{wbaMember(wbaWellKnown + "/")}, edit: noEdit,
-			refusal: wbaRefusalNotKeyDirectory,
+			refusal: wbadir.ReasonNotKeyDirectory,
 		},
 		{
 			name:    "well_known_path_in_another_case",
 			lines:   []string{wbaMember(negAgent + "/.well-known/HTTP-Message-Signatures-Directory")},
 			edit:    noEdit,
-			refusal: wbaRefusalNotKeyDirectory,
+			refusal: wbadir.ReasonNotKeyDirectory,
 		},
 		{
 			name:    "query",
 			lines:   []string{wbaMember(wbaWellKnown + "?v=1")},
 			edit:    noEdit,
-			refusal: wbaRefusalNotKeyDirectory,
+			refusal: wbadir.ReasonNotKeyDirectory,
 		},
 		{
 			name:    "bare_origin_with_query",
 			lines:   []string{wbaMember(negAgent + "?v=1")},
 			edit:    noEdit,
-			refusal: wbaRefusalNotKeyDirectory,
+			refusal: wbadir.ReasonNotKeyDirectory,
 		},
 		{
 			name:    "fragment",
 			lines:   []string{wbaMember(wbaWellKnown + "#k")},
 			edit:    noEdit,
-			refusal: wbaRefusalNotKeyDirectory,
+			refusal: wbadir.ReasonNotKeyDirectory,
 		},
 		{
 			name: "escaped_quote_in_the_covered_value", lines: []string{`sig1="` + wbaWellKnown + `\"x"`}, edit: noEdit,
-			refusal: wbaRefusalNotKeyDirectory,
+			refusal: wbadir.ReasonNotKeyDirectory,
 		},
 		{
 			name: "http_well_known_url", lines: []string{wbaMember(wbadir.URL("http://agent.example"))}, edit: noEdit,
-			refusal: wbaRefusalNotHTTPSOrigin,
+			refusal: wbadir.ReasonNotOrigin,
 		},
 		{
 			name:    "http_bare_origin",
 			lines:   []string{wbaMember("http://agent.example")},
 			edit:    noEdit,
-			refusal: wbaRefusalNotHTTPSOrigin,
+			refusal: wbadir.ReasonNotOrigin,
+		},
+		{
+			name: "bare_origin_with_trailing_dot", lines: []string{wbaMember(negAgent + ".")}, edit: noEdit,
+			refusal: wbadir.ReasonNotOrigin,
+		},
+		{
+			name: "well_known_url_with_trailing_dot", lines: []string{wbaMember(wbadir.URL(negAgent + "."))}, edit: noEdit,
+			refusal: wbadir.ReasonNotOrigin,
 		},
 		{
 			name: "credentials", lines: []string{wbaMember(wbadir.URL("https://user@agent.example"))}, edit: noEdit,
-			refusal: wbaRefusalNotHTTPSOrigin,
+			refusal: wbadir.ReasonNotOrigin,
 		},
 		{
 			name: "uppercase_host", lines: []string{wbaMember(wbadir.URL("https://Agent.example"))}, edit: noEdit,
-			refusal: wbaRefusalNotHTTPSOrigin,
+			refusal: wbadir.ReasonNotOrigin,
 		},
-		{name: "member_not_a_string", lines: []string{`sig1=agent`}, edit: noEdit, refusal: wbaRefusalForm},
+		{name: "member_not_a_string", lines: []string{`sig1=agent`}, edit: noEdit, refusal: wbadir.ReasonForm},
 	}
 }

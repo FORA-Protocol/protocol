@@ -105,45 +105,5 @@ func fetcherAnswerCases(body []byte) []fetcherAnswerCase {
 			func(w http.ResponseWriter, r *http.Request) { writeDirectoryAsJWKSet(w, r, body) },
 			[]error{resolvers.ErrMediaTypeRefused},
 		},
-		{"a Content-Digest that does not match", func(w http.ResponseWriter, r *http.Request) {
-			writeDirectoryWithWrongDigest(w, r, body)
-		}, []error{helpers.ErrDirectoryResponseUnsigned, helpers.ErrDigestMismatch}},
-	}
-}
-
-// A directory's response signatures are judged at the clock the resolver is given, the
-// one it selects keys with, so the two agree: a directory signed for a window the clock
-// is inside yields its key, and the same directory read on the wall clock, long past the
-// window, yields none.
-func TestCachedOfferKeyResolverJudgesResponseSignaturesAtItsClock(t *testing.T) {
-	created := int64(1_000_000_000)
-	expires := created + 60
-	inWindow := time.Unix(created+30, 0)
-	priv, jwk := newSigningKey("fetcher-clock", inWindow.Add(-time.Hour), inWindow.Add(time.Hour))
-	body := marshalWBA(jwk)
-	srv := harness.NewPeer(t)
-	srv.Serve(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		writeSignedDirectoryWindow(w, r, body, created, expires)
-	}))
-	ctx := context.Background()
-
-	// The wall clock is long past the window, so the response signature has expired
-	// and the key it signed is not handed out.
-	wall := resolvers.NewCachedOfferKeyResolver(resolvers.CachedOfferKeyResolverConfig{RootCAs: srv.Trust})
-	if _, err := wall.Resolve(ctx, srv.Host); !errors.Is(err, resolvers.ErrUnknownKey) {
-		t.Fatalf("at the wall clock: err = %v, want ErrUnknownKey", err)
-	}
-
-	clk := harness.NewClock(t, inWindow)
-	shared := resolvers.NewCachedOfferKeyResolver(resolvers.CachedOfferKeyResolverConfig{
-		RootCAs: srv.Trust, Now: clk.Now, TTL: 10 * time.Second,
-	})
-	if key, err := shared.Resolve(ctx, srv.Host); err != nil || !key.Equal(priv.Public()) {
-		t.Fatalf("inside the window: key %x, err %v; want the key the directory signed for", key, err)
-	}
-	// Read on every fetch, never captured when the resolver was built.
-	clk.Advance(time.Unix(expires+1, 0).Sub(clk.Now()))
-	if _, err := shared.Resolve(ctx, srv.Host); !errors.Is(err, resolvers.ErrUnknownKey) {
-		t.Fatalf("after the window: err = %v, want ErrUnknownKey", err)
 	}
 }

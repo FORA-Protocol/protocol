@@ -20,6 +20,7 @@ import (
 
 	"github.com/FORA-Protocol/protocol/sdk/go/helpers"
 	"github.com/FORA-Protocol/protocol/sdk/go/internal/harness"
+	"github.com/FORA-Protocol/protocol/sdk/go/internal/harness/stack"
 	"github.com/FORA-Protocol/protocol/sdk/go/internal/wbadir"
 )
 
@@ -254,12 +255,11 @@ func TestMultisig_legacyFormOnlyOnASingleSignature(t *testing.T) {
 	})
 	err := helpers.AppendSignature(context.Background(), req, body, broker.signer,
 		helpers.SignOptions{Created: tCreated, Expires: tExpires, SignatureAgent: tBroker})
-	if !errors.Is(err, helpers.ErrSignatureAgentForm) {
-		t.Fatalf("appending to the legacy form: %v, want ErrSignatureAgentForm", err)
-	}
+	_ = stack.Refused(t, err, "signature_agent_form")
 	// A second signature carried beside it anyway is refused at the verifier.
 	signSecondByHand(t, req, broker, plainCovered(append(foraRPC, "signature-agent")...))
-	requireVerifyRefusal(t, req, body, helpers.ErrSignatureAgentForm, agent, broker)
+	_, err = verifyAll(t, req, body, resolverFor(agent, broker), 0)
+	_ = stack.Refused(t, err, "signature_agent_form")
 }
 
 // TestAppendSignature_labelsAvoidEveryUsedName: the appended label is the first

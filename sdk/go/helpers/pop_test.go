@@ -10,7 +10,6 @@ import (
 	"testing"
 
 	"github.com/FORA-Protocol/protocol/sdk/go/helpers"
-	"github.com/FORA-Protocol/protocol/sdk/go/internal/wbadir"
 )
 
 // The agent-binding sign face: a Web Bot Auth signature plus @method and
@@ -200,23 +199,9 @@ func TestSignAgentBinding_RefusesBadPreconditions(t *testing.T) {
 		{"missing created", signer, pub, withWindow(ok, 0, expires), helpers.ErrMissingCreated},
 		{"missing expires", signer, pub, withWindow(ok, created, 0), helpers.ErrMissingExpires},
 		{"six-minute window", signer, pub, withWindow(ok, created, created+360), helpers.ErrSignatureLifetime},
-		{"no Signature-Agent", signer, pub, withAgent(ok, ""), helpers.ErrSignatureAgentRequired},
-		{"plaintext origin", signer, pub, withAgent(ok, "http://agent.example"), helpers.ErrSignatureAgentNotOrigin},
-		// A value that names no key directory: the signer would otherwise write a
-		// member every FORA verifier refuses.
-		{
-			"a key set at another path", signer, pub, withAgent(ok, "https://agent.example/jwks.json"),
-			helpers.ErrSignatureAgentNotKeyDirectory,
-		},
-		{
-			"the well-known URL with a query", signer, pub,
-			withAgent(ok, wbadir.URL("https://agent.example")+"?v=1"),
-			helpers.ErrSignatureAgentNotKeyDirectory,
-		},
-		{
-			"an origin with a fragment", signer, pub, withAgent(ok, "https://agent.example#k"),
-			helpers.ErrSignatureAgentNotKeyDirectory,
-		},
+		// A Signature-Agent value the signer refuses is a signer row of
+		// wba-signature-agent-vectors.json, replayed through SignAgentBinding in
+		// wba_signer_corpus_test.go.
 		{"nonce outside base64url", signer, pub, withNonce(ok, "a+b/"), helpers.ErrInvalidNonce},
 		{"keyid is not the presented key's thumbprint", otherSigner, otherPub, ok, helpers.ErrKeyIDMismatch},
 		// Both values are written verbatim into a line-delimited signature base,
@@ -277,11 +262,6 @@ func withWindow(o helpers.PoPOptions, created, expires int64) helpers.PoPOptions
 
 func withMethod(o helpers.PoPOptions, method string) helpers.PoPOptions {
 	o.Method = method
-	return o
-}
-
-func withAgent(o helpers.PoPOptions, origin string) helpers.PoPOptions {
-	o.SignatureAgent = origin
 	return o
 }
 

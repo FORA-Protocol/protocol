@@ -23,6 +23,7 @@ import (
 	"github.com/FORA-Protocol/protocol/sdk/go/core"
 	"github.com/FORA-Protocol/protocol/sdk/go/helpers"
 	"github.com/FORA-Protocol/protocol/sdk/go/internal/harness"
+	"github.com/FORA-Protocol/protocol/sdk/go/internal/harness/stack"
 	"github.com/FORA-Protocol/protocol/sdk/go/internal/vectorio"
 )
 
@@ -221,19 +222,14 @@ func brokerSignatureAgentRefusal(t *testing.T, name, signatureAgent string) (pur
 
 // The Broker purchase check reads the Signature-Agent with the reader the signer
 // uses, so an https origin followed by a path other than the key directory's is
-// refused before sending with the token that reader's error names. Go alone reads
+// refused before sending with the token that reader's error carries. Go alone reads
 // the -01 key-directory URL form, so this row is not in the shared corpus: the
 // Python and TypeScript signers refuse any path as signature_agent_not_origin.
 func TestBrokerExecute_RefusesASignatureAgentThatIsNotAKeyDirectory(t *testing.T) {
-	v, err := brokerSignatureAgentRefusal(t, "broker_execute_signature_agent_not_key_directory",
+	_, err := brokerSignatureAgentRefusal(t, "broker_execute_signature_agent_not_key_directory",
 		"https://"+harness.AgentHost+"/")
 
-	if v.Outcome != "refused:signature_agent_not_key_directory" {
-		t.Errorf("outcome = %q, want refused:signature_agent_not_key_directory", v.Outcome)
-	}
-	if !errors.Is(err, helpers.ErrSignatureAgentNotKeyDirectory) {
-		t.Errorf("error = %v, want it to match helpers.ErrSignatureAgentNotKeyDirectory", err)
-	}
+	_ = stack.Refused(t, err, "signature_agent_not_key_directory")
 }
 
 // A Signature-Agent can carry a credential, and the refusal names the value, so

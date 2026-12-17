@@ -361,7 +361,7 @@ sentinel reachable through `errors.Is`.
 | `CallNotSent` | **None -- terminal.** The SDK refused before anything left the process, so retrying unchanged fails the same way | Caller fixes the address, the key or the requester |
 | `CallUnreachable` | Retry with backoff. On a purchase, retry with the same idempotency key: the call may have completed, and the Exchange answers a repeat from its stored result | Transparent if the retry succeeds |
 | `CallRefused` | Depends on the typed reason -- read it with `connect.ErrorDetailFrom` | A denial reason such as `DENIAL_REASON_REPORTING_OVERDUE` tells the caller what to fix. A `request_auth_failure` of `SIGNATURE_STALE` means sign the request again and retry; `SIGNATURE_MISSING` and `SIGNATURE_INVALID` are terminal until the signer is fixed |
-| `CallMalformed` | **None -- terminal.** The request could not be built or signed faithfully, or the answer could not be read as the protocol defines it | Caller fixes the message |
+| `CallMalformed` | **None -- terminal.** The request could not be built or signed faithfully, or the answer could not be read as the protocol defines it | Caller fixes the message, or the client's configuration, such as a `Signature-Agent` that is missing or names no key directory |
 | `CallTooLarge` | Raise `WithMaxContentBytes`, or ask for less | Caller decides whether the body is legitimate |
 | `CallNotSignable` | **None -- terminal.** No signature or proof could be produced | Caller fixes key custody or the signing window |
 | `FetchRefused` | Read `Reason` -- the edge's own token says whether the URL expired or the proof did not match | An expired delivery URL means buying again |

@@ -138,14 +138,3 @@ func CorpusOutcomeForTest(t *testing.T, pointer string, err error) string {
 	t.Helper()
 	return corpusOutcome(t, pointer, err)
 }
-
-// WBASignatureAgentRow is one verifier row of wba-signature-agent-vectors.json, the
-// type its emitter writes, for the external replay. Declared in a _test.go file, so
-// it never reaches the API-parity gate.
-type WBASignatureAgentRow = wbaSignatureAgentVector
-
-// WBARowRequestForTest rebuilds the request r describes, as the emitters do.
-func WBARowRequestForTest(t *testing.T, r WBASignatureAgentRow) (*http.Request, []byte) {
-	t.Helper()
-	return r.request(t, r.Name)
-}

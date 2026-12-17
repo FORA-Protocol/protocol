@@ -123,6 +123,12 @@ func (c *Client) Dispute(
 // to pin — nothing on this path mutates state. It reads no CallOption; it takes
 // them only because every verb does.
 //
+// It refuses before anything is sent when the proof cannot be made. A client with no
+// Signature-Agent, or one whose value names no key directory, is a malformed call, as
+// on every signed call (WithSignatureAgent), and the error carries the helpers
+// Signature-Agent error and its reason token. A client with no signer or no agent
+// public key is CallNotSignable.
+//
 // The URL is taken as given. Verifying it is the delivery edge's job: the edge
 // checks the URL signature and, where it can, the agent binding against the proof
 // presented here. An edge that cannot check the binding (CloudFront with its
@@ -132,6 +138,9 @@ func (c *Client) Fetch(ctx context.Context, signedURL string, _ ...CallOption) (
 	const op = "fetch content"
 	signer, err := c.proofSigner()
 	if err != nil {
+		if signatureAgentRefused(err) {
+			return resolvers.Content{}, malformed(op, err)
+		}
 		return resolvers.Content{}, notSignable(op, err)
 	}
 	content, err := c.fetcher.Fetch(ctx, signedURL, signer)
@@ -157,8 +166,9 @@ func (c *Client) proofSigner() (resolvers.ProofSigner, error) {
 		)
 	}
 	if c.cfg.signatureAgent == "" {
-		return nil, errors.New(
-			"no Signature-Agent configured; a bound fetch names the agent's key directory (see WithSignatureAgent)",
+		return nil, fmt.Errorf(
+			"%w: a bound fetch names the agent's key directory as its Signature-Agent member (see WithSignatureAgent)",
+			helpers.ErrSignatureAgentRequired,
 		)
 	}
 	window := c.cfg.proofWindow
@@ -196,6 +206,11 @@ func (p proofSigner) SignFetch(ctx context.Context, target string) (helpers.Agen
 // error-detail corpus already uses for this reason block. Deliberately not the
 // fetched URL: domain mirrors google.rpc.ErrorInfo.domain so generic tooling can
 // group errors, and a per-URL value has unbounded cardinality and groups nothing.
+//
+// A proof the signer refused for the client's Signature-Agent is the one class not
+// taken from fetchKinds: the content tier knows nothing of Signature-Agent and reports
+// a proof it could not produce, but the client's configuration names no key directory,
+// which every signed call answers as CallMalformed (signatureAgentRefused).
 func fetchCallError(op string, err error) error {
 	var ferr *resolvers.FetchError
 	if !errors.As(err, &ferr) {
@@ -208,6 +223,9 @@ func fetchCallError(op string, err error) error {
 		Header: ferr.Header.Clone(),
 		Reason: ferr.Reason,
 		Err:    err,
+	}
+	if ferr.Failure == resolvers.FetchNotSignable && signatureAgentRefused(err) {
+		out.Kind = CallMalformed
 	}
 	if reason, ok := helpers.RetrievalAuthFailureReasonFromToken(ferr.Reason); ok {
 		out.Detail = helpers.RetrievalAuthFailureDetail(

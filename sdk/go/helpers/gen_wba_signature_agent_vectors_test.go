@@ -23,17 +23,18 @@ package helpers
 // rows through the client.
 //
 // This table is the list of Signature-Agent reader and signer cases the three SDKs
-// replay. The delivery-proof tests still restate the member cases for
-// SignAgentBinding and VerifyAgentBinding, and connectserver's 401-message test
-// restates two for the message it pins, because Go reports no refusal token to
-// compare a row with; they move onto these rows with that token.
+// replay. Each outcome is the reason token the refusal carries (RefusalReason),
+// which the Signature-Agent errors hold. The Go replays drive the signer rows
+// through every signing face, and every refused verifier row through the server face,
+// whose error carries the token this table records, and through the delivery-proof
+// verifier, which refuses each as bad_signature_agent with that token in the refusal's
+// cause.
 //
 // Like TestGenerateVectors this test only compares: a mismatch leaves a .got file beside
 // the stale corpus (vectorio.Require).
 
 import (
 	"context"
-	"errors"
 	"net/http"
 	"testing"
 	"time"
@@ -46,64 +47,9 @@ import (
 // wbaSignatureAgentVectorsFile is the committed -01 Signature-Agent corpus.
 const wbaSignatureAgentVectorsFile = vectorio.WBASignatureAgentFile
 
-// The refusal tokens the corpus records, one per typed refusal the reader answers
-// with, as each row's outcome "refused:<token>". sdk/parity/reasons.json states what
-// each means. Four are the names the Python and TypeScript SDKs already give these
-// refusals (the Python verify reason or error class, the TypeScript WebBotAuthError
-// reason). signature_agent_ignored and signature_agent_not_key_directory are new with
-// WG-01, and the ports take them when they move to it.
-const (
-	wbaRefusalIgnored          = "signature_agent_ignored"
-	wbaRefusalNotKeyDirectory  = "signature_agent_not_key_directory"
-	wbaRefusalNotHTTPSOrigin   = "signature_agent_not_origin"
-	wbaRefusalForm             = "signature_agent_form"
-	wbaRefusalMissingComponent = "missing_component"
-	wbaRefusalRequired         = "signature_agent_required"
-)
-
-// classifyWBARefusal returns the corpus token for a Signature-Agent refusal, "" for
-// none. The specific sentinels are tested before ErrSignatureAgentForm, which
-// ErrSignatureAgentIgnored wraps.
-func classifyWBARefusal(err error) string {
-	var missing *MissingComponentError
-	switch {
-	case err == nil:
-		return ""
-	case errors.Is(err, ErrSignatureAgentIgnored):
-		return wbaRefusalIgnored
-	case errors.Is(err, ErrSignatureAgentNotKeyDirectory):
-		return wbaRefusalNotKeyDirectory
-	case errors.Is(err, ErrSignatureAgentNotOrigin):
-		return wbaRefusalNotHTTPSOrigin
-	case errors.Is(err, ErrSignatureAgentRequired):
-		return wbaRefusalRequired
-	case errors.Is(err, ErrSignatureAgentForm):
-		return wbaRefusalForm
-	case errors.As(err, &missing):
-		return wbaRefusalMissingComponent
-	default:
-		return "unexpected: " + err.Error()
-	}
-}
-
-// wbaSignatureAgentVector is one verifier case. It has the single-signature verify
-// corpora's shape, so a port replays it with the machinery it already has, plus
-// what WG-01 adds: the key directory URL, the identity and the outcome.
-type wbaSignatureAgentVector struct {
-	verifyRequestRow
-	// ExpectedAcceptSignature is the Accept-Signature value a refusal carries.
-	ExpectedAcceptSignature string `json:"expected_accept_signature,omitempty"`
-	// ExpectedSignatureAgent is the key-directory origin an accepted signature names.
-	ExpectedSignatureAgent string `json:"expected_signature_agent,omitempty"`
-	// ExpectedKeyDirectory is the key directory URL an accepted signature names
-	// (VerifiedRequest.KeyDirectory), with a bare origin completed to it.
-	ExpectedKeyDirectory string `json:"expected_key_directory,omitempty"`
-	// ExpectedIdentity is the host of that URL, port included when there is one:
-	// the identity the signature proves, which Requester.domain must name.
-	ExpectedIdentity string `json:"expected_identity,omitempty"`
-	// Outcome is "accepted", or "refused:<token>" with the typed refusal.
-	Outcome string `json:"outcome"`
-}
+// wbaSignatureAgentVector is one verifier case (vectorio.WBAVerifierRow, the one
+// declaration of the row, which the replays of other packages read too).
+type wbaSignatureAgentVector = vectorio.WBAVerifierRow
 
 type wbaSignatureAgentDoc struct {
 	Draft   string                    `json:"draft"`
@@ -200,14 +146,13 @@ func signWBACaseByHand(t *testing.T, seed []byte, c wbaCase) negRequest {
 // corpus records for it.
 func wbaOracle(t *testing.T, v verifyRequestRow) (out wbaSignatureAgentVector) {
 	t.Helper()
-	out.verifyRequestRow = v
+	out.VerifyRow = v
 	sigs, err := verifyNegRequest(t, v, resolverPubOf(t, v))
+	out.Outcome = corpusOutcome(t, "wba-signature-agent.vectors#"+v.Name, err)
 	if err != nil {
 		out.ExpectedAcceptSignature, _ = AcceptSignatureFor(err)
-		out.Outcome = vectorio.Outcome(classifyWBARefusal(err))
 		return out
 	}
-	out.Outcome = vectorio.Outcome("")
 	identity, err := HostOf(sigs[0].KeyDirectory)
 	if err != nil {
 		t.Fatalf("%s: the key directory %q names no host: %v", v.Name, sigs[0].KeyDirectory, err)
@@ -254,13 +199,14 @@ func buildWBASignerVectors(t *testing.T) []vectorio.WBASignerRow {
 		{"origin_completed", negAgent, ""},
 		{"well_known_url_as_given", wbaWellKnown, ""},
 		{"origin_with_port_completed", "https://relay.example:8443", ""},
-		{"no_value", "", wbaRefusalRequired},
-		{"http_origin", "http://agent.example", wbaRefusalNotHTTPSOrigin},
-		{"bare_host", "agent.example", wbaRefusalNotHTTPSOrigin},
-		{"http_well_known_url", wbadir.URL("http://agent.example"), wbaRefusalNotHTTPSOrigin},
-		{"other_path", negAgent + "/jwks.json", wbaRefusalNotKeyDirectory},
-		{"query", wbaWellKnown + "?v=1", wbaRefusalNotKeyDirectory},
-		{"fragment", negAgent + "#k", wbaRefusalNotKeyDirectory},
+		{"no_value", "", wbadir.ReasonRequired},
+		{"http_origin", "http://agent.example", wbadir.ReasonNotOrigin},
+		{"bare_host", "agent.example", wbadir.ReasonNotOrigin},
+		{"origin_with_trailing_dot", negAgent + ".", wbadir.ReasonNotOrigin},
+		{"http_well_known_url", wbadir.URL("http://agent.example"), wbadir.ReasonNotOrigin},
+		{"other_path", negAgent + "/jwks.json", wbadir.ReasonNotKeyDirectory},
+		{"query", wbaWellKnown + "?v=1", wbadir.ReasonNotKeyDirectory},
+		{"fragment", negAgent + "#k", wbadir.ReasonNotKeyDirectory},
 	}
 	out := make([]vectorio.WBASignerRow, 0, len(cases))
 	for _, c := range cases {
@@ -270,7 +216,9 @@ func buildWBASignerVectors(t *testing.T) []vectorio.WBASignerRow {
 		}
 		opts := SignOptions{Created: negCreated, Expires: negExpires, SignatureAgent: c.configured}
 		err = SignRequest(context.Background(), req, negBody, signer, opts)
-		v := vectorio.WBASignerRow{Name: c.name, Configured: c.configured, Outcome: vectorio.Outcome(classifyWBARefusal(err))}
+		v := vectorio.WBASignerRow{
+			Name: c.name, Configured: c.configured, Outcome: corpusOutcome(t, "wba-signature-agent.signer#"+c.name, err),
+		}
 		if v.Outcome != vectorio.Outcome(c.refusal) {
 			t.Fatalf("signer %s: %q, the case intends %q", c.name, v.Outcome, vectorio.Outcome(c.refusal))
 		}

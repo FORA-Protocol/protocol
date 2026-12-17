@@ -192,9 +192,10 @@ func WithSignWindow(w core.Window) ClientOption {
 // identity a Broker matches requester.domain against.
 //
 // It is required to sign. A client with no directory refuses every signed call
-// locally, as a malformed call (helpers.ErrSignatureAgentRequired), before
-// anything is sent, and a value that names no key directory is refused the same
-// way (helpers.ErrSignatureAgentNotOrigin, helpers.ErrSignatureAgentNotKeyDirectory).
+// locally, a delivery fetch (Client.Fetch) included, as a malformed call
+// (helpers.ErrSignatureAgentRequired), before anything is sent, and a value that names
+// no key directory is refused the same way (helpers.ErrSignatureAgentNotOrigin,
+// helpers.ErrSignatureAgentNotKeyDirectory).
 //
 // One value per client, because one client speaks for one agent — the same reason
 // WithRequester is held rather than passed per call. An application signing as

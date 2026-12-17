@@ -2535,6 +2535,12 @@ conformance guard names every comment that has fallen behind.
 
 ## Signing under the Web Bot Auth profile: the readings the SDKs chose
 
+> **Superseded in part.** A reader no longer consults a key directory's response
+> signature: the Go readers use every key a directory lists, the Python and TypeScript
+> readers follow in the same release, and the signed response is evidence a verifier may
+> keep. The paragraph on the response signature below records the earlier rule (see
+> "Completing Web Bot Auth -01 in the Go SDK").
+
 The SDKs sign and verify under the profile of draft-ietf-webbotauth-httpsig-protocol-00
 that the authentication page states. The draft and the profile leave a few points to the
 implementation, and the three SDKs settle them the same way.
@@ -2948,6 +2954,11 @@ mismatch the Exchange admits".
 
 ## A verifier takes the signature algorithm from the key
 
+> **Superseded in part.** Two of the departures listed below changed. A verifier reads a
+> key's JWK `alg`, and skips a key whose `alg` names another algorithm than Ed25519; and a
+> directory's response need not be signed. The departures are now listed against WG-01, two
+> of them (see "Completing Web Bot Auth -01 in the Go SDK").
+
 The profile's signers always send `alg="ed25519"`, and its verifiers refused a
 signature that carried none. WG-00 does not ask for it: §5.2 requires `created`,
 `expires`, `keyid` and `tag`, and both its example request in §5.2.5 and its signed
@@ -3110,6 +3121,11 @@ names any other directory never leaves the Broker. Either way, no request a Brok
 names a directory it did not verify.
 
 ## A failed document read says when the answer was a 404 or a redirect
+
+> **Superseded in part.** The Go readers no longer consult a key directory's response
+> signatures or its Content-Digest, and the Python and TypeScript readers follow in the same
+> release. The paragraphs below on a Content-Digest that does not match and on the caller's
+> clock record the earlier rule (see "Completing Web Bot Auth -01 in the Go SDK").
 
 Every failure of a document read was one sentinel, `ErrDirectoryUnavailable`
 (`DirectoryUnavailableError`, `DirectoryUnavailable`), so a caller that answers a
@@ -3676,3 +3692,80 @@ language gives the same rule another shape, this is the shape.
   against every cap. A limit that a caller may tighten (`maxSignatureAge`, `maxSignatures`) reads
   any value that is not a positive number as its default; a client's size and time options raise a
   `TypeError` for one when the client is built.
+
+## Completing Web Bot Auth -01 in the Go SDK
+
+The Go SDK moved to the `Signature-Agent` values of draft-ietf-webbotauth-httpsig-protocol-01
+(WG-01) first. Finishing that move settled six points; the Python and TypeScript SDKs follow
+in the same release.
+
+**A refusal's token lives in its error.** The five `helpers` Signature-Agent errors are each a
+`RefusalError` carrying the token of its rule, as `ErrSignatureLifetime` already was. Every site
+that wraps one with `%w` reports the token with no edit, and `errors.Is` keeps matching, because the
+error and its token are one value: a site cannot carry the error without its token. Before, the
+tokens lived in test tables and in the Broker purchase check's own mapping, and each consumer of the
+refusal kept its own list of errors, which a new rule had to be added to by hand. The reader of a
+`Signature-Agent` value sits in an internal package below `helpers`, and so does the refusal type,
+which `helpers` names `RefusalError`. The reader's package declares all five errors with their
+tokens, which `helpers` exports under its own names, and the one predicate that says which
+refusals are member rules. The predicate matches the errors with `errors.Is`, so a member error
+counts wherever the chain carries it, under a refusal with another token too, as the lists of
+errors it replaced did. The signers and the Broker purchase check share that one reader.
+
+**A delivery proof answers one token for its member.** A proof reads its member with the request
+verifier's reader, so the same rule refuses it and the member's error carries the same token. The
+proof's refusal is still `bad_signature_agent` for every member rule, with `Accept-Signature`, for
+the reason the next paragraph gives for the request's wire reason. The member's error stays the
+refusal's cause (`PoPError.Err`), where `helpers.RefusalReason` reads the rule's token for the
+verifier's log. Its answer carries that token and no rule: the proof's own refusal without that
+cause, `delivery proof refused: bad_signature_agent`. Answering the four member tokens on a proof,
+as a request's error carries them, was proposed and declined.
+
+**The member rules share the coarse wire reason and message.** A refused member is answered
+`SIGNATURE_INVALID`, the reason of a signature that does not verify, with `Accept-Signature`. A
+value of its own for the four rules was proposed, since they share a remedy `Accept-Signature`
+cannot state, and declined. `RequestAuthFailureReason` names what the caller does next, never
+which check failed, and a reason per check or per family of checks would let anyone who reads
+the open-source verifier tell from the typed reason which check stopped a request. For a refused
+member the next step is the one for any invalid signature: send a valid one. The rule's token
+stays in the error, where `helpers.RefusalReason` reads it for the server's log; in Go, a
+`connectserver.WithOnReject` observer receives that error. The refusal's message follows: it is
+the message of a signature that does not verify, because a message that named the rule would give
+away what the typed reason withholds. `helpers.AnswerFor` states the answer to a refused member
+once, this one for a request and the one the paragraph above gives for a proof, and
+`connectserver.WriteReject` writes it. It is public because a server that verifies a request and
+writes its own refusal must answer the same way: without it, such a server keeps its own list of
+the member errors, which falls behind a new rule, or sends its own error's text, which names the
+rule. `Accept-Signature` still marks a refusal that signing again
+can fix: it states the components and the form the verifier requires, and no rule. A token string
+beside the enum was declined too: clients branch on the typed reason, never on a string (see
+"Failure as a typed contract: `ErrorDetail`, not strings").
+
+**The directory proof is optional.** WG-01 Appendix B.1 lets a verifier use a key it resolved
+from the directory itself whether or not the response carries valid proof. A request signature
+covers the `Signature-Agent` member that names the directory, an offer names the Exchange and an
+acceptance the requester whose directory holds its key, and TLS authenticates the host the
+directory is fetched from, so a directory gains nothing by listing a key it does not hold; a
+reader that dropped every key without a valid response signature only turned a lapsed
+signature into an outage. The readers use every listed key and consult neither the response
+signature nor its `Content-Digest`. Signers keep signing the response, which a verifier may
+keep as evidence of what a directory published and check with `VerifyDirectoryResponse`.
+
+**A JWK's `alg` is read.** RFC 7517 §4.4 makes a JWK's `alg` the algorithm the key is used
+with, WG-01 §5.5.1 has the member follow it, and one key is used with one algorithm (RFC 8725
+§3.1). A key whose `alg` is absent, empty, `EdDSA` (RFC 8037) or `Ed25519` (RFC 9864) is an
+Ed25519 key, and a key with any other value is skipped as one of another `kty` is. The letter case
+is ignored, so `ed25519`, which directories written to WG-00 carry, needs no case of its own. RFC
+7517 makes `alg` case-sensitive, but `kty` and `crv` already make the key Ed25519, `alg` only sets
+aside a key meant for another algorithm, and the JOSE registry admits no two names that differ only
+in letter case, short of an exception its experts state (RFC 7518 §7.1.1). The reader lowercases the
+value and compares it exactly: Unicode case folding would also accept U+017F for `s`, which
+lowercasing in Python and TypeScript does not, and the three SDKs have to read the same keys. The
+key is skipped and the directory still counts, as WG-01 §5.5.1 asks a verifier to reject a malformed
+entry, not the directory.
+
+**A trailing dot is not an origin.** `https://agent.example.` names the host
+`https://agent.example` names. WG-01 §5.5 compares identifiers after an RFC 3986 normalization
+that keeps the dot, so accepting it would give one key directory two identities. The rule for a
+request recipient's host already refused it, and the `Signature-Agent` reader now does, for
+every face that reads the value.

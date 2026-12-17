@@ -12,7 +12,7 @@
 
 Go is the oracle (`sdk/go/{helpers,resolvers,core,connect,connectserver,profiles/music}`); Python and TS mirror it. This document is **generated** from the same two artifacts CI already enforces against the code, so it cannot drift from the real surface — a mismatch fails the API-surface gate or the corpus-contract gate before it can reach this file.
 
-**At a glance:** 197 symbols at cross-language parity · 28 documented divergences · 252 Go-idiomatic exclusions · 55 conformance corpora, each tri-replayed.
+**At a glance:** 197 symbols at cross-language parity · 28 documented divergences · 253 Go-idiomatic exclusions · 55 conformance corpora, each tri-replayed.
 
 Layering (L1 pure trust core vs L2 I/O resolvers), the SSRF transport-wiring invariant, and naming conventions are recorded in [`design-history.md`](./design-history.md).
 
@@ -352,7 +352,7 @@ Go constructs (functional-option builders, `errors.Is` sentinels, value types, c
 | `connectserver.WithReplayStore` | Go functional-option builder; py/ts pass options via kwargs/options objects. |
 | `connectserver.WithRequestIDFunc` | Go functional-option builder; py/ts pass options via kwargs/options objects. |
 | `connectserver.WithRequestKeyResolver` | Go functional-option builder; py/ts pass options via kwargs/options objects, and their verify calls take the key resolver per request. |
-| `connectserver.WriteReject` | Go-only Connect-over-HTTP reject responder; TS/Python emit reject-reason tokens and write no response of their own (matrix SERVER-role reject-mapping row). |
+| `connectserver.WriteReject` | Go-only Connect-over-HTTP reject responder. Python writes no response, and the TypeScript Hono middleware answers a refused delivery proof with fixed text, and with Accept-Signature when the refusal carries one, not with a Connect error (matrix SERVER-role reject-mapping row). |
 | `core.DefaultRequestID` | Go default request-id minter; py/ts mint request-ids inline. |
 | `core.ErrOfferExpired` | Go errors.Is sentinel; py/ts express verification failures via typed failure unions / exception classes, not per-reason named sentinels. |
 | `core.RequestIDFunc` | Go request-id function type; py/ts pass a callable inline. |
@@ -370,6 +370,7 @@ Go constructs (functional-option builders, `errors.Is` sentinels, value types, c
 | `helpers.AgentIDParam` | Signed-URL query-parameter name; language-idiomatic inline constant, no cross-language public face. |
 | `helpers.AlgEd25519` | RFC 9421 alg tag constant; inlined per language. |
 | `helpers.AllSignaturesFromContext` | Go context.Context accessor; py/ts thread multisig state explicitly. |
+| `helpers.AnswerFor` | Go maps a refusal to the error whose text the answer carries, for a server that writes its own refusal and for connectserver.WriteReject. Python writes no response, and the TypeScript Hono middleware answers a refused delivery proof with fixed text (matrix SERVER-role reject-mapping row), so neither has an error to map. |
 | `helpers.AudienceAccepted` | Member of the mapped helpers.AudienceVerdict vocabulary. Python and TypeScript spell it as a literal rather than a named export, and the shared audience corpus pins the token every language must answer. |
 | `helpers.AudienceEmpty` | Member of the mapped helpers.AudienceVerdict vocabulary. Python and TypeScript spell it as a literal rather than a named export, and the shared audience corpus pins the token every language must answer. |
 | `helpers.AudienceMalformed` | Member of the mapped helpers.AudienceVerdict vocabulary. Python and TypeScript spell it as a literal rather than a named export, and the shared audience corpus pins the token every language must answer. |
@@ -433,11 +434,11 @@ Go constructs (functional-option builders, `errors.Is` sentinels, value types, c
 | `helpers.ErrOfferTermPriced` | Go errors.Is sentinel for an offer whose term carries pricing; py raises ValueError and ts throws from the same faces, and the shared offer-verify vectors pin that every language rejects the same offers. |
 | `helpers.ErrProofOfPossessionMismatch` | Go errors.Is sentinel; py/ts express verification failures via typed failure unions / exception classes, not per-reason named sentinels. |
 | `helpers.ErrRequestAcceptanceSignatureInvalid` | Go errors.Is sentinel; py/ts return false for a request-acceptance mismatch rather than exporting a sentinel. |
-| `helpers.ErrSignatureAgentForm` | Go errors.Is sentinel; py/ts express verification failures via typed failure unions / exception classes, not per-reason named sentinels. |
-| `helpers.ErrSignatureAgentIgnored` | Go errors.Is sentinel; py/ts express verification failures via typed failure unions / exception classes, not per-reason named sentinels. |
-| `helpers.ErrSignatureAgentNotKeyDirectory` | Go errors.Is sentinel; py/ts express verification failures via typed failure unions / exception classes, not per-reason named sentinels. |
-| `helpers.ErrSignatureAgentNotOrigin` | Go errors.Is sentinel; py/ts express verification failures via typed failure unions / exception classes, not per-reason named sentinels. |
-| `helpers.ErrSignatureAgentRequired` | Go errors.Is sentinel; py/ts express verification failures via typed failure unions / exception classes, not per-reason named sentinels. |
+| `helpers.ErrSignatureAgentForm` | Go errors.Is sentinel and the RefusalError carrying the signature_agent_form reason token, which RefusalReason reads; Python raises SignatureAgentFormError, a class per rule, and TypeScript throws WebBotAuthError with that reason, neither a sentinel to match with errors.Is. |
+| `helpers.ErrSignatureAgentIgnored` | Go errors.Is sentinel and the RefusalError carrying the signature_agent_ignored reason token, which RefusalReason reads; Python and TypeScript have no refusal for this rule until they read WG-01 members. |
+| `helpers.ErrSignatureAgentNotKeyDirectory` | Go errors.Is sentinel and the RefusalError carrying the signature_agent_not_key_directory reason token, which RefusalReason reads; Python and TypeScript have no refusal for this rule until they read WG-01 members. |
+| `helpers.ErrSignatureAgentNotOrigin` | Go errors.Is sentinel and the RefusalError carrying the signature_agent_not_origin reason token, which RefusalReason reads; Python raises SignatureAgentNotOriginError, a class per rule, and TypeScript throws WebBotAuthError with that reason, neither a sentinel to match with errors.Is. |
+| `helpers.ErrSignatureAgentRequired` | Go errors.Is sentinel and the RefusalError carrying the signature_agent_required reason token, which RefusalReason reads; Python raises SignatureAgentRequiredError, a class per rule, and TypeScript throws WebBotAuthError with that reason, neither a sentinel to match with errors.Is. |
 | `helpers.ErrSignatureLabel` | Go errors.Is sentinel; py/ts express verification failures via typed failure unions / exception classes, not per-reason named sentinels. |
 | `helpers.ErrSignatureLifetime` | Go errors.Is sentinel; py/ts express verification failures via typed failure unions / exception classes, not per-reason named sentinels. |
 | `helpers.ErrSignatureLifetimeTooLong` | Go errors.Is sentinel; py/ts express verification failures via typed failure unions / exception classes, not per-reason named sentinels. |

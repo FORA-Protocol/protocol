@@ -5,13 +5,10 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"errors"
-	"net/http"
 	"testing"
-	"time"
 
 	forav1 "github.com/FORA-Protocol/protocol/gen/go/fora/v1"
 	"github.com/FORA-Protocol/protocol/sdk/go/helpers"
-	"github.com/FORA-Protocol/protocol/sdk/go/internal/harness"
 	"github.com/FORA-Protocol/protocol/sdk/go/resolvers"
 )
 
@@ -32,12 +29,6 @@ func TestReadWBADirectoryRefusals(t *testing.T) {
 			"the JWK Set media type",
 			served{body: `{"keys":[` + readerJWK + `]}`, contentType: "application/jwk-set+json"},
 			resolvers.ErrMediaTypeRefused,
-		},
-		// A directory whose response no listed key signed.
-		{
-			"unsigned response",
-			served{body: `{"keys":[` + readerJWK + `]}`, contentType: resolvers.WBADirectoryMediaType},
-			helpers.ErrDirectoryResponseUnsigned,
 		},
 		{
 			"lower camel member",
@@ -149,33 +140,5 @@ func TestReadLicenseDocument(t *testing.T) {
 	id := "CC-BY-4.0"
 	if _, err := resolvers.ReadLicenseDocument(context.Background(), &forav1.License{Id: &id}, plain); err == nil {
 		t.Error("a license with no uri was read")
-	}
-}
-
-// TestReadWBADirectoryJudgesResponseSignaturesAtReadOptionsNow: the reader judges a
-// directory's response signatures at ReadOptions.Now, and at the wall clock when it
-// is zero.
-func TestReadWBADirectoryJudgesResponseSignaturesAtReadOptionsNow(t *testing.T) {
-	created := int64(1_000_000_000)
-	body := []byte(`{"keys":[` + readerJWK + `]}`)
-	srv := harness.NewPeer(t)
-	srv.Serve(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		writeSignedDirectoryWindow(w, r, body, created, created+60)
-	}))
-	plain := reading(srv)
-	at := plain
-	at.Now = time.Unix(created+30, 0)
-	if _, err := resolvers.ReadWBADirectory(context.Background(), srv.Host, at); err != nil {
-		t.Fatalf("inside the window: %v", err)
-	}
-	if _, err := resolvers.ReadWBADirectory(
-		context.Background(),
-		srv.Host,
-		plain,
-	); !errors.Is(
-		err,
-		helpers.ErrDirectoryResponseUnsigned,
-	) {
-		t.Fatalf("at the wall clock: err = %v, want ErrDirectoryResponseUnsigned", err)
 	}
 }

@@ -18,6 +18,7 @@ import (
 	"github.com/FORA-Protocol/protocol/sdk/go/core"
 	"github.com/FORA-Protocol/protocol/sdk/go/helpers"
 	"github.com/FORA-Protocol/protocol/sdk/go/internal/harness"
+	"github.com/FORA-Protocol/protocol/sdk/go/internal/harness/stack"
 	"github.com/FORA-Protocol/protocol/sdk/go/internal/vectorio"
 )
 
@@ -115,17 +116,11 @@ func purchaseVerifiedOffers(t *testing.T, items []*purchaseOffer) []core.Verifie
 
 var itemNamed = regexp.MustCompile(`\bitem (\d+)\b`)
 
-// purchaseRefusalSentinels binds the tokens whose refusal wraps a Go sentinel to
-// that sentinel: a caller that matches it with errors.Is must still reach it
-// through the helpers.RefusalError the refusal carries.
-var purchaseRefusalSentinels = map[string]error{
-	"unnamed_requester":          helpers.ErrAcceptanceRequesterEmpty,
-	"signature_agent_required":   helpers.ErrSignatureAgentRequired,
-	"signature_agent_not_origin": helpers.ErrSignatureAgentNotOrigin,
-}
-
 // purchaseRefusalOf records what the client did with c: the failure class, the
-// reason token and the item its message names.
+// reason token and the item its message names. A Signature-Agent refusal must carry the
+// exported error of its token (stack.Refused), and an unnamed requester's refusal the
+// error a caller matches it with, ErrAcceptanceRequesterEmpty, which carries no token
+// of its own: the refusal that wraps it does.
 func purchaseRefusalOf(t *testing.T, c purchaseRefusalCase, err error) purchaseRefusalVector {
 	t.Helper()
 	cerr := callErrorFrom(t, err)
@@ -133,8 +128,9 @@ func purchaseRefusalOf(t *testing.T, c purchaseRefusalCase, err error) purchaseR
 	if !errors.As(err, &refusal) {
 		t.Fatalf("%s: error = %v, want it to carry a helpers.RefusalError", c.name, err)
 	}
-	if sentinel, ok := purchaseRefusalSentinels[refusal.Reason]; ok && !errors.Is(err, sentinel) {
-		t.Errorf("%s: error = %v, want it to match %v with errors.Is", c.name, err, sentinel)
+	_ = stack.Refused(t, err, refusal.Reason)
+	if refusal.Reason == "unnamed_requester" && !errors.Is(err, helpers.ErrAcceptanceRequesterEmpty) {
+		t.Errorf("%s: error = %v, want it to match %v with errors.Is", c.name, err, helpers.ErrAcceptanceRequesterEmpty)
 	}
 	v := purchaseRefusalVector{
 		Name: c.name, Verb: c.verb, Requester: c.requester, Signer: c.signer,

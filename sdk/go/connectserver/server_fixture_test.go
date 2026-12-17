@@ -4,6 +4,9 @@ package connectserver_test
 
 import (
 	"context"
+	"encoding/json"
+	"net/http"
+	"net/http/httptest"
 	"sync"
 	"testing"
 
@@ -58,6 +61,55 @@ func (e *echoExchange) hitCount() int {
 	e.mu.Lock()
 	defer e.mu.Unlock()
 	return e.hits
+}
+
+// capturedReject records each error the gate observer receives, in order.
+type capturedReject struct {
+	mu   sync.Mutex
+	errs []error
+}
+
+func (c *capturedReject) observe(_ *http.Request, err error) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	c.errs = append(c.errs, err)
+}
+
+func (c *capturedReject) last() error {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	if len(c.errs) == 0 {
+		return nil
+	}
+	return c.errs[len(c.errs)-1]
+}
+
+// rejectBodyOf is the decoded body the writer gives the refusal err under code.
+func rejectBodyOf(t *testing.T, code connectrpc.Code, err error) map[string]any {
+	t.Helper()
+	_, body := rejectAnswerOf(t, code, err)
+	return body
+}
+
+// rejectAnswerOf is the header the writer sends with its answer to the refusal err under
+// code, as it stood when the status was written, and the decoded body.
+func rejectAnswerOf(t *testing.T, code connectrpc.Code, err error) (http.Header, map[string]any) {
+	t.Helper()
+	rec := httptest.NewRecorder()
+	foraserver.WriteReject(rec, code, err)
+	sent := rec.Result()
+	defer func() { _ = sent.Body.Close() }()
+	return sent.Header, answerIn(t, rec.Body.Bytes())
+}
+
+// answerIn decodes the body of a refusal, a Connect error.
+func answerIn(t *testing.T, body []byte) map[string]any {
+	t.Helper()
+	var answer map[string]any
+	if err := json.Unmarshal(body, &answer); err != nil {
+		t.Fatalf("the answer %q is not a Connect error: %v", body, err)
+	}
+	return answer
 }
 
 // serverFixture wires a signing keypair, its resolver, and the echo origin behind

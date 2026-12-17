@@ -3,19 +3,27 @@ package connectserver_test
 // A refusal for a missing component, or for a form the Web Bot Auth profile does
 // not accept, answers 401 with an Accept-Signature field naming what the verifier
 // requires (WG-01 §5.3), so a WBA library can add the components and sign again.
-// A signature that is well formed but fails carries none.
+// A signature that is well formed but fails carries none. A refused Signature-Agent
+// member is answered with the body of a signature that does not verify; only the error
+// the observer receives carries the reason token of the rule that refused it.
 
 import (
 	"bytes"
 	"context"
-	"encoding/json"
-	"fmt"
+	"errors"
 	"net/http"
-	"strings"
+	"os"
+	"path/filepath"
+	"reflect"
 	"testing"
 
+	connectrpc "connectrpc.com/connect"
+
+	foraserver "github.com/FORA-Protocol/protocol/sdk/go/connectserver"
 	"github.com/FORA-Protocol/protocol/sdk/go/helpers"
 	"github.com/FORA-Protocol/protocol/sdk/go/internal/harness"
+	"github.com/FORA-Protocol/protocol/sdk/go/internal/harness/stack"
+	"github.com/FORA-Protocol/protocol/sdk/go/internal/vectorio"
 	"github.com/FORA-Protocol/protocol/sdk/go/internal/wbadir"
 )
 
@@ -40,40 +48,79 @@ func TestReject_AcceptSignatureNamesWhatTheVerifierRequires(t *testing.T) {
 	}
 }
 
-// TestReject_TheMessageNamesTheSignatureAgentRule: under WG-01 a covered member
-// that carries a parameter is ignored, which leaves the signature naming no
-// directory, and a URL other than the well-known key directory is refused. Both
-// are fixable by signing again, so both carry the same Accept-Signature, which
-// cannot say which rule refused the member; the 401 message names it. The member
-// is rewritten after signing, and the member rule runs before the Ed25519 check.
-func TestReject_TheMessageNamesTheSignatureAgentRule(t *testing.T) {
+// TestReject_ASignatureAgentRefusalCarriesTheRowsToken replays every refused verifier
+// row of wba-signature-agent-vectors.json through the server face. The rows' bytes are
+// not sent: their window is fixed, and the server checks freshness against the wall
+// clock. Each request is signed afresh by the SDK signer over the row's member as the row
+// sends it (stack.MemberOf), so the server refuses it as the row records: the observer
+// receives an error with the row's reason token and a text of its own, and the 401
+// carries the row's Accept-Signature and the body of a signature that does not verify
+// (badSignatureAnswer).
+func TestReject_ASignatureAgentRefusalCarriesTheRowsToken(t *testing.T) {
 	t.Parallel()
 	f := newServerFixture(t)
-	p := newRejectProbe(t, f)
-	for _, tc := range []struct{ name, member, rule string }{
-		{
-			"a member carrying a parameter", `sig1="` + wellKnownAgent + `";type=directory`,
-			helpers.ErrSignatureAgentIgnored.Error(),
-		},
-		{
-			"a key set at another path", `sig1="` + harness.AgentDirectory + `/jwks.json"`,
-			helpers.ErrSignatureAgentNotKeyDirectory.Error(),
-		},
-	} {
-		t.Run(tc.name, func(t *testing.T) {
-			resp := p.post(t, rewriteAgent(p.signAs(f.signer), tc.member))
-			assertAcceptSignature(t, resp, true)
-			var body struct {
-				Message string `json:"message"`
-			}
-			if err := json.Unmarshal(resp.Body, &body); err != nil {
+	rows, err := vectorio.WBARefusals(os.DirFS(filepath.Join("..", "helpers", "testdata")))
+	if err != nil {
+		t.Fatal(err)
+	}
+	badSignature := badSignatureAnswer(t, f)
+	for _, r := range rows {
+		t.Run(r.Name, func(t *testing.T) {
+			member, err := stack.MemberOf(r)
+			if err != nil {
 				t.Fatal(err)
 			}
-			if !strings.Contains(body.Message, tc.rule) {
-				t.Errorf("401 message = %q, want the rule %q", body.Message, tc.rule)
+			obs := &capturedReject{}
+			p := newRejectProbe(t, f, foraserver.WithOnReject(obs.observe))
+			resp := p.post(t, p.signedOver(f.signer, member))
+			assertAnsweredAsBadSignature(t, resp, badSignature, r.ExpectedAcceptSignature)
+			token, err := vectorio.RefusalOf(r.Outcome)
+			if err != nil {
+				t.Fatal(err)
+			}
+			observed := obs.last()
+			_ = stack.Refused(t, observed, token)
+			if observed.Error() == badSignature["message"] {
+				t.Errorf("the observer's error %q says no more than the answer", observed)
 			}
 		})
 	}
+}
+
+// assertAnsweredAsBadSignature requires a 401 with the body badSignature and the
+// Accept-Signature value accept.
+func assertAnsweredAsBadSignature(t *testing.T, resp harness.Reply, badSignature map[string]any, accept string) {
+	t.Helper()
+	if resp.Status != http.StatusUnauthorized {
+		t.Fatalf("status = %d, want 401", resp.Status)
+	}
+	if got := resp.Header.Get(helpers.AcceptSignatureHeader); got != accept {
+		t.Errorf("Accept-Signature = %q, want %q", got, accept)
+	}
+	if got := answerIn(t, resp.Body); !reflect.DeepEqual(got, badSignature) {
+		t.Errorf("answer = %v, want that of a signature that does not verify, %v", got, badSignature)
+	}
+}
+
+// badSignatureAnswer is what the server face answers a request whose one fault is that
+// its signature does not verify: a key other than f's signed it under f's keyid. The 401
+// carries no Accept-Signature, and its body is the one WriteReject writes for
+// helpers.ErrSignatureVerify.
+func badSignatureAnswer(t *testing.T, f serverFixture) map[string]any {
+	t.Helper()
+	obs := &capturedReject{}
+	p := newRejectProbe(t, f, foraserver.WithOnReject(obs.observe))
+	resp := p.post(t, p.signAs(stack.SignerUnder(t, harness.Key(t, "stranger"), f.keyID)))
+	if err := obs.last(); !errors.Is(err, helpers.ErrSignatureVerify) {
+		t.Fatalf("refused with %v, want %v", err, helpers.ErrSignatureVerify)
+	}
+	assertAcceptSignature(t, resp, false)
+	answer := answerIn(t, resp.Body)
+	want := rejectBodyOf(t, connectrpc.CodeUnauthenticated, helpers.ErrSignatureVerify)
+	if !reflect.DeepEqual(answer, want) {
+		t.Fatalf("answer = %v, want the writer's answer to %v, %v", answer, helpers.ErrSignatureVerify, want)
+	}
+	return answer
 }
 
 // rejectProbe posts signed requests to one DiscoverResources endpoint.
@@ -83,17 +130,26 @@ type rejectProbe struct {
 	now  int64
 }
 
-func newRejectProbe(t *testing.T, f serverFixture) rejectProbe {
+// newRejectProbe serves f behind the server face, with extra server options.
+func newRejectProbe(t *testing.T, f serverFixture, extra ...foraserver.ServerOption) rejectProbe {
 	t.Helper()
 	// The server checks freshness against the wall clock, so the signatures are made at it.
-	return rejectProbe{peer: f.serve(t, harness.NewReplayStore()), body: discoverBody(t), now: harness.Wall().Unix()}
+	return rejectProbe{
+		peer: serveHandler(t, f.origin, f.resolver, harness.NewReplayStore(), extra...),
+		body: discoverBody(t), now: harness.Wall().Unix(),
+	}
 }
 
-// signAs signs as signer with the SDK signer, naming harness.AgentDirectory.
+// signOptions are the options the probe signs with: a minute from its clock, naming
+// harness.AgentDirectory.
+func (p rejectProbe) signOptions() helpers.SignOptions {
+	return helpers.SignOptions{Created: p.now, Expires: p.now + 60, SignatureAgent: harness.AgentDirectory}
+}
+
+// signAs signs as signer with the SDK signer and the probe's options.
 func (p rejectProbe) signAs(signer helpers.Signer) func(*http.Request) error {
 	return func(req *http.Request) error {
-		return helpers.SignRequest(context.Background(), req, p.body, signer,
-			helpers.SignOptions{Created: p.now, Expires: p.now + 60, SignatureAgent: harness.AgentDirectory})
+		return helpers.SignRequest(context.Background(), req, p.body, signer, p.signOptions())
 	}
 }
 
@@ -145,22 +201,13 @@ func rewriteAgent(sign func(*http.Request) error, value string) func(*http.Reque
 	}
 }
 
-// originFormSigner signs a base as if its Signature-Agent member were the bare origin
-// sig1="<harness.AgentDirectory>", the form SDK v1.2 and earlier sent and agents still
-// send. helpers.SignRequest completes an origin to the well-known URL, so the test
-// injects this Signer, a collaborator the public API takes: it signs the production
-// base with that one member line set back to the origin, and rewriteAgent sends the
-// member the same way.
-type originFormSigner struct{ helpers.Signer }
-
-func (s originFormSigner) Sign(ctx context.Context, base []byte) ([]byte, error) {
-	const memberLine = `"signature-agent";key="sig1": `
-	origin := bytes.Replace(base, []byte(memberLine+`"`+wellKnownAgent+`"`),
-		[]byte(memberLine+`"`+harness.AgentDirectory+`"`), 1)
-	if bytes.Equal(origin, base) {
-		return nil, fmt.Errorf("the signature base carries no well-known member line:\n%s", base)
+// signedOver signs as signer over member, the Signature-Agent member as it is sent, and
+// puts that member on the request (stack.Member.SignRequest): the SDK signer writes the
+// well-known URL, so a member it does not write is signed through stack.Member.
+func (p rejectProbe) signedOver(signer helpers.Signer, member stack.Member) func(*http.Request) error {
+	return func(req *http.Request) error {
+		return member.SignRequest(context.Background(), req, p.body, signer, p.signOptions())
 	}
-	return s.Signer.Sign(ctx, origin)
 }
 
 // TestVerify_ReachesTheOriginWithTheKeyDirectory: a request naming the well-known
@@ -174,7 +221,7 @@ func TestVerify_ReachesTheOriginWithTheKeyDirectory(t *testing.T) {
 	p := newRejectProbe(t, f)
 	for form, sign := range map[string]func(*http.Request) error{
 		"well-known URL": p.signAs(f.signer),
-		"bare origin":    rewriteAgent(p.signAs(originFormSigner{f.signer}), `sig1="`+harness.AgentDirectory+`"`),
+		"bare origin":    p.signedOver(f.signer, stack.KeyedMember(harness.AgentDirectory)),
 	} {
 		if resp := p.post(t, sign); resp.Status != http.StatusOK {
 			t.Errorf("%s: status = %d, want 200", form, resp.Status)

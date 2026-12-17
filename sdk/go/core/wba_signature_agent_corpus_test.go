@@ -9,7 +9,6 @@ package core_test
 import (
 	"context"
 	"crypto/ed25519"
-	"errors"
 	"net/http"
 	"os"
 	"path/filepath"
@@ -22,14 +21,6 @@ import (
 	"github.com/FORA-Protocol/protocol/sdk/go/internal/harness/stack"
 	"github.com/FORA-Protocol/protocol/sdk/go/internal/vectorio"
 )
-
-// wbaSignerRefusals binds each signer refusal token to the Go sentinel a caller
-// matches it with.
-var wbaSignerRefusals = map[string]error{
-	"signature_agent_required":          helpers.ErrSignatureAgentRequired,
-	"signature_agent_not_origin":        helpers.ErrSignatureAgentNotOrigin,
-	"signature_agent_not_key_directory": helpers.ErrSignatureAgentNotKeyDirectory,
-}
 
 func TestSigningTransport_ReplaysTheWBASignerCorpus(t *testing.T) {
 	t.Parallel()
@@ -71,9 +62,7 @@ func replayWBASignerRow(
 		assertSentKeyDirectory(t, peer.Only(t).Replay(t, peer.URL), resolver, created, r)
 		return
 	}
-	if want := wbaSignerRefusals[token]; want == nil || !errors.Is(err, want) {
-		t.Fatalf("RoundTrip error = %v, want %q", err, r.Outcome)
-	}
+	_ = stack.Refused(t, err, token)
 	assertNothingSent(t, peer)
 }
 
