@@ -18,11 +18,10 @@ oracle's helpers/wba.go: the pieces of the profile the signer and the verifier s
 
 from __future__ import annotations
 
-import ipaddress
 from typing import TYPE_CHECKING
 
-from . import sfv
-from ._hostref import HTTPS_PORT, MAX_PORT, MIN_PORT, _redact_userinfo
+from . import _wbadir, sfv
+from ._hostref import _redact_userinfo
 from ._sigbase import (
     MissingSignatureError,
     MissingSignatureInputError,
@@ -52,8 +51,6 @@ _SIGNATURE_AGENT = "signature-agent"
 #: The components a FORA RPC signature must cover beyond the Web Bot Auth base. The
 #: signature's own Signature-Agent member is checked by signature_directory.
 _RPC_COMPONENTS: tuple[str, ...] = ("@method", "@target-uri", "content-digest", "authorization")
-_ASCII_LOW = 0x21
-_ASCII_HIGH = 0x80
 
 
 class SignatureProfileError(ValueError):
@@ -127,63 +124,10 @@ def check_https_origin(s: str) -> None:
     ``/``), a query, a fragment, credentials, or a non-ASCII host, which an origin
     carries punycoded. The Python port of Go ``CheckHTTPSOrigin``.
     """
-    shown = _redact_userinfo(s)  # a Signature-Agent can carry a credential
-    if not s.startswith("https://"):
-        raise SignatureAgentNotOriginError(f"{shown!r} does not start with https://")
-    rest = s[len("https://") :]
-    if rest == "" or any(c in rest for c in "/?#@\\%"):
-        raise SignatureAgentNotOriginError(f"{shown!r} carries more than a host and port")
-    if any(ord(c) >= _ASCII_HIGH or ord(c) < _ASCII_LOW or "A" <= c <= "Z" for c in rest):
-        raise SignatureAgentNotOriginError(f"{shown!r} is not a lowercase ASCII origin")
-    host, port, has_port = _split_host_port(rest)
-    if host is None or not (_is_ip(host) if ":" in host else _is_origin_host_name(host)):
-        raise SignatureAgentNotOriginError(f"{shown!r} is not a host[:port]")
-    if has_port:
-        _check_origin_port(shown, port)
-
-
-def _check_origin_port(shown: str, port: str) -> None:
-    """Refuse a port that is not a canonical number, or that spells out the default."""
-    if not port.isdigit() or port[0] == "0" or not MIN_PORT <= int(port) <= MAX_PORT:
-        raise SignatureAgentNotOriginError(f"{shown!r} carries an invalid port")
-    if int(port) == HTTPS_PORT:
-        raise SignatureAgentNotOriginError(f"{shown!r} spells out the default port")
-
-
-def _split_host_port(rest: str) -> tuple[str | None, str, bool]:
-    """Split ``host[:port]`` the way Go's URL parser does: a bracketed IPv6 literal, or a
-    host with at most one colon. Returns ``(None, "", False)`` for a value that is not
-    one."""
-    if rest.startswith("["):
-        close = rest.find("]")
-        if close < 0:
-            return None, "", False
-        host, after = rest[1:close], rest[close + 1 :]
-        if after == "":
-            return (host or None), "", False
-        if not after.startswith(":"):
-            return None, "", False
-        return (host or None), after[1:], True
-    host, colon, port = rest.partition(":")
-    if ":" in port:
-        return None, "", False
-    return (host or None), port, colon == ":"
-
-
-def _is_ip(host: str) -> bool:
-    try:
-        ipaddress.ip_address(host)
-    except ValueError:
-        return False
-    return True
-
-
-def _is_origin_host_name(name: str) -> bool:
-    """A lowercase registered name or IPv4 literal: letters, digits, '-', '.' and '_'
-    only, with no empty label."""
-    if name == "" or name.startswith(".") or ".." in name:
-        return False
-    return all(c.isascii() and (c.islower() or c.isdigit() or c in "-._") for c in name)
+    why = _wbadir.origin_refusal(s)
+    if why is not None:
+        shown = _redact_userinfo(s)  # a Signature-Agent can carry a credential
+        raise SignatureAgentNotOriginError(f"{shown!r} {why}")
 
 
 def valid_label(label: str) -> bool:

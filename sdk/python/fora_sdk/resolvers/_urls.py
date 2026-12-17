@@ -10,12 +10,15 @@ from __future__ import annotations
 import re
 import urllib.parse
 
+from fora_sdk import _wbadir
 from fora_sdk._hostref import MAX_PORT, _invalid_host
 from fora_sdk.hosts import is_bare_host
 from fora_sdk.resolvers import _ssrf
 from fora_sdk.wire import WellKnownPath
 
-WBA_DIRECTORY_PATH = "/.well-known/http-message-signatures-directory"
+#: The well-known path a WBA key directory is served at. The SDK states it once, in
+#: ``fora_sdk._wbadir``.
+WBA_DIRECTORY_PATH = _wbadir.PATH
 
 
 def wba_directory_url(scheme: str, host: str) -> str:
