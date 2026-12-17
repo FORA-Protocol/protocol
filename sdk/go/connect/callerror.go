@@ -297,13 +297,20 @@ func localRefusal(op string, err error) *CallError {
 }
 
 // signingRefused reports whether err is the signer refusing the request before
-// anything was sent: no Signature-Agent configured (WithSignatureAgent), a value
-// that names no key directory or a request whose Signature-Agent cannot take
-// another member (each matched by its error, wherever the chain carries it), a
-// window longer than the profile allows, or an unusable label or nonce. Each is a
+// anything was sent: a refusal of the client's Signature-Agent (signatureAgentRefused),
+// a window longer than the profile allows, or an unusable label or nonce. Each is a
 // malformed call, never a peer that did not answer. Only those refusals count:
 // another refusal the call ends in, such as the SSRF guard's, keeps its own class.
 func signingRefused(err error) bool {
-	return wbadir.MemberRule(err) || isAny(err, helpers.ErrSignatureAgentRequired,
-		helpers.ErrSignatureLifetime, helpers.ErrSignatureLabel, helpers.ErrInvalidNonce)
+	return signatureAgentRefused(err) ||
+		isAny(err, helpers.ErrSignatureLifetime, helpers.ErrSignatureLabel, helpers.ErrInvalidNonce)
+}
+
+// signatureAgentRefused reports whether err refuses the client's Signature-Agent: none
+// configured (WithSignatureAgent), a value that names no key directory, or a request
+// whose Signature-Agent cannot take another member, each matched by its error wherever
+// the chain carries it. Every signed call answers it as CallMalformed, a delivery fetch
+// included (Client.Fetch): the client's configuration is at fault, and nothing was sent.
+func signatureAgentRefused(err error) bool {
+	return wbadir.MemberRule(err) || errors.Is(err, helpers.ErrSignatureAgentRequired)
 }
