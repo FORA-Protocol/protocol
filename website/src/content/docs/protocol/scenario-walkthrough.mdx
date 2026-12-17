@@ -235,7 +235,8 @@ Step 3: Prepare RFC 9421 HTTP Message Signature (alg=ed25519)
   - requester.domain = "thistlecomb.example"
   - Sign the HTTP request per RFC 9421 under the Web Bot Auth profile: the
     SDK adds Content-Digest, an empty Authorization, Signature-Agent
-    (sig1="https://thistlecomb.example"), Signature-Input and Signature. The signature
+    (sig1="https://thistlecomb.example/.well-known/http-message-signatures-directory"),
+    Signature-Input and Signature. The signature
     covers @method, @target-uri, content-digest, authorization and
     "signature-agent";key="sig1", with created, expires, keyid, nonce and
     tag="web-bot-auth"
@@ -856,7 +857,7 @@ Agent -> CDN: GET https://cdn.dailymeridian.example/server/premium/ai-regulation
               &kid=vJ3xR1mQ...
               &sig=k7Qm2xR9vT4nB8aL...
               Header: X-FORA-Agent-Key: <agent public key, base64url>
-              Header: Signature-Agent: sig1="https://thistlecomb.example"
+              Header: Signature-Agent: sig1="https://thistlecomb.example/.well-known/http-message-signatures-directory"
               Header: Signature-Input: sig1=("@method" "@target-uri" "signature-agent";key="sig1");created=...;expires=...;keyid=...;alg="ed25519";nonce=...;tag="web-bot-auth"
               Header: Signature: sig1=:<standard base64>:
 
