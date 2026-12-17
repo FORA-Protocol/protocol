@@ -114,7 +114,8 @@ which carries the rule's token, as the cause (`helpers.PoPError.Err`). `errors.I
 each error, and none of their texts changes. `connect.Client.Fetch` refuses a client with no
 `Signature-Agent`, or one whose value names no key directory, as the RPC verbs do: `CallMalformed`,
 with the error and its token, before anything is sent. It answered `CallNotSignable`, and a
-missing value's error was its own text, with no token. The Python and TypeScript SDKs are
+missing value's error was its own text, with no token. Python's fetch already answers both as
+`MALFORMED`, and the TypeScript client answers `not_signable`. The Python and TypeScript SDKs are
 unchanged.
 
 **Profile 1.1: subscription entitlements travel in a presentation addressed to one recipient
