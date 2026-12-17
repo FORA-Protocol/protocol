@@ -4,10 +4,10 @@
 // seam (where the exact request exists) via the L1 verifyAgentBinding, and
 // fail-closes: an unsigned/forged request never reaches the guarded handler. A
 // refusal the agent can fix by signing differently — no signature, a missing or wrong
-// tag, a covered set missing a required component, a Signature-Agent in a refused form
-// or a member that is not an https origin — is answered 401
-// with the Accept-Signature field naming what the proof must carry (WG-00 §5.3);
-// every other refusal is answered 403.
+// tag, a covered set missing a required component, or a refused Signature-Agent member —
+// is answered 401 with the Accept-Signature field naming what the proof must carry
+// (WG-01 §5.3); every other refusal is answered 403. Each answer is fixed text, so it
+// never says which rule refused the proof.
 //
 // This binding depends one-directionally on core + L1; core NEVER imports Hono.
 // Hono is a PEER dependency of this binding, not of the core. The middleware is

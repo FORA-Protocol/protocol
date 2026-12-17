@@ -32,6 +32,7 @@ import { b64urlToBytes, hexToBytes } from "./harness/keys.ts";
 import {
 	directoryResolver,
 	headersFor,
+	memberValues,
 	memoryReplayStore,
 	requestOfRow,
 	type SignRequestVector,
@@ -136,12 +137,14 @@ function positiveVectors(): void {
 					now: clock(Math.floor((v.created + v.expires) / 2) * 1000).unix,
 				});
 				observe(verifyOutcome(verdict.valid, verdict.reason, verdict.acceptSignature));
-				expect(verdict).toEqual({ valid: true, keyid: v.keyid, signatureAgent: v.signature_agent });
+				// The key directory is the URL the Go signer wrote in the member it emitted.
+				const [keyDirectory] = memberValues(v.emitted_headers["signature-agent"]?.[0] ?? "");
+				expect(verdict).toEqual({ valid: true, keyid: v.keyid, signatureAgent: v.signature_agent, keyDirectory });
 				expect(resolver.calls).toEqual([[v.signature_agent, v.keyid]]);
 			},
 		);
 	}
-	// POSITIVE: the forms WG-00 permits that the SDK never emits, and the limits' edges.
+	// POSITIVE: the forms WG-01 permits that the SDK never emits, and the limits' edges.
 	for (const v of acceptDoc.vectors) {
 		test(`${v.name}: verifies and reports ${v.expected_signature_agent}`, async ({ clock }) => {
 			const resolver = directoryResolver([
@@ -207,7 +210,12 @@ function liveRoundTrip(): void {
 
 	test("a request signed live by core/sign-request.ts round-trips through the server face", async ({ keys, clock }) => {
 		const { verdict } = await liveVerdict(keys, clock, AGENT_DIRECTORY);
-		expect(verdict).toEqual({ valid: true, keyid: AGENT_KEY_ID, signatureAgent: AGENT_DIRECTORY });
+		expect(verdict).toEqual({
+			valid: true,
+			keyid: AGENT_KEY_ID,
+			signatureAgent: AGENT_DIRECTORY,
+			keyDirectory: `${AGENT_DIRECTORY}/.well-known/http-message-signatures-directory`,
+		});
 	});
 
 	test("a key published only in another directory is not found: the resolver is asked for the member's directory", async ({

@@ -3,7 +3,7 @@
 //
 // Every signature on a request is verified on its own, against the key its keyid names
 // in the directory its OWN covered Signature-Agent member names. A signature need not
-// cover another (WG-00 §5.2.2: a forwarder MAY); one that does must cover the earlier
+// cover another (WG-01 §5.2.2: a forwarder MAY); one that does must cover the earlier
 // signature's Signature member, its Signature-Input member and every component it
 // lists, and may only cover a signature that appears before it. The hop budget counts
 // every signature. Labels carry no meaning.
@@ -26,6 +26,7 @@ import { appendSignature, type SignedRequest, signRequest } from "../core/sign-r
 import { type MultisigVerifyVerdict, verifyMultisigRequestServer } from "../core/verify-multisig-request.ts";
 import { readHeader } from "../core/verify-request.ts";
 import { WebBotAuthError } from "../core/wba.ts";
+import { WBA_DIRECTORY_PATH } from "../resolvers/documents.ts";
 import { rejection } from "./harness/client.ts";
 import type { NewClock } from "./harness/clocks.ts";
 import {
@@ -44,6 +45,7 @@ import {
 	hopResolver,
 	type MultisigChainVector,
 	type MultisigHop,
+	memberValues,
 	memoryReplayStore,
 	verifyChain as verify,
 } from "./harness/requests.ts";
@@ -176,9 +178,16 @@ function byteIdentity(): void {
 	// Go hop seeds, reproduce Signature-Input, Signature and Signature-Agent byte for
 	// byte. A positive vector's authorization is the value the verifier reads (the join
 	// of its field lines); a negative one was signed before its header was altered. A
-	// reordered vector had its members swapped after signing, so it is not replayed.
+	// reordered vector had its members swapped after signing, so it is not replayed. Nor
+	// is a vector whose members name bare origins: the Go oracle signed it in that form so
+	// that a verifier is held to accepting it, and no SDK's signer writes it.
 	const RESIGNED = /^(positive_|hop_budget_|absent_|duplicate_|canonical_)/;
-	for (const v of multisigChainVectors.filter((x) => RESIGNED.test(x.name) && !x.name.endsWith("_reordered"))) {
+	const namesKeyDirectories = (v: { signature_agent: string }): boolean =>
+		memberValues(v.signature_agent).every((value) => value.endsWith(WBA_DIRECTORY_PATH));
+	const resigned = multisigChainVectors.filter(
+		(x) => RESIGNED.test(x.name) && !x.name.endsWith("_reordered") && namesKeyDirectories(x),
+	);
+	for (const v of resigned) {
 		signRow(v.name)(`${v.name}: signRequest + appendSignature reproduce the Go headers`, async (observe, { keys }) => {
 			const authorization =
 				v.outcome === ACCEPTED ? (readHeader(headersFor(v), "authorization") ?? "") : v.authorization;
@@ -208,7 +217,10 @@ function byteIdentity(): void {
 	test("an append without coverPrevious covers no earlier signature", async ({ keys }) => {
 		const signed = await signHops(keys, byName("positive_independent_two"), "Bearer chain-token");
 		expect(signed.signatureInput).not.toContain('"signature";key=');
-		expect(signed.signatureAgent).toBe('sig1="https://agent.example", sig2="https://broker.example"');
+		expect(signed.signatureAgent).toBe(
+			'sig1="https://agent.example/.well-known/http-message-signatures-directory", ' +
+				'sig2="https://broker.example/.well-known/http-message-signatures-directory"',
+		);
 	});
 }
 
@@ -239,7 +251,9 @@ function appendRefusals(): void {
 			};
 			const appended = await appendSignature((await keys.fromSeed(h.seed_hex)).private, prior, opts);
 			expect(appended.signatureInput).toContain(", sig3=(");
-			expect(appended.signatureAgent).toBe(`${prior.signatureAgent}, sig3="https://broker.example"`);
+			expect(appended.signatureAgent).toBe(
+				`${prior.signatureAgent}, sig3="https://broker.example/.well-known/http-message-signatures-directory"`,
+			);
 			await expect(
 				appendSignature((await keys.fromSeed(h.seed_hex)).private, prior, { ...opts, label: "sig1" }),
 			).rejects.toBeRefused("signature_label");

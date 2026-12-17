@@ -21,7 +21,8 @@
 import { type ParsedSignature, parseSignatureHeaders } from "./multisig-parse.ts";
 import { checkReplay, type ReplayStore, requireReplayStore } from "./replay.ts";
 import { type RequestKeyResolver, readHeader, verifiableRequest, verifyParsedSignature } from "./verify-signature.ts";
-import { acceptSignatureFor, type Refusal } from "./wba.ts";
+import { acceptSignatureFor, type Refusal, type SignatureAgentRefusal } from "./wba.ts";
+import { memberRule } from "./wbadir.ts";
 
 export type { ParsedSignature } from "./multisig-parse.ts";
 export type { ReplayStore } from "./replay.ts";
@@ -40,6 +41,7 @@ export {
 	type ComponentParam,
 	type CoveredComponent,
 	type Refusal,
+	type SignatureAgentRefusal,
 } from "./wba.ts";
 
 /**
@@ -105,42 +107,52 @@ export interface VerifyVerdict {
 	valid: boolean;
 	reason?: RejectReason;
 	/**
-	 * The finer refusal behind reason "signature", for the two refusals Go
-	 * helpers.VerifyRequest reports with a typed error and Python verify_request with the
-	 * same reason token: "unsupported_alg", an alg other than ed25519, an empty alg
-	 * included (Go ErrUnsupportedAlgorithm); "missing_component", a required component
-	 * the signature does not cover (Go MissingComponentError). Unset for every other
-	 * refusal, and for a replay.
+	 * The finer refusal behind reason "signature", for the refusals Go
+	 * helpers.VerifyRequest reports with a typed error or a reason token and Python
+	 * verify_request with the same reason token: "unsupported_alg", an alg other than
+	 * ed25519, an empty alg included (Go ErrUnsupportedAlgorithm); "missing_component", a
+	 * required component the signature does not cover (Go MissingComponentError); and the
+	 * reason token of a refused Signature-Agent member (SignatureAgentRefusal, Go
+	 * helpers.RefusalReason). It is for the server's own log, never for the answer: a
+	 * refused member is answered as reason "signature" with acceptSignature, as any
+	 * signature that does not verify, so the reply does not say which rule refused it.
+	 * Unset for every other refusal, and for a replay.
 	 */
-	refusal?: "unsupported_alg" | "missing_component";
+	refusal?: "unsupported_alg" | "missing_component" | SignatureAgentRefusal;
 	/** The lowercase name of the component the signature omits, set when refusal is
 	 * "missing_component" (Go MissingComponentError.Component); unset otherwise. */
 	missingComponent?: string;
 	/** The keyid of the verified signature. */
 	keyid?: string;
-	/** The https origin of the verified signer's key directory: the value of the
-	 * Signature-Agent member the signature covers, the directory its keyid was resolved
-	 * in. It is covered, so it is signed. */
+	/** The https origin of the verified signer's key directory, the directory its keyid was
+	 * resolved in; its host is the signer's identity. The Signature-Agent member the
+	 * signature covers names it, so it is signed. */
 	signatureAgent?: string;
+	/** The URL of that key directory,
+	 * https://<origin>/.well-known/http-message-signatures-directory, with a member that
+	 * carried the bare origin completed to it (Go VerifiedRequest.KeyDirectory). Set when
+	 * the signature verifies. */
+	keyDirectory?: string;
 	/**
-	 * The Accept-Signature value (RFC 9421 §5.1, WG-00 §5.3) a refusal is answered with,
+	 * The Accept-Signature value (RFC 9421 §5.1, WG-01 §5.3) a refusal is answered with,
 	 * naming the components and form the verifier requires. Set when the request carried
 	 * no signature, a signature omitted a required component, its tag was missing or
-	 * wrong, its Signature-Agent was in a form the profile refuses, or the member it
-	 * covers is not an https origin; unset for every other refusal. A server sets it on
-	 * its 401 as the AcceptSignatureHeader field.
+	 * wrong, or the Signature-Agent member it covers was refused (any
+	 * SignatureAgentRefusal); unset for every other refusal. A server sets it on its 401 as
+	 * the AcceptSignatureHeader field.
 	 */
 	acceptSignature?: string;
 }
 
 /** finerRefusal is the part of a refusal the public verdict reports beside reason
- * "signature": the unsupported alg, or the missing component and its name. */
+ * "signature": the unsupported alg, the missing component and its name, or the reason
+ * token of a refused Signature-Agent member. */
 function finerRefusal(refusal: Refusal): Pick<VerifyVerdict, "refusal" | "missingComponent"> {
 	if (refusal.kind === "unsupported_alg") return { refusal: "unsupported_alg" };
 	if (refusal.kind === "missing_component") {
 		return { refusal: "missing_component", missingComponent: refusal.component };
 	}
-	return {};
+	return memberRule(refusal.kind) ? { refusal: refusal.kind } : {};
 }
 
 /** rejected maps a refusal onto the public verdict: reason "signature", the finer
@@ -189,5 +201,10 @@ export async function verifyRequestServer(input: VerifyRequestServerInput): Prom
 	const entry = { keyid: sig.keyid, signature: sig.signature, expires: sig.expires ?? 0 };
 	if (await checkReplay(input.replayStore, [entry], nowSec)) return { valid: false, reason: "replay" };
 
-	return { valid: true, keyid: verified.value.keyid, signatureAgent: verified.value.directory };
+	return {
+		valid: true,
+		keyid: verified.value.keyid,
+		signatureAgent: verified.value.directory,
+		keyDirectory: verified.value.keyDirectory,
+	};
 }

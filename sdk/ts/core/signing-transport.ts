@@ -86,9 +86,10 @@ export interface SignOutboundOptions {
 	// sdk/ts WebCrypto convention (core/sign-request.ts, core/verifier.ts).
 	body: Uint8Array<ArrayBuffer>;
 	authorization: string;
-	// The signer's key-directory origin ("https://agent.example"), written as the
-	// signature's Signature-Agent member and covered. Required: empty or not an https
-	// origin throws WebBotAuthError and nothing is signed.
+	// The signer's key directory: its well-known URL, or the bare https origin
+	// ("https://agent.example"), which is completed to that URL. The URL is written as the
+	// signature's Signature-Agent member and covered. Required: a value that names no key
+	// directory throws WebBotAuthError and nothing is signed.
 	signatureAgent: string;
 	// Freshness window; defaults to clockWindow(now, MAX_SIGNATURE_LIFETIME) when absent.
 	window?: Window;
@@ -195,8 +196,8 @@ export interface SignerIdentity {
 }
 
 /**
- * SignerSource returns the signer and its Signature-Agent directory origin for one
- * request, for a service that signs as many identities: an identity service signing as
+ * SignerSource returns the signer and its Signature-Agent value (its key directory's
+ * well-known URL, or that directory's bare https origin) for one request, for a service that signs as many identities: an identity service signing as
  * the calling agent, a console signing as the calling publisher (Go core.SignerSource).
  * A source that throws, or returns no signer, means nothing is sent.
  */
@@ -213,7 +214,8 @@ export type SignerSource = (req: OutboundRequest) => SignerIdentity | undefined 
 export interface SigningTransportOptions {
 	privKey?: CryptoKey;
 	keyid?: string;
-	/** The signer's key-directory origin ("https://agent.example"), written as every
+	/** The signer's key directory: its well-known URL, or the bare https origin
+	 * ("https://agent.example"), which is completed to that URL. The URL is written as every
 	 * signature's Signature-Agent member. Required unless signerSource supplies it: a
 	 * request signed with no directory is refused (WebBotAuthError) and never sent. */
 	signatureAgent?: string;
@@ -227,7 +229,7 @@ export interface SigningTransportOptions {
 	 * label and Signature-Agent member, leaving the earlier ones untouched. */
 	appendOnly?: boolean;
 	/** Make an appended signature cover the last signature already on the request, as
-	 * WG-00 §5.2.2 permits a party that forwards a request unchanged in every component
+	 * WG-01 §5.2.2 permits a party that forwards a request unchanged in every component
 	 * that signature covers (Go WithCoverPrevious). Append branch only. A party that
 	 * changed the request, such as a Broker re-packaging a purchase, must not set it. */
 	coverPrevious?: boolean;

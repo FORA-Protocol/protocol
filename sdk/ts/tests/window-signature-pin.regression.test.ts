@@ -32,7 +32,9 @@ describe("signInbound signature window survives the Window refactor byte-identic
 		expect(sigInput).toBe(
 			`sig1=("@method" "@target-uri" "signature-agent";key="sig1");created=${EXPECT_CREATED};expires=${EXPECT_EXPIRES};keyid="${agentId}";alg="ed25519";tag="web-bot-auth"`,
 		);
-		expect(req.headers.get("signature-agent")).toBe(`sig1="${agent.directoryUrl}"`);
+		expect(req.headers.get("signature-agent")).toBe(
+			`sig1="${agent.directoryUrl}/.well-known/http-message-signatures-directory"`,
+		);
 	});
 
 	test("refuses a window longer than MAX_SIGNATURE_LIFETIME", async ({ keys, agent, clock }) => {

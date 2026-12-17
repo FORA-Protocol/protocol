@@ -18,12 +18,12 @@ import { exportRawPublicKey, thumbprint } from "../src/thumbprint.ts";
 import { SignatureAgentHeader, WBATag } from "../src/wire.ts";
 import { buildSignatureBase, requestComponentValue, signatureInputInner } from "./sign-request.ts";
 import {
-	checkHttpsOrigin,
 	checkNonce,
 	keyed,
 	MAX_SIGNATURE_LIFETIME,
 	plain,
 	signatureAgentMember,
+	signerKeyDirectory,
 	WebBotAuthError,
 } from "./wba.ts";
 import { clockWindow, type Window } from "./window.ts";
@@ -56,11 +56,13 @@ export interface SignInboundOptions {
 	 * read-only in practice, but @method is covered so a proof made for one method cannot
 	 * be lifted onto another. A control byte throws TypeError before anything is signed. */
 	method?: string;
-	/** The https origin of the agent's key directory, the one that publishes the
-	 * presented key. Written as the Signature-Agent member sig1="<origin>" and covered,
-	 * so a generic WBA verifier can resolve the key there. Required: empty throws
-	 * WebBotAuthError ("signature_agent_required"), a value that is not an https origin
-	 * ("signature_agent_not_origin"). */
+	/** The agent's key directory, the one that publishes the presented key: its
+	 * well-known URL, or the bare https origin, which is completed to that URL. Written as
+	 * the Signature-Agent member sig1="<key directory URL>" and covered, so a generic WBA
+	 * verifier can resolve the key there. Required: empty throws WebBotAuthError
+	 * ("signature_agent_required"), a value that is not an https origin
+	 * ("signature_agent_not_origin"), and an https origin followed by anything but the
+	 * well-known path ("signature_agent_not_key_directory"). */
 	signatureAgent: string;
 	/** The RFC 9421 nonce parameter, base64url. The helper reads no RNG: a delivery
 	 * client passes 64 fresh random bytes. Absent or "" emits no nonce. */
@@ -102,7 +104,7 @@ export async function signInbound(kp: CryptoKeyPair, url: string, opts: SignInbo
 	const ttlSec = opts.ttlSec ?? DEFAULT_POP_TTL_SEC;
 	const window = opts.window ?? clockWindow(secondsClock(opts.now), ttlSec);
 	const [created, expires] = window();
-	checkProofOptions(opts, created, expires);
+	const keyDirectory = checkProofOptions(opts, created, expires);
 
 	// Coerce a URL-like input (a Fastly Compute request URL object) to its opaque
 	// string form ONCE at the boundary, so the signed @target-uri and the emitted
@@ -119,7 +121,7 @@ export async function signInbound(kp: CryptoKeyPair, url: string, opts: SignInbo
 	const method = (opts.method || "GET").toUpperCase();
 	refuseControlByte("method", method);
 
-	const member = signatureAgentMember(POP_LABEL, opts.signatureAgent);
+	const member = signatureAgentMember(POP_LABEL, keyDirectory);
 	const covered = [plain("@method"), plain("@target-uri"), keyed("signature-agent", POP_LABEL)];
 	const inner = signatureInputInner({
 		covered,
@@ -161,9 +163,10 @@ function refuseControlByte(what: string, value: string): void {
 }
 
 // checkProofOptions refuses a proof no profile verifier accepts, before anything is
-// signed: no created, a window that is not positive or longer than the limit, a missing
-// or non-origin directory, or a nonce outside the base64url alphabet.
-function checkProofOptions(opts: SignInboundOptions, created: number, expires: number): void {
+// signed, and returns the key directory URL the proof's member names: no created, a window
+// that is not positive or longer than the limit, a Signature-Agent value the reader refuses
+// (signerKeyDirectory), or a nonce outside the base64url alphabet.
+function checkProofOptions(opts: SignInboundOptions, created: number, expires: number): string {
 	const life = expires - created;
 	if (created <= 0 || life <= 0 || life > MAX_SIGNATURE_LIFETIME) {
 		throw new WebBotAuthError(
@@ -171,9 +174,7 @@ function checkProofOptions(opts: SignInboundOptions, created: number, expires: n
 			`proof lifetime must be positive and at most ${MAX_SIGNATURE_LIFETIME}s: created=${created} expires=${expires}`,
 		);
 	}
-	if (opts.signatureAgent === "") {
-		throw new WebBotAuthError("signature_agent_required", "a proof needs the agent's Signature-Agent origin");
-	}
-	checkHttpsOrigin(opts.signatureAgent);
+	const keyDirectory = signerKeyDirectory(opts.signatureAgent);
 	checkNonce(opts.nonce ?? "");
+	return keyDirectory;
 }

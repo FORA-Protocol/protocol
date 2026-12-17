@@ -65,6 +65,7 @@ describe("checkHttpsOrigin", () => {
 		"https://bücher.example",
 		"https://",
 		"https://a..example",
+		"https://agent.example.",
 		"https://agent.example%2F",
 		'https://agent.example"',
 		"https://[::1",
@@ -92,7 +93,8 @@ describe("signRequest refuses what no profile signature carries", () => {
 		["no Signature-Agent", { signatureAgent: "" }, "signature_agent_required"],
 		["plaintext origin", { signatureAgent: "http://agent.example" }, "signature_agent_not_origin"],
 		["bare host", { signatureAgent: "agent.example" }, "signature_agent_not_origin"],
-		["origin with a path", { signatureAgent: "https://agent.example/keys" }, "signature_agent_not_origin"],
+		["origin with another path", { signatureAgent: "https://agent.example/keys" }, "signature_agent_not_key_directory"],
+		["host that ends in a dot", { signatureAgent: "https://agent.example." }, "signature_agent_not_origin"],
 		["six-minute window", { expires: CREATED + 360 }, "signature_lifetime"],
 		["empty window", { expires: CREATED }, "signature_lifetime"],
 		["no created", { created: 0 }, "signature_lifetime"],
@@ -107,7 +109,7 @@ describe("signRequest refuses what no profile signature carries", () => {
 
 	test("signs a window of exactly MAX_SIGNATURE_LIFETIME under an explicit label", async ({ keys }) => {
 		const signed = await signRequest((await keys.fromSeed(SEED)).private, { ...ok, label: "agent" });
-		expect(signed.signatureAgent).toBe(`agent="${AGENT_DIRECTORY}"`);
+		expect(signed.signatureAgent).toBe(`agent="${AGENT_DIRECTORY}/.well-known/http-message-signatures-directory"`);
 		expect(
 			signed.signatureInput.startsWith(
 				'agent=("@method" "@target-uri" "content-digest" "authorization" "signature-agent";key="agent")',
@@ -177,66 +179,86 @@ async function rawSigned(
 	});
 }
 
-describe("the verifier accepts what WG-00 permits and refuses what the profile does not", () => {
-	const member = `sig1="${AGENT_DIRECTORY}"`;
-	const accepted: Array<[string, Parameters<typeof rawSigned>[2]]> = [
-		["the SDK's own form", { agentHeader: member }],
-		[
-			"legacy String form on a single signature",
-			{ agentHeader: `"${AGENT_DIRECTORY}"`, covered: [...FORA_RPC, plain("signature-agent")] },
-		],
-		[
-			"member key different from the label",
-			{ agentHeader: `agent="${AGENT_DIRECTORY}"`, covered: [...FORA_RPC, keyed("signature-agent", "agent")] },
-		],
-		["type=directory as a Token", { agentHeader: `${member};type=directory` }],
-		["other members beside the signer's", { agentHeader: `x="https://x.example", ${member}` }],
-	];
-	for (const [name, opts] of accepted) {
+const KEY_DIRECTORY = `${AGENT_DIRECTORY}/.well-known/http-message-signatures-directory`;
+const MEMBER = `sig1="${KEY_DIRECTORY}"`;
+const ACCEPTED_FORMS: Array<[string, Parameters<typeof rawSigned>[2]]> = [
+	["the SDK's own form, the well-known URL", { agentHeader: MEMBER }],
+	["a bare origin, completed to the well-known URL", { agentHeader: `sig1="${AGENT_DIRECTORY}"` }],
+	[
+		"legacy String form on a single signature",
+		{ agentHeader: `"${KEY_DIRECTORY}"`, covered: [...FORA_RPC, plain("signature-agent")] },
+	],
+	[
+		"member key different from the label",
+		{ agentHeader: `agent="${KEY_DIRECTORY}"`, covered: [...FORA_RPC, keyed("signature-agent", "agent")] },
+	],
+	[
+		"other members beside the signer's, one that is ignored included",
+		{ agentHeader: `x="https://x.example";type=directory, ${MEMBER}` },
+	],
+];
+
+// Each refusal is answered as reason "signature"; the finer refusal names the rule, for
+// the server's own log.
+const ACCEPT = acceptSignature();
+const REFUSED_FORMS: Array<[string, Parameters<typeof rawSigned>[2], string | undefined, VerifyVerdict["refusal"]]> = [
+	["another tag", { agentHeader: MEMBER, tag: "fora" }, ACCEPT, undefined],
+	[
+		"the dictionary covered as plain signature-agent",
+		{ agentHeader: MEMBER, covered: [...FORA_RPC, plain("signature-agent")] },
+		ACCEPT,
+		"signature_agent_form",
+	],
+	["a member that is a token", { agentHeader: "sig1=agent" }, ACCEPT, "signature_agent_form"],
+	[
+		"two members covered, neither keyed to the label",
+		{
+			agentHeader: `a="${KEY_DIRECTORY}", b="${KEY_DIRECTORY}"`,
+			covered: [...FORA_RPC, keyed("signature-agent", "a"), keyed("signature-agent", "b")],
+		},
+		ACCEPT,
+		"signature_agent_form",
+	],
+	[
+		"a covered component with a parameter other than key",
+		{
+			agentHeader: MEMBER,
+			covered: [...FORA_RPC, { name: "signature-agent", params: [{ key: "bs", value: true }] }],
+		},
+		ACCEPT,
+		"signature_agent_form",
+	],
+	["a member that carries a parameter", { agentHeader: `${MEMBER};type=directory` }, ACCEPT, "signature_agent_ignored"],
+	["no Signature-Agent covered", { agentHeader: MEMBER, covered: FORA_RPC }, ACCEPT, "missing_component"],
+	[
+		"authorization not covered",
+		{ agentHeader: MEMBER, covered: [...FORA_RPC.slice(0, 3), keyed("signature-agent", "sig1")] },
+		ACCEPT,
+		"missing_component",
+	],
+	["a plaintext origin", { agentHeader: 'sig1="http://agent.example"' }, ACCEPT, "signature_agent_not_origin"],
+	["a host that ends in a dot", { agentHeader: 'sig1="https://agent.example."' }, ACCEPT, "signature_agent_not_origin"],
+	[
+		"an origin with another path",
+		{ agentHeader: 'sig1="https://agent.example/keys"' },
+		ACCEPT,
+		"signature_agent_not_key_directory",
+	],
+];
+
+describe("the verifier accepts what WG-01 permits and refuses what the profile does not", () => {
+	for (const [name, opts] of ACCEPTED_FORMS) {
 		test(`accepts ${name}`, async ({ keys, clock }) => {
 			expect(await rawSigned(keys, clock, opts)).toEqual({
 				valid: true,
 				keyid: AGENT_KEY_ID,
 				signatureAgent: AGENT_DIRECTORY,
+				keyDirectory: KEY_DIRECTORY,
 			});
 		});
 	}
 
-	const accept = acceptSignature();
-	const refused: Array<[string, Parameters<typeof rawSigned>[2], string | undefined]> = [
-		["another tag", { agentHeader: member, tag: "fora" }, accept],
-		[
-			"the dictionary covered as plain signature-agent",
-			{ agentHeader: member, covered: [...FORA_RPC, plain("signature-agent")] },
-			accept,
-		],
-		["a member that is a token", { agentHeader: "sig1=agent" }, accept],
-		[
-			"two members covered, neither keyed to the label",
-			{
-				agentHeader: `a="${AGENT_DIRECTORY}", b="${AGENT_DIRECTORY}"`,
-				covered: [...FORA_RPC, keyed("signature-agent", "a"), keyed("signature-agent", "b")],
-			},
-			accept,
-		],
-		[
-			"a member with a parameter other than key",
-			{
-				agentHeader: member,
-				covered: [...FORA_RPC, { name: "signature-agent", params: [{ key: "bs", value: true }] }],
-			},
-			accept,
-		],
-		["no Signature-Agent covered", { agentHeader: member, covered: FORA_RPC }, accept],
-		[
-			"authorization not covered",
-			{ agentHeader: member, covered: [...FORA_RPC.slice(0, 3), keyed("signature-agent", "sig1")] },
-			accept,
-		],
-		["a plaintext origin", { agentHeader: 'sig1="http://agent.example"' }, accept],
-		["an origin with a path", { agentHeader: 'sig1="https://agent.example/keys"' }, accept],
-	];
-	for (const [name, opts, want] of refused) {
+	for (const [name, opts, want, refusal] of REFUSED_FORMS) {
 		test(`refuses ${name}${want ? " and answers with Accept-Signature" : ", with no Accept-Signature"}`, async ({
 			keys,
 			clock,
@@ -245,6 +267,7 @@ describe("the verifier accepts what WG-00 permits and refuses what the profile d
 			expect(verdict.valid).toBe(false);
 			expect(verdict).toBeRefused("signature");
 			expect(verdict.acceptSignature).toBe(want);
+			expect(verdict.refusal).toBe(refusal);
 		});
 	}
 });

@@ -44,19 +44,19 @@ export const WellKnownManifestVersion = generated.WellKnownManifestVersion;
 export const RequestIDHeader = "X-Request-ID";
 /**
  * SignatureAgentHeader carries the Web Bot Auth Signature-Agent dictionary: one member
- * per signature, <label>="https://<origin>", naming the key directory that signature's
- * keyid is resolved in.
+ * per signature, <label>="https://<host>/.well-known/http-message-signatures-directory",
+ * naming the key directory that signature's keyid is resolved in.
  */
 export const SignatureAgentHeader = "Signature-Agent";
 /** WBATag is the RFC 9421 tag parameter every Web Bot Auth request signature carries. */
 export const WBATag = "web-bot-auth";
 /** DirectoryResponseTag is the tag a key directory's response signature carries
- * (WG-00 Appendix B.1). */
+ * (WG-01 Appendix B.1). */
 export const DirectoryResponseTag = "http-message-signatures-directory";
 /**
  * AcceptSignatureHeader is the RFC 9421 §5.1 field a verifier answers with when it
  * refuses a signature for a missing component or a form it does not accept, naming what
- * it requires (WG-00 §5.3). Its value for a FORA RPC is acceptSignature().
+ * it requires (WG-01 §5.3). Its value for a FORA RPC is acceptSignature().
  */
 export const AcceptSignatureHeader = "Accept-Signature";
 

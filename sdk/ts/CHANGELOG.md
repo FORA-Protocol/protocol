@@ -24,6 +24,18 @@ API or its doc comments.
 
 ### Breaking
 
+- `./core/sign-request.WebBotAuthErrorReason` gains `"signature_agent_not_key_directory"`: a
+  signer given an https origin followed by anything but the well-known key directory path refuses
+  it with that reason, where it answered `"signature_agent_not_origin"`. A `switch` over the
+  reasons with no `default` needs the new case.
+- `./core/verify-request.Refusal`: a refused Signature-Agent member's `kind` is its reason token,
+  a `SignatureAgentRefusal`. `"form"` is `"signature_agent_form"` and `"not_origin"` is
+  `"signature_agent_not_origin"`, and a member that carries parameters
+  (`"signature_agent_ignored"`) or names another URL (`"signature_agent_not_key_directory"`) has a
+  kind of its own: compare with the token.
+- `./core/verify-request.VerifyVerdict`: `refusal` also carries a refused Signature-Agent member's
+  reason token (a `SignatureAgentRefusal`), for the server's own log. `reason` stays `"signature"`,
+  so the answer does not change.
 - `./core/sign-request.acceptSignature` and `./core/verify-request.acceptSignature` take no
   argument, and `./core/verify-request.ENTITLEMENT_COVERED` and the `x-entitlement-token` member
   of `./core/verify-request.VerifyRequestHeaders` are removed. The `X-Entitlement-Token` header

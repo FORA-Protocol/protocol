@@ -58,9 +58,10 @@ export interface ContentFetchOptions {
 	 * neither can be derived from the other: the private half signs, the public half is
 	 * presented alongside. */
 	keyPair: CryptoKeyPair;
-	/** The https origin of the agent's key directory, the one that publishes the key the
-	 * URL is bound to. The proof carries it as its Signature-Agent member, so a generic
-	 * Web Bot Auth verifier can resolve the key there. */
+	/** The agent's key directory, the one that publishes the key the URL is bound to: its
+	 * well-known URL, or the bare https origin, which is completed to that URL. The proof
+	 * carries the URL as its Signature-Agent member, so a generic Web Bot Auth verifier can
+	 * resolve the key there. */
 	signatureAgent: string;
 	/** The freshness window stamped on the proof. Short on purpose, and deliberately NOT
 	 * the signed URL's own expiry, which can be hours: the proof covers only the method

@@ -153,9 +153,11 @@ describe("fetch", () => {
 		expect(presented, "no proof header reached the edge").toBeDefined();
 		expect(presented).toBe(Buffer.from(agent.keys.pub).toString("base64url"));
 
-		// The proof is a Web Bot Auth signature: it names the agent's directory, carries a
-		// 64-byte nonce, and verifies for the agent the URL is bound to.
-		expect(proof.get("signature-agent")).toBe(`sig1="${agent.directoryUrl}"`);
+		// The proof is a Web Bot Auth signature: it names the agent's key directory URL,
+		// carries a 64-byte nonce, and verifies for the agent the URL is bound to.
+		expect(proof.get("signature-agent")).toBe(
+			`sig1="${agent.directoryUrl}/.well-known/http-message-signatures-directory"`,
+		);
 		expect(nonceOf(proof.get("signature-input") ?? "")).toHaveLength(86);
 		const verdict = await verifyAgentBinding({
 			url: req.url,
@@ -163,6 +165,10 @@ describe("fetch", () => {
 			headers: proof,
 			agentId: agent.keys.thumbprint,
 		});
-		expect(verdict).toMatchObject({ ok: true, signatureAgent: agent.directoryUrl });
+		expect(verdict).toMatchObject({
+			ok: true,
+			signatureAgent: agent.directoryUrl,
+			keyDirectory: `${agent.directoryUrl}/.well-known/http-message-signatures-directory`,
+		});
 	});
 });

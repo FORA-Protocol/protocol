@@ -93,10 +93,11 @@ export interface UnaryTarget {
 export interface CallSigner {
 	privKey: CryptoKey;
 	keyid: string;
-	/** The key-directory origin this client signs as ("https://agent.example"), written
-	 * as every signature's Signature-Agent member. Required to sign: a call signed with
-	 * none, or with a value that is not an https origin, is refused locally as
-	 * `malformed` before anything is sent. */
+	/** The key directory this client signs as: its well-known URL, or the bare https
+	 * origin ("https://agent.example"), which is completed to that URL, written as every
+	 * signature's Signature-Agent member. Required to sign: a call signed with none, or with
+	 * a value that names no key directory, is refused locally as `malformed` before
+	 * anything is sent. */
 	signatureAgent?: string;
 	/** The RFC 9421 freshness window. Defaults to the signing transport's own. */
 	window?: Window;

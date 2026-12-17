@@ -10,6 +10,7 @@ import { WBATag } from "../src/wire.ts";
 import { algAccepted, type ParsedSignature } from "./multisig-parse.ts";
 import { buildSignatureBase, ComponentUnavailable, contentDigest, requestComponentValue } from "./sign-request.ts";
 import { type Checked, REQUIRED_RPC_COMPONENTS, type Refusal, signatureDirectory } from "./wba.ts";
+import { keyDirectoryUrl } from "./wbadir.ts";
 
 /** A created timestamp may not lead the verifier clock by more than this many seconds, in a
  * request signature, a proof of possession and a directory response alike (mirrors Go
@@ -112,8 +113,13 @@ export function verifiableRequest(
 /** What one verified signature proved. */
 export interface VerifiedSignature {
 	keyid: string;
-	/** The https origin of the key directory the signature's member names. */
+	/** The https origin of the key directory the signature's member names, the directory its
+	 * keyid was resolved in; its host is the signer's identity. */
 	directory: string;
+	/** The URL of that key directory,
+	 * https://<origin>/.well-known/http-message-signatures-directory, with a member that
+	 * carried the bare origin completed to it (Go VerifiedRequest.KeyDirectory). */
+	keyDirectory: string;
 }
 
 const refuse = (refusal: Refusal): { ok: false; refusal: Refusal } => ({ ok: false, refusal });
@@ -162,7 +168,10 @@ export async function verifyParsedSignature(
 	const base = signatureBaseOf(req, sig);
 	if (base === undefined) return refuse(SIGNATURE);
 	if (!(await verifyEd25519(pub, sig.signature, utf8Bytes(base)))) return refuse(SIGNATURE);
-	return { ok: true, value: { keyid: sig.keyid, directory: directory.value } };
+	return {
+		ok: true,
+		value: { keyid: sig.keyid, directory: directory.value, keyDirectory: keyDirectoryUrl(directory.value) },
+	};
 }
 
 /** The refusal for a signature whose algorithm, tag or covered set no FORA RPC carries, or undefined. */

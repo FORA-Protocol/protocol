@@ -5,7 +5,7 @@
 //
 // A FORA RPC signature covers @method, @target-uri, content-digest, authorization and
 // its own Signature-Agent member, "signature-agent";key="<label>", whose value
-// <label>="<origin>" names the key directory a verifier resolves the keyid in. Its
+// <label>="<key directory URL>" names the key directory a verifier resolves the keyid in. Its
 // parameters are created, expires, keyid, alg, nonce (when set) and
 // tag="web-bot-auth", in that order. authorization is ALWAYS bound — an empty string
 // still renders, with the trailing space, so a later token injection cannot ride under
@@ -56,16 +56,16 @@ export {
  * signRequest signs opts as a FORA RPC under the Web Bot Auth profile with privKey and
  * returns the Content-Digest, Signature-Agent, Signature-Input and Signature header
  * values plus the exact signature base. Signature-Agent is the one-member dictionary
- * <label>="<origin>", replacing any value the request carried. The Signature is
+ * <label>="<key directory URL>", replacing any value the request carried. The Signature is
  * `<label>=:<STANDARD-base64(sig)>:` (NOT b64url — do not unify with the thumbprint
  * encoding); Signature-Input is `<label>=` + the inner the base carries. Throws
  * WebBotAuthError, before signing anything, for what no profile signature carries.
  */
 export async function signRequest(privKey: CryptoKey, opts: SignRequestOptions): Promise<SignedRequest> {
 	const label = opts.label ?? "sig1";
-	checkSignOptions(opts, label);
+	const keyDirectory = checkSignOptions(opts, label);
 	const digestHeader = await contentDigest(opts.body);
-	const signatureAgent = signatureAgentMember(label, opts.signatureAgent);
+	const signatureAgent = signatureAgentMember(label, keyDirectory);
 	const covered = rpcCovered(label);
 	const inner = signatureInputInner(rpcParams(opts, covered));
 	const base = rpcSignatureBase(

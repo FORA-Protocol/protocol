@@ -177,7 +177,13 @@ function refusesMalformed(): void {
 	}) => {
 		const covered = [plain("@method"), plain("@target-uri"), member];
 		const result = await proofFor(keys, clock, covered, (h) => h.set("signature-agent", 'sig1="http://agent.example"'));
-		expect(result).toEqual({ ok: false, reason: "bad_signature_agent", acceptSignature: POP_ACCEPT_SIGNATURE });
+		// The answer is the one token for every member rule; the rule stays beside it, for the log.
+		expect(result).toEqual({
+			ok: false,
+			reason: "bad_signature_agent",
+			refusal: "signature_agent_not_origin",
+			acceptSignature: POP_ACCEPT_SIGNATURE,
+		});
 	});
 }
 

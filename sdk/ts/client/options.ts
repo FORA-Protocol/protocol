@@ -104,14 +104,16 @@ export interface ClientOptions {
 	 * sets `terms_digest` on the request, which suppresses the read and says so on the
 	 * message the signature covers. */
 	registrationRequirements?: RegistrationRequirementsReader;
-	/** The key-directory origin this client signs as, such as "https://agent.example" —
-	 * the place a peer fetches to find the key that signed the request. Every outbound
-	 * request signature, and every delivery-fetch proof, carries it as its own
-	 * Signature-Agent dictionary member, sig1="<origin>", covered by the signature.
+	/** The key directory this client signs as: its well-known URL,
+	 * "https://agent.example/.well-known/http-message-signatures-directory", or the bare
+	 * https origin "https://agent.example", which is completed to that URL — the place a
+	 * peer fetches to find the key that signed the request. Every outbound request
+	 * signature, and every delivery-fetch proof, carries the URL as its own Signature-Agent
+	 * dictionary member, sig1="<key directory URL>", covered by the signature.
 	 *
 	 * Required to sign. A client with no directory refuses every signed call locally, as
-	 * a `malformed` call, before anything is sent, and a value that is not an https
-	 * origin is refused the same way. One value per client, because one client speaks
+	 * a `malformed` call, before anything is sent, and a value that names no key directory
+	 * is refused the same way. One value per client, because one client speaks
 	 * for one agent; an application signing as several agents builds a client per agent,
 	 * or composes createSigningTransport with a signerSource. */
 	signatureAgent?: string;

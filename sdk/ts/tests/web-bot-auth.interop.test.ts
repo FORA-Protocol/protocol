@@ -146,6 +146,11 @@ describe("the TS verifier accepts what web-bot-auth signs", () => {
 			replayStore: memoryReplayStore(),
 			now: clock((CREATED + 10) * 1000).unix,
 		});
-		expect(verdict).toEqual({ valid: true, keyid, signatureAgent: agent.directoryUrl });
+		expect(verdict).toEqual({
+			valid: true,
+			keyid,
+			signatureAgent: agent.directoryUrl,
+			keyDirectory: `${agent.directoryUrl}/.well-known/http-message-signatures-directory`,
+		});
 	});
 });

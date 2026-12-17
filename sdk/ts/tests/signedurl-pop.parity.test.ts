@@ -25,7 +25,7 @@ import { signInbound } from "../core/sign.ts";
 import { AGENT_KEY_HEADER, POP_ACCEPT_SIGNATURE, verifyAgentBinding } from "../src/pop.ts";
 import { cases, expectedOutcome, namedCases, outcomeOf, ownResultApplies, rows } from "./harness/corpus.ts";
 import { importVerifyKey } from "./harness/keys.ts";
-import { keyDirectoryOf, verifySignedUrlRow } from "./harness/requests.ts";
+import { verifySignedUrlRow } from "./harness/requests.ts";
 import { expect, type Keys, test } from "./harness/test.ts";
 import { signOutcome, verifyOutcome, wba01It, wba01Owns } from "./harness/wba01-pending.ts";
 
@@ -95,7 +95,7 @@ function expectVerdict(
 	if (!ownResultApplies(pointer)) return;
 	expect(res.acceptSignature).toBe(v.expected_accept_signature);
 	if (v.expected_accept_signature !== undefined) expect(res.acceptSignature).toBe(POP_ACCEPT_SIGNATURE);
-	if (res.ok) expect(keyDirectoryOf(res)).toBe(v.expected_key_directory);
+	expect(res.keyDirectory).toBe(v.expected_key_directory);
 }
 
 // The pending-list registrations for the two faces of pop-vectors.json.

@@ -4,14 +4,14 @@
 // Signature-Agent values; wba-signature-agent-vectors.json records, for each wire value,
 // the key directory URL and identity the Go verifier reads from it or the typed refusal it
 // answers with, and what a signer configured with a value sends. This suite replays every
-// row through the TypeScript faces: verifyRequestServer for the verdict, reason and
-// Accept-Signature, signatureDirectory for the typed refusal, and createSigningTransport
-// for the signer rows, whose sent request is verified again.
+// row through the public TypeScript faces: verifyRequestServer for the verdict, its reason,
+// the typed refusal token and Accept-Signature, and createSigningTransport for the signer
+// rows, whose sent request is verified again.
 //
-// The TypeScript reader still implements -00. The rows it does not meet yet are listed in
-// PENDING_WBA_01 (harness/wba01-pending.ts, the one list every replay reads), each with the WG-01
-// rule it needs and the outcome the SDK produces today, as tests that MUST fail for that
-// outcome only. An unlisted row that fails is a regression.
+// The TypeScript reader and signers implement WG-01, as the Go oracle does. PENDING_WBA_01
+// (harness/wba01-pending.ts, the one list every replay reads) would list a row they do not
+// meet, with the outcome the SDK produces; it lists none, so a row that fails is a
+// regression.
 
 import { readdirSync, readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
@@ -20,11 +20,11 @@ import multisigVectors from "../../go/helpers/testdata/multisig-chain-vectors.js
 import popVectors from "../../go/helpers/testdata/pop-vectors.json";
 import signRequestVectors from "../../go/helpers/testdata/sign-request-vectors.json";
 import corpus from "../../go/helpers/testdata/wba-signature-agent-vectors.json";
-import { parseSignatureHeaders } from "../core/multisig-parse.ts";
 import { createSigningTransport } from "../core/signing-transport.ts";
 import { verifyRequestServer } from "../core/verify-request.ts";
-import { signatureDirectory, WebBotAuthError } from "../core/wba.ts";
+import { WebBotAuthError } from "../core/wba.ts";
 import { utf8Bytes } from "../src/base64url.ts";
+import { hostOf } from "../src/hosts.ts";
 import type { Agent } from "./harness/agent.ts";
 import type { NewClock } from "./harness/clocks.ts";
 import { rowRefusal } from "./harness/corpus.ts";
@@ -33,7 +33,6 @@ import {
 	capturingSend,
 	directoryResolver,
 	headersFor,
-	keyDirectoryOf,
 	memoryReplayStore,
 	type VerifyRequestRow,
 } from "./harness/requests.ts";
@@ -68,14 +67,6 @@ type SignerRow = {
 
 const doc = corpus as { draft: string; vectors: VerifierRow[]; signer: SignerRow[] };
 
-// The corpus records the names the SDKs use. A WebBotAuthError reason is the token
-// itself; a signatureDirectory refusal kind is the token without its
-// "signature_agent_" prefix ("signature_agent_form" is kind "form", "missing_component"
-// is kind "missing_component"), so no table maps them.
-function refusalKind(token: string): string {
-	return token.replace(/^signature_agent_/, "");
-}
-
 async function replayVerifier(v: VerifierRow, observe: Observe, clock: NewClock): Promise<void> {
 	const keyid = v.resolver_keyid || v.keyid;
 	const pub = b64urlToBytes(v.resolver_pubkey_b64url);
@@ -96,8 +87,8 @@ async function replayVerifier(v: VerifierRow, observe: Observe, clock: NewClock)
 		expect(verdict.valid, verdict.reason).toBe(true);
 		expect(verdict.signatureAgent).toBe(origin);
 		expect(resolver.calls).toEqual([[origin, keyid]]);
-		expect(new URL(origin).host).toBe(v.expected_identity);
-		expect(keyDirectoryOf(verdict)).toBe(v.expected_key_directory);
+		expect(verdict.keyDirectory).toBe(v.expected_key_directory);
+		expect(hostOf(verdict.keyDirectory ?? "")).toBe(v.expected_identity);
 		return;
 	}
 	expect(verdict.valid).toBe(false);
@@ -106,18 +97,9 @@ async function replayVerifier(v: VerifierRow, observe: Observe, clock: NewClock)
 	expect(verdict).toBeRefused("signature");
 	expect(verdict.acceptSignature).toBe(v.expected_accept_signature);
 	expect(resolver.calls).toEqual([]);
-	// The typed refusal, through the directory rule the verifier applies.
-	const parsed = parseSignatureHeaders(v.signature_input, v.signature);
-	expect(parsed.ok).toBe(true);
-	if (!parsed.ok) return;
-	const sig = parsed.value[0];
-	expect(sig).toBeDefined();
-	if (sig === undefined) return;
-	const joined = [v.signature_agent, ...Object.values(v.extra_headers ?? {})].join(", ");
-	const named = signatureDirectory(joined, sig, parsed.value.length);
-	expect(named.ok).toBe(false);
-	if (named.ok) return;
-	expect(named.refusal.kind).toBe(refusalKind(refusal));
+	// The typed refusal: the verdict's finer refusal is the row's token, which the corpus
+	// records in the names the SDKs report, so no table maps them.
+	expect(verdict.refusal).toBe(refusal);
 }
 
 const SIGNER_URL = "https://broker.example/fora.v1.BrokerService/Fetch";
@@ -170,7 +152,7 @@ async function replaySigner(v: SignerRow, observe: Observe, agent: Agent, clock:
 		now: clock((SIGNER_WINDOW[0] + 10) * 1000).unix,
 	});
 	expect(verdict.valid, verdict.reason).toBe(true);
-	expect(keyDirectoryOf(verdict)).toBe(v.expected_key_directory);
+	expect(verdict.keyDirectory).toBe(v.expected_key_directory);
 }
 
 describe("sdk/ts Signature-Agent reader and signer against the WG-01 Go oracle", () => {

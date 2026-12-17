@@ -26,6 +26,7 @@ export interface PopInput {
 // @public (undocumented)
 export interface PopResult {
     acceptSignature?: string;
+    keyDirectory?: string;
     // (undocumented)
     ok: boolean;
     proof?: {
@@ -35,8 +36,12 @@ export interface PopResult {
     };
     // (undocumented)
     reason?: PopFailure;
+    refusal?: SignatureAgentRefusal;
     signatureAgent?: string;
 }
+
+// @public
+export type SignatureAgentRefusal = "signature_agent_form" | "signature_agent_ignored" | "signature_agent_not_origin" | "signature_agent_not_key_directory";
 
 // @public
 export function verifyAgentBinding(input: PopInput): Promise<PopResult>;
