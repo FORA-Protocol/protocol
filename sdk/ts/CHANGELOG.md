@@ -158,3 +158,8 @@ Behavior that changes without a change of signature:
   positive number (a size: a whole number), so none removes a cap.
 - `createWellKnownKeyResolver` dials its configured URL with no address guard, over https, and dials a
   redirect to another host or port through the guard.
+- `fetch` refuses a client configured with no `signatureAgent`, or with one that names no key
+  directory, as `malformed`, as a signed call does, with the rule's reason token in its cause chain,
+  which `refusalReason` reads, before anything is sent. It answered `not_signable`, and a missing
+  value's error carried no token. A client with no `signer` or no `agentPublicKey` is still
+  `not_signable`, as is a proof its custody cannot sign or whose window is over the limit.
