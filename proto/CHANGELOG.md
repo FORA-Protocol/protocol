@@ -36,7 +36,13 @@ Broker purchase reads its signer's `Signature-Agent` with the signer's reader in
 reports that reader's token: `purchase-refusal-vectors.json` gains
 `purchase-refusal#broker_execute_signature_agent_not_key_directory` and
 `purchase-refusal#broker_execute_signature_agent_trailing_dot`, and the Go test that stood in for the
-first is removed. The Python and TypeScript suites' lists of the Web Bot Auth -01 rows they did not
+first is removed. A delivery fetch refuses a client with no `Signature-Agent`, or one whose value
+names no key directory, as a signed call does: as a malformed call, before anything is sent, with
+the rule's token, which `refusal_reason` and `refusalReason` read. TypeScript's `fetch` answered
+`not_signable`, with no token for a missing value; Python's already answered `MALFORMED`. A proof
+the agent's custody cannot sign is still not signable. Go, Python and TypeScript each drive the
+corpus's refused signer rows through a signed call and the fetch. The Python and TypeScript suites'
+lists of the Web Bot Auth -01 rows they did not
 meet are empty and removed, and no row was added to an expected-failure file. Each SDK's changelog
 lists its breaks: [Python](https://github.com/FORA-Protocol/protocol/blob/main/sdk/python/CHANGELOG.md),
 [TypeScript](https://github.com/FORA-Protocol/protocol/blob/main/sdk/ts/CHANGELOG.md).
@@ -152,8 +158,7 @@ each error, and none of their texts changes. The Python and TypeScript SDKs repo
 `connect.Client.Fetch` refuses a client with no
 `Signature-Agent`, or one whose value names no key directory, as the RPC verbs do: `CallMalformed`,
 with the error and its token, before anything is sent. It answered `CallNotSignable`, and a
-missing value's error was its own text, with no token. Python's fetch already answers both as
-`MALFORMED`, and the TypeScript client answers `not_signable`.
+missing value's error was its own text, with no token.
 
 **Profile 1.1: subscription entitlements travel in a presentation addressed to one recipient
 (additive wire change).** `Delegation` gains `presentation` (field 12), the agent's
