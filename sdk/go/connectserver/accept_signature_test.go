@@ -140,11 +140,16 @@ func newRejectProbe(t *testing.T, f serverFixture, extra ...foraserver.ServerOpt
 	}
 }
 
-// signAs signs as signer with the SDK signer, naming harness.AgentDirectory.
+// signOptions are the options the probe signs with: a minute from its clock, naming
+// harness.AgentDirectory.
+func (p rejectProbe) signOptions() helpers.SignOptions {
+	return helpers.SignOptions{Created: p.now, Expires: p.now + 60, SignatureAgent: harness.AgentDirectory}
+}
+
+// signAs signs as signer with the SDK signer and the probe's options.
 func (p rejectProbe) signAs(signer helpers.Signer) func(*http.Request) error {
 	return func(req *http.Request) error {
-		return helpers.SignRequest(context.Background(), req, p.body, signer,
-			helpers.SignOptions{Created: p.now, Expires: p.now + 60, SignatureAgent: harness.AgentDirectory})
+		return helpers.SignRequest(context.Background(), req, p.body, signer, p.signOptions())
 	}
 }
 
@@ -196,16 +201,12 @@ func rewriteAgent(sign func(*http.Request) error, value string) func(*http.Reque
 	}
 }
 
-// signedOver signs as signer over member, the Signature-Agent member as it is sent
-// (stack.Member), and puts that member on the request: the SDK signer writes the
-// well-known URL, so the member it does not write is signed through stack.Member.Signer.
+// signedOver signs as signer over member, the Signature-Agent member as it is sent, and
+// puts that member on the request (stack.Member.SignRequest): the SDK signer writes the
+// well-known URL, so a member it does not write is signed through stack.Member.
 func (p rejectProbe) signedOver(signer helpers.Signer, member stack.Member) func(*http.Request) error {
-	sign := p.signAs(member.Signer(signer))
 	return func(req *http.Request) error {
-		if err := sign(req); err != nil {
-			return err
-		}
-		return member.Apply(req.Header)
+		return member.SignRequest(context.Background(), req, p.body, signer, p.signOptions())
 	}
 }
 

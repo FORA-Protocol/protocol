@@ -262,7 +262,9 @@ address from a hosts file, so no name is answered with one. Go has no such conce
 reason token (`sdk/parity/reasons.json`). A different reason fails the test. Python
 builds it on `pytest.raises(..., check=...)`, TypeScript on `expect.extend`, and Go on
 `errors.As`. Python's matcher takes `refused(reason, error=...)` for an error type
-other than a client call's `CallError`.
+other than a client call's `CallError`. In Go, the token of a Signature-Agent rule,
+which an exported error carries, also requires that error through `errors.Is`, and no
+other of those errors that it does not wrap (`stack.SignatureAgentErrors`).
 
 ### 5. The cast
 

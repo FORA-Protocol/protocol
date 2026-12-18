@@ -41,18 +41,21 @@ meet are empty and removed, and no row was added to an expected-failure file. Ea
 lists its breaks: [Python](https://github.com/FORA-Protocol/protocol/blob/main/sdk/python/CHANGELOG.md),
 [TypeScript](https://github.com/FORA-Protocol/protocol/blob/main/sdk/ts/CHANGELOG.md).
 
-**A refused Signature-Agent member's 401 no longer says which rule refused it (Go SDK behavior and
-docs; no wire change).** `connectserver.WriteReject`, which writes every refusal of the Go server's
-verify face, answers a refused `Signature-Agent` member with the message of a signature that does not
-verify, in the Connect envelope and in `ErrorDetail.message`.
+**A refused Signature-Agent member's 401 no longer says which rule refused it (Go SDK behavior, API
+addition and docs; no wire change).** `connectserver.WriteReject`, which writes every refusal of the
+Go server's verify face, answers a refused `Signature-Agent` member with the message of a signature
+that does not verify, in the Connect envelope and in `ErrorDetail.message`.
 `REQUEST_AUTH_FAILURE_REASON_SIGNATURE_INVALID` and `Accept-Signature` stay. Before, the message was
 the verifier's own error, which named the rule and could quote the refused value. It answers a
-delivery proof refused as `bad_signature_agent` with that message too. In a 401 it sends a refused
-delivery proof's own `Accept-Signature`, `helpers.PoPAcceptSignature`, when the refusal carries one,
-as `helpers.AcceptSignatureFor` now answers; before, it sent the RPC value or none. The rule and its
-token stay in the error that a `connectserver.WithOnReject` observer receives, so a server that
-wants them in its log sets that option. The Python SDK writes no 401 of its own, and the TypeScript
-Hono middleware answers fixed text, so neither changes.
+delivery proof refused as `bad_signature_agent` with the proof's own refusal without its cause,
+`helpers: delivery proof refused: bad_signature_agent`. In a 401 it sends a refused delivery proof's
+own `Accept-Signature`, `helpers.PoPAcceptSignature`, when the refusal carries one, as
+`helpers.AcceptSignatureFor` now answers; before, it sent the RPC value or none. The new
+`helpers.AnswerFor(err)` returns the error whose text that answer carries, so a Go server that
+verifies a request itself and writes its own refusal answers the same way. The rule and its token
+stay in the error that a `connectserver.WithOnReject` observer receives, so a server that wants them
+in its log sets that option. The Python SDK writes no 401 of its own, and the TypeScript Hono
+middleware answers fixed text, so neither changes.
 
 **Every tamper row of `multisig-chain-vectors.json` but one is derived from its untampered control
 (corpora and tests; no wire change).** The rows refused for a check past the member rule, a
@@ -64,7 +67,9 @@ corpus where such a row differs from its control in any column but the declared 
 differ in each declared one, declares a column no row has or is not refused, or where the
 control is not accepted. `multisig-chain#absent_authorization_over_budget` is the one row changed
 after signing without an accepted control: it pins that a request over the hop budget is refused
-before any signature is checked, so its control would be refused too. Three controls are new:
+before any signature is checked, so its control would be refused too. Every other refused row is
+built with its fault, and the emitter refuses a corpus with a refused row that is neither derived
+from a control nor marked as having none. Three controls are new:
 `multisig-chain#positive_independent_two_origin_form`,
 `multisig-chain#positive_covering_two_empty_authorization` and
 `multisig-chain#positive_covering_two_empty_authorization_origin_form`. No existing row changes.
@@ -143,7 +148,12 @@ are each a `helpers.RefusalError` now, carrying the token of its rule: `signatur
 `WithOnReject` observer), and that the Broker purchase check makes. `helpers.VerifyAgentBinding`
 still refuses a delivery proof's member as `bad_signature_agent`, and keeps the member's error,
 which carries the rule's token, as the cause (`helpers.PoPError.Err`). `errors.Is` still matches
-each error, and no error text changes. The Python and TypeScript SDKs report the same tokens.
+each error, and none of their texts changes. The Python and TypeScript SDKs report the same tokens.
+`connect.Client.Fetch` refuses a client with no
+`Signature-Agent`, or one whose value names no key directory, as the RPC verbs do: `CallMalformed`,
+with the error and its token, before anything is sent. It answered `CallNotSignable`, and a
+missing value's error was its own text, with no token. Python's fetch already answers both as
+`MALFORMED`, and the TypeScript client answers `not_signable`.
 
 **Profile 1.1: subscription entitlements travel in a presentation addressed to one recipient
 (additive wire change).** `Delegation` gains `presentation` (field 12), the agent's

@@ -211,8 +211,8 @@ func TestVerifyRequest_refusesWhatTheProfileDoesNot(t *testing.T) {
 		name   string
 		header string
 		edit   func(*helpers.RawSignature)
-		// want is the error a refusal that carries no reason token wraps; token is the
-		// reason token of one that carries it, a Signature-Agent refusal.
+		// want is the error a refusal of no Signature-Agent member rule wraps; token is
+		// the reason token of a member rule's refusal.
 		want       error
 		token      string
 		wantAccept bool
@@ -248,8 +248,8 @@ func TestVerifyRequest_refusesWhatTheProfileDoesNot(t *testing.T) {
 			_, err := helpers.VerifyRequest(req, body, pub, helpers.VerifyOptions{Now: tNow})
 			if tc.token != "" {
 				_ = stack.Refused(t, err, tc.token)
-			} else if !errors.Is(err, tc.want) || helpers.RefusalReason(err) != "" {
-				t.Fatalf("VerifyRequest error = %v, want %v with no reason token", err, tc.want)
+			} else if !errors.Is(err, tc.want) || wbadir.MemberRule(err) {
+				t.Fatalf("VerifyRequest error = %v, want %v and no member rule's refusal", err, tc.want)
 			}
 			requireAcceptAnswer(t, err, tc.wantAccept)
 		})

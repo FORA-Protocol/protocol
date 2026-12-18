@@ -1,6 +1,6 @@
 // Package wbadir holds the well-known path of a Web Bot Auth key directory, the
-// reader of a Signature-Agent value, and the reason tokens of the Signature-Agent
-// refusals.
+// reader of a Signature-Agent value, and the reason tokens and errors of the
+// Signature-Agent refusals.
 //
 // draft-ietf-webbotauth-httpsig-protocol-01 makes every Signature-Agent member the
 // URL of the key set itself, so a FORA signer sends
@@ -14,9 +14,10 @@
 // The reader is here because the helpers signers and the connect purchase check
 // share it, and it is internal because no SDK exports its reader: the Python and
 // TypeScript readers are private too, so it has no counterpart in their public APIs.
-// Its two errors carry their tokens in the refusal type of internal/refusal, which
-// helpers names RefusalError; helpers exports them under its own names and re-exports
-// CheckHTTPSOrigin.
+// Its five errors, the reader's two and the three a signer or a verifier refuses a
+// value's form or absence with, carry their tokens in the refusal type of
+// internal/refusal, which helpers names RefusalError; helpers exports them under its
+// own names and re-exports CheckHTTPSOrigin.
 package wbadir
 
 import (
@@ -33,7 +34,7 @@ import (
 )
 
 // The reason tokens of the Signature-Agent refusals, from the shared vocabulary
-// (sdk/parity/reasons.json). Each helpers sentinel carries one, so a refusal
+// (sdk/parity/reasons.json). Each of the five errors below carries one, so a refusal
 // reports its token on every face that reads the value: the signers, the request
 // verifier and the Broker purchase check.
 const (
@@ -51,24 +52,41 @@ const (
 	ReasonNotKeyDirectory = "signature_agent_not_key_directory"
 )
 
-// MemberRule reports whether reason is a refusal of the Signature-Agent member a
+// MemberRule reports whether err is a refusal of the Signature-Agent member a
 // signature covers: a form the profile does not accept, a member that carries
 // parameters, a value that is not an https origin, or one that names another URL.
-// It is the one statement of which refusals those are. ReasonRequired is not one:
-// a signer refuses to sign without a value, so no request carries that refusal.
-func MemberRule(reason string) bool {
-	switch reason {
-	case ReasonForm, ReasonIgnored, ReasonNotOrigin, ReasonNotKeyDirectory:
-		return true
-	default:
-		return false
-	}
+// It is the one statement of which refusals those are. It matches the error with
+// errors.Is, so it holds wherever the chain carries it, under another refusal too: a
+// delivery proof refused for its member carries the member's error as its cause.
+// ErrRequired is not a member rule: a signer refuses to sign without a value, so no
+// request carries that refusal.
+func MemberRule(err error) bool {
+	return errors.Is(err, ErrForm) || errors.Is(err, ErrIgnored) ||
+		errors.Is(err, ErrNotOrigin) || errors.Is(err, ErrNotKeyDirectory)
 }
 
-// The reader's two refusals, each a refusal error that carries its rule's token, so a
-// refusal that wraps one reports the token through helpers.RefusalReason and errors.Is
-// matches it.
+// The five Signature-Agent refusals, each a refusal error that carries its rule's
+// token, so a refusal that wraps one reports the token through helpers.RefusalReason
+// and errors.Is matches it. helpers exports each under its own name and documents it
+// there.
 var (
+	// ErrRequired is helpers.ErrSignatureAgentRequired: a signing call given no value.
+	ErrRequired error = &refusal.Error{
+		Reason: ReasonRequired,
+		Err:    errors.New("helpers: a signature needs the signer's Signature-Agent key directory"),
+	}
+	// ErrForm is helpers.ErrSignatureAgentForm: a Signature-Agent in a form the
+	// profile does not accept.
+	ErrForm error = &refusal.Error{
+		Reason: ReasonForm,
+		Err:    errors.New("helpers: Signature-Agent is not in a form the Web Bot Auth profile accepts"),
+	}
+	// ErrIgnored is helpers.ErrSignatureAgentIgnored: a covered member that carries
+	// parameters. It wraps ErrForm.
+	ErrIgnored error = &refusal.Error{
+		Reason: ReasonIgnored,
+		Err:    fmt.Errorf("%w: the covered member carries parameters, so it is ignored", ErrForm),
+	}
 	// ErrNotOrigin is helpers.ErrSignatureAgentNotOrigin: a value that is not an https
 	// origin.
 	ErrNotOrigin error = &refusal.Error{

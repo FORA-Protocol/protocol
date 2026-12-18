@@ -2,6 +2,7 @@ package connect_test
 
 import (
 	"context"
+	"errors"
 	"net/http"
 	"strings"
 	"testing"
@@ -80,6 +81,27 @@ func TestFetch_RefusesWithoutTheAgentPublicKey(t *testing.T) {
 
 	_, err := client.Fetch(context.Background(), "https://cdn.invalid/doc")
 	wantCallError(t, err, foraconnect.CallNotSignable)
+}
+
+// A proof the agent's custody declines to sign is a proof that could not be produced:
+// CallNotSignable. Only a refusal of the client's Signature-Agent makes a fetch a
+// malformed call, so a client whose Signature-Agent is usable is not told to fix it.
+func TestFetch_ACustodyFailureStaysNotSignable(t *testing.T) {
+	sig := newSigningFixture(t)
+	client := foraconnect.NewClient("https://home.invalid",
+		foraconnect.WithSigner(decliningSigner{sig.signer}), foraconnect.WithAgentKey(sig.pub),
+		foraconnect.WithSignatureAgent(harness.AgentDirectory))
+
+	_, err := client.Fetch(context.Background(), "https://cdn.invalid/doc")
+	wantCallError(t, err, foraconnect.CallNotSignable)
+}
+
+// decliningSigner is a signer whose custody declines every signature: its key id is
+// the embedded signer's, and Sign always fails.
+type decliningSigner struct{ helpers.Signer }
+
+func (decliningSigner) Sign(context.Context, []byte) ([]byte, error) {
+	return nil, errors.New("custody declined to sign")
 }
 
 // ---------------------------------------------------------------------------

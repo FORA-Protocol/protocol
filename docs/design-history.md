@@ -3708,18 +3708,20 @@ error and its token are one value: a site cannot carry the error without its tok
 tokens lived in test tables and in the Broker purchase check's own mapping, and each consumer of the
 refusal kept its own list of errors, which a new rule had to be added to by hand. The reader of a
 `Signature-Agent` value sits in an internal package below `helpers`, and so does the refusal type,
-which `helpers` names `RefusalError`. The reader's package declares its two errors with their
-tokens, which `helpers` exports under its own names, and states the five tokens and the one
-predicate that says which refusals are member rules. The signers and the Broker purchase check share
-that one reader.
+which `helpers` names `RefusalError`. The reader's package declares all five errors with their
+tokens, which `helpers` exports under its own names, and the one predicate that says which
+refusals are member rules. The predicate matches the errors with `errors.Is`, so a member error
+counts wherever the chain carries it, under a refusal with another token too, as the lists of
+errors it replaced did. The signers and the Broker purchase check share that one reader.
 
 **A delivery proof answers one token for its member.** A proof reads its member with the request
 verifier's reader, so the same rule refuses it and the member's error carries the same token. The
 proof's refusal is still `bad_signature_agent` for every member rule, with `Accept-Signature`, for
 the reason the next paragraph gives for the request's wire reason. The member's error stays the
 refusal's cause (`PoPError.Err`), where `helpers.RefusalReason` reads the rule's token for the
-verifier's log. Answering the four member tokens on a proof, as a request's error carries them, was
-proposed and declined.
+verifier's log. Its answer carries that token and no rule: the proof's own refusal without that
+cause, `delivery proof refused: bad_signature_agent`. Answering the four member tokens on a proof,
+as a request's error carries them, was proposed and declined.
 
 **The member rules share the coarse wire reason and message.** A refused member is answered
 `SIGNATURE_INVALID`, the reason of a signature that does not verify, with `Accept-Signature`. A
@@ -3731,7 +3733,12 @@ member the next step is the one for any invalid signature: send a valid one. The
 stays in the error, where `helpers.RefusalReason` reads it for the server's log; in Go, a
 `connectserver.WithOnReject` observer receives that error. The refusal's message follows: it is
 the message of a signature that does not verify, because a message that named the rule would give
-away what the typed reason withholds. `Accept-Signature` still marks a refusal that signing again
+away what the typed reason withholds. `helpers.AnswerFor` states the answer to a refused member
+once, this one for a request and the one the paragraph above gives for a proof, and
+`connectserver.WriteReject` writes it. It is public because a server that verifies a request and
+writes its own refusal must answer the same way: without it, such a server keeps its own list of
+the member errors, which falls behind a new rule, or sends its own error's text, which names the
+rule. `Accept-Signature` still marks a refusal that signing again
 can fix: it states the components and the form the verifier requires, and no rule. A token string
 beside the enum was declined too: clients branch on the typed reason, never on a string (see
 "Failure as a typed contract: `ErrorDetail`, not strings").

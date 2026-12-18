@@ -71,18 +71,12 @@ var (
 	// (ErrSignatureAgentIgnored), the legacy String form on a request carrying more
 	// than one signature, or a signature covering several members none of which is
 	// keyed to its label. Its reason token is signature_agent_form.
-	ErrSignatureAgentForm error = &RefusalError{
-		Reason: wbadir.ReasonForm,
-		Err:    errors.New("helpers: Signature-Agent is not in a form the Web Bot Auth profile accepts"),
-	}
+	ErrSignatureAgentForm = wbadir.ErrForm
 	// ErrSignatureAgentIgnored signals that the Signature-Agent member a signature
 	// covers carries parameters. WG-01 §5.2.1 has a verifier ignore such
 	// a member, so the signature names no key directory. It wraps
 	// ErrSignatureAgentForm, and its own reason token is signature_agent_ignored.
-	ErrSignatureAgentIgnored error = &RefusalError{
-		Reason: wbadir.ReasonIgnored,
-		Err:    fmt.Errorf("%w: the covered member carries parameters, so it is ignored", ErrSignatureAgentForm),
-	}
+	ErrSignatureAgentIgnored = wbadir.ErrIgnored
 	// ErrSignatureAgentNotOrigin signals a Signature-Agent value whose scheme and
 	// authority are not the ASCII serialization of an https origin:
 	// https://host[:port], lowercase, with no credentials, no default port and no
@@ -100,10 +94,7 @@ var (
 	// ErrSignatureAgentRequired signals a signing call given no Signature-Agent
 	// value. Every Web Bot Auth signature names its signer's key directory. Its
 	// reason token is signature_agent_required.
-	ErrSignatureAgentRequired error = &RefusalError{
-		Reason: wbadir.ReasonRequired,
-		Err:    errors.New("helpers: a signature needs the signer's Signature-Agent key directory"),
-	}
+	ErrSignatureAgentRequired = wbadir.ErrRequired
 	// ErrSignatureLabel signals a signature label that is not a structured-field
 	// key, or one already used by a signature or a Signature-Agent member on the
 	// request.
@@ -383,8 +374,7 @@ func AcceptSignature() string {
 //
 // Accept-Signature cannot say which URL FORA accepts or which rule refused the
 // member. The error's reason token names the rule (RefusalReason), for the server's
-// log, not for the answer: a refused member is answered with the message of
-// ErrSignatureVerify, as connectserver.WriteReject answers it.
+// log, not for the answer, whose message AnswerFor gives.
 func AcceptSignatureFor(err error) (string, bool) {
 	var proof *PoPError
 	if errors.As(err, &proof) {
@@ -393,9 +383,34 @@ func AcceptSignatureFor(err error) (string, bool) {
 	switch {
 	case errors.Is(err, ErrMissingRequiredComponent), errors.Is(err, ErrMissingSignatureInput),
 		errors.Is(err, ErrMissingSignature), errors.Is(err, ErrSignatureTag),
-		wbadir.MemberRule(RefusalReason(err)):
+		wbadir.MemberRule(err):
 		return AcceptSignature(), true
 	default:
 		return "", false
 	}
+}
+
+// AnswerFor returns the error whose text a verifier answers err with: the message a
+// server that writes its own refusal sends, beside AcceptSignatureFor(err) as
+// Accept-Signature, while err itself goes to its log. connectserver.WriteReject answers
+// with it.
+//
+// A refused Signature-Agent member is answered without the rule that refused it, since
+// the caller's next step is the same for every rule. A request's refusal is answered
+// with ErrSignatureVerify, the error of a signature that does not verify. A delivery
+// proof's is answered with the proof's own refusal without its cause, PoPBadSignatureAgent
+// with PoPAcceptSignature, whose text is "helpers: delivery proof refused:
+// bad_signature_agent". Any other err is answered with err itself.
+func AnswerFor(err error) error {
+	var proof *PoPError
+	if errors.As(err, &proof) {
+		if proof.Reason == PoPBadSignatureAgent {
+			return popRefusal(PoPBadSignatureAgent, true, nil)
+		}
+		return err
+	}
+	if wbadir.MemberRule(err) {
+		return ErrSignatureVerify
+	}
+	return err
 }

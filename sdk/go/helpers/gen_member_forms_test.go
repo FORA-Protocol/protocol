@@ -114,6 +114,15 @@ func (m msFixture) derive(row, control string, columns []string, change func(*mu
 	return c, tamperDerivation{row: row, control: control, columns: columns}
 }
 
+// withoutControl is v, a refused row that has no accepted control: a chain built with its
+// fault, or a dependency row whose chain without the change is refused too. It records v's
+// name, so the emitter tells v from a row a derivation must hold to its control
+// (requireEveryRefusalAccountedFor).
+func (m msFixture) withoutControl(v multisigChainVector) multisigChainVector {
+	m.uncontrolled[v.Name] = true
+	return v
+}
+
 // memberFormNegatives are the refused chains whose check sits past the member
 // rule, each derived from its accepted control by one declared change:
 // sig1's bytes corrupted (independent, and under a covering sig2), sig2's member
@@ -196,6 +205,43 @@ func requireDerivedFromControls(t *testing.T, rows []multisigChainVector, derive
 			t.Fatalf("%s: its control %s is %q, not accepted", d.row, d.control, outcomes[d.control])
 		}
 		requireDerivation(t, d, row, control, outcomes[d.row])
+	}
+}
+
+// requireEveryRefusalAccountedFor holds each refused row of rows to one of two kinds: a row
+// derived from its accepted control, which derived declares, or a row marked as having
+// none, which uncontrolled names (msFixture.withoutControl). A refused row of neither kind
+// or of both fails, and so does a mark that names no refused row.
+func requireEveryRefusalAccountedFor(
+	t *testing.T,
+	rows []multisigChainVector,
+	derived []tamperDerivation,
+	uncontrolled map[string]bool,
+) {
+	t.Helper()
+	declared := make(map[string]bool, len(derived))
+	for _, d := range derived {
+		declared[d.row] = true
+	}
+	refused := make(map[string]bool, len(rows))
+	for _, r := range rows {
+		token, err := vectorio.RefusalOf(r.Outcome)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if token == "" {
+			continue
+		}
+		refused[r.Name] = true
+		if declared[r.Name] == uncontrolled[r.Name] {
+			t.Fatalf("%s is refused, and is derived from a control: %v; marked as having none: %v. "+
+				"It must be one of the two", r.Name, declared[r.Name], uncontrolled[r.Name])
+		}
+	}
+	for name := range uncontrolled {
+		if !refused[name] {
+			t.Fatalf("%s is marked as having no control, but no refused row of the corpus has that name", name)
+		}
 	}
 }
 

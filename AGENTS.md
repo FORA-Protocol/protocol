@@ -537,7 +537,7 @@ languages.
 | The guarded factories by name, each with the face its client is driven on, and one GET through a client each builds, sent the same way whichever factory built it | `trust_legs.py` (`FACTORIES`, `GETS`) | | `sdk/go/resolvers/corpus_harness_test.go` (`guardedGet`); `harness/fetch.go` (`Doer`, `Status`, `StatusOver`, `DialingBase`) |
 | The resolver faces that read a host another party named, by the name the corpora give each | `trust_legs.py` (`HOST_FACES`) | `trust-legs.ts` (`HOST_FACES`, `FaceOptions`) | `sdk/go/resolvers/faces_test.go` (`hostFaces`, `faceOptions`) |
 | Bytes a test sends that no SDK client would, and the reply read in full | | | `harness/send.go` (`Send`, `Sender`, `Reply`) |
-| Reason check, the failure a call ends in, and an error's cause chain | `refusals.py`; `origin.py` (`caused_by`) | `refusals.ts`, `corpus.ts` (`expectRecordedReason`), `client.ts` (`rejection`, `thrown`, `callError`); `origin.ts` (`causedBy`, `refusedByGuard`) | `harness/stack/refusal.go`; `vectorio/vectorio.go` (`RefusalOf`) |
+| Reason check, the failure a call ends in, and an error's cause chain | `refusals.py`; `origin.py` (`caused_by`) | `refusals.ts`, `corpus.ts` (`expectRecordedReason`), `client.ts` (`rejection`, `thrown`, `callError`); `origin.ts` (`causedBy`, `refusedByGuard`) | `harness/stack/refusal.go` (`Refused`, `SignatureAgentErrors`); `vectorio/vectorio.go` (`RefusalOf`) |
 | Corpus locations and reader, row pointers, outcomes | `corpus.py` | `corpus.ts` | `vectorio/vectorio.go`, `corpusrows.go` |
 | A port's expected failures | `corpus.py` | `corpus.ts` | |
 | The SSRF corpora's rows: the address rows, the redirect chains and the redirect cap, the schemes and the redirect-scheme hops | `corpus.py` (`RESERVED_ROWS`, `ACCEPTED_ROWS`, `url_host`, `REDIRECT_CHAINS`, `REDIRECT_CAP`, `SCHEME_ROWS`, `REDIRECT_SCHEME_ROWS`) | `corpus-ssrf.ts` (`RESERVED_ROWS`, `ACCEPTED_ROWS`, `expectReservedRefusal`, `urlHost`, `REDIRECT_CHAINS`, `REDIRECT_CAP`, `REDIRECT_SCHEME_ROWS`, `SCHEME_ROWS`) | `sdk/go/resolvers/corpus_harness_test.go` (`reservedRows`, `reservedURL`) |
@@ -548,7 +548,7 @@ languages.
 | A peer that verifies each request with the SDK's server-side verifier | `peers.py` (`verify_with`, `server_verdict`) | `peers.ts` (`verifyWith`); `signed-peer.ts` | |
 | The check, in an origin handler served behind the SDK's server face, that the face verified the caller | | | `harness/stack/verifiedcaller.go` (`RequireVerified`) |
 | A signer that names a key id and an algorithm and holds no key, for the algorithm refusals | | | `harness/stack/algorithmsigner.go` (`AlgorithmSigner`) |
-| A signer that signs a Signature-Agent member as a corpus row sends it, the field lines that carry it, and a delivery proof signed over it | | | `harness/stack/member.go` (`Member`, `MemberOf`, `KeyedMember`, `Member.VerifyProof`) |
+| A Signature-Agent member as a corpus row sends it, and a request or a delivery proof signed over that member and carrying it | | | `harness/stack/member.go` (`Member`, `MemberOf`, `KeyedMember`, `Member.SignRequest`, `Member.VerifyProof`, `Proof`, `HarnessProof`) |
 | Concurrent callers released together, for the single-flight tests | `bursts.py` | | |
 | Case data of the cross-field replay | | `crossfield-instances.ts` | |
 | Transport doubles for the document reads | | `doubles.ts` | |

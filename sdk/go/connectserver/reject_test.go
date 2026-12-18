@@ -125,7 +125,8 @@ func TestWriteReject_StatusAgreesWithTheCodeItIsGiven(t *testing.T) {
 // through Connect's canonical code→status table — connect-go keeps that unexported,
 // and a copy of it here would be the second authority this function exists to remove.
 // It is refused 401, with the body still reporting what the caller passed so a misuse
-// is visible in the response rather than translated away.
+// is visible in the response rather than translated away, and carrying no details: only
+// a signature refusal has a reason block.
 func TestWriteReject_CodeOutsideTheSeamIsRefusedNotTranslated(t *testing.T) {
 	t.Parallel()
 	for _, code := range []connectrpc.Code{
@@ -145,7 +146,9 @@ func TestWriteReject_CodeOutsideTheSeamIsRefusedNotTranslated(t *testing.T) {
 					rec.Code,
 				)
 			}
-			if body := answerIn(t, rec.Body.Bytes()); body["code"] != code.String() {
+			body := answerIn(t, rec.Body.Bytes())
+			assertEnvelopeKeys(t, body, false)
+			if body["code"] != code.String() {
 				t.Errorf(
 					"body code = %q, want %q — the writer reports the verdict it was given, so a misuse stays visible",
 					body["code"],
@@ -204,40 +207,73 @@ func TestWriteReject_BodyCarriesOnlyCodeMessageAndTheTypedDetail(t *testing.T) {
 	}
 }
 
-// TestWriteReject_ARefusedMemberReadsAsABadSignature: the writer takes the error and the
-// code from its caller. For a refused Signature-Agent member, a request's or a delivery
-// proof's, and whichever code it is given, the body is the body for a signature that does
-// not verify. Under Unauthenticated the answer carries the Accept-Signature of what was
-// refused, the RPC value for a request and PoPAcceptSignature for a proof, and under the
-// other codes none.
-func TestWriteReject_ARefusedMemberReadsAsABadSignature(t *testing.T) {
+// TestWriteReject_ARefusedMemberIsAnsweredWithoutItsRule: the writer takes the error and
+// the code from its caller. For a refused Signature-Agent member, whichever code it is
+// given, the body names neither the member nor the rule that refused it. A request's is
+// the body for a signature that does not verify; a delivery proof's is the body for the
+// text of the proof's own refusal without its cause, bad_signature_agent. Each expected
+// body is written for an error that is no member refusal, so it does not depend on how
+// the writer answers one. Under Unauthenticated the answer carries the Accept-Signature
+// of what was refused, the RPC value for a request and PoPAcceptSignature for a proof,
+// and under the other codes none.
+func TestWriteReject_ARefusedMemberIsAnsweredWithoutItsRule(t *testing.T) {
 	t.Parallel()
 	const value = "https://agent.example/keys"
-	for name, refused := range map[string]struct {
-		err    error
-		accept string
-	}{
-		"request": {fmt.Errorf("%w: %q", helpers.ErrSignatureAgentNotKeyDirectory, value), helpers.AcceptSignature()},
-		"proof":   {refusedProof(t, value), helpers.PoPAcceptSignature},
+	coarseProof := errors.New((&helpers.PoPError{Reason: helpers.PoPBadSignatureAgent}).Error())
+	for name, refused := range map[string]memberRefusal{
+		"request": {
+			fmt.Errorf("%w: %q", helpers.ErrSignatureAgentNotKeyDirectory, value), helpers.ErrSignatureVerify,
+			helpers.AcceptSignature(),
+		},
+		"proof": {refusedProof(t, value), coarseProof, helpers.PoPAcceptSignature},
 	} {
-		if !strings.Contains(refused.err.Error(), value) {
-			t.Fatalf("%s: the error %q does not name the member it refused", name, refused.err)
-		}
-		for code, accept := range map[connectrpc.Code]string{
-			connectrpc.CodeUnauthenticated:   refused.accept,
-			connectrpc.CodeInvalidArgument:   "",
-			connectrpc.CodeResourceExhausted: "",
+		requireMemberAndRule(t, refused.err, value)
+		for _, code := range []connectrpc.Code{
+			connectrpc.CodeUnauthenticated, connectrpc.CodeInvalidArgument, connectrpc.CodeResourceExhausted,
 		} {
-			t.Run(name+"/"+code.String(), func(t *testing.T) {
-				header, got := rejectAnswerOf(t, code, refused.err)
-				if want := rejectBodyOf(t, code, helpers.ErrSignatureVerify); !reflect.DeepEqual(got, want) {
-					t.Errorf("body = %v, want that of a signature that does not verify, %v", got, want)
-				}
-				if got := header.Get(helpers.AcceptSignatureHeader); got != accept {
-					t.Errorf("Accept-Signature = %q, want %q", got, accept)
-				}
-			})
+			t.Run(name+"/"+code.String(), func(t *testing.T) { assertAnsweredWithoutRule(t, code, refused, value) })
 		}
+	}
+}
+
+// memberRefusal is a refused Signature-Agent member as the writer is handed it (err), an
+// error that is no member refusal whose body the writer must write for it (answer), and
+// the Accept-Signature its 401 carries.
+type memberRefusal struct {
+	err, answer error
+	accept      string
+}
+
+// requireMemberAndRule fails t unless err names the member value and carries the rule that
+// refused it: what the answer must leave out.
+func requireMemberAndRule(t *testing.T, err error, value string) {
+	t.Helper()
+	if !strings.Contains(err.Error(), value) {
+		t.Fatalf("the error %q does not name the member it refused", err)
+	}
+	if !errors.Is(err, helpers.ErrSignatureAgentNotKeyDirectory) {
+		t.Fatalf("the error %q does not carry the rule that refused the member", err)
+	}
+}
+
+// assertAnsweredWithoutRule holds the writer's answer to refused.err under code: the body
+// of refused.answer, naming neither value nor a member rule's token, and refused.accept as
+// its Accept-Signature under Unauthenticated, none under another code.
+func assertAnsweredWithoutRule(t *testing.T, code connectrpc.Code, refused memberRefusal, value string) {
+	t.Helper()
+	header, got := rejectAnswerOf(t, code, refused.err)
+	if want := rejectBodyOf(t, code, refused.answer); !reflect.DeepEqual(got, want) {
+		t.Errorf("body = %v, want %v", got, want)
+	}
+	if body := fmt.Sprint(got); strings.Contains(body, value) || strings.Contains(body, "signature_agent_") {
+		t.Errorf("body %s names the member or the rule that refused it", body)
+	}
+	accept := ""
+	if code == connectrpc.CodeUnauthenticated {
+		accept = refused.accept
+	}
+	if got := header.Get(helpers.AcceptSignatureHeader); got != accept {
+		t.Errorf("Accept-Signature = %q, want %q", got, accept)
 	}
 }
 
@@ -245,7 +281,7 @@ func TestWriteReject_ARefusedMemberReadsAsABadSignature(t *testing.T) {
 // Signature-Agent member that names value, as that member is sent (stack.Member).
 func refusedProof(t *testing.T, value string) error {
 	t.Helper()
-	_, err := stack.KeyedMember(value).VerifyProof(t)
+	_, err := stack.KeyedMember(value).VerifyProof(t, stack.HarnessProof(t))
 	_ = stack.Refused(t, err, string(helpers.PoPBadSignatureAgent))
 	return err
 }

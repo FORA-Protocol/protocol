@@ -11,7 +11,6 @@ import (
 
 	forav1 "github.com/FORA-Protocol/protocol/gen/go/fora/v1"
 	"github.com/FORA-Protocol/protocol/sdk/go/helpers"
-	"github.com/FORA-Protocol/protocol/sdk/go/internal/wbadir"
 )
 
 // RejectCode maps a verify-face rejection sentinel to the Connect code returned to
@@ -82,11 +81,13 @@ func httpStatus(code connectrpc.Code, err error) int {
 
 // WriteReject emits a Connect-compatible error response so a Connect client sees a
 // proper code (and matching HTTP status) instead of a raw status. The body shape
-// is Connect's unary error JSON: code and message, where err's own text is the
-// message, so a caller that rejects with a wrapped internal error publishes that
-// text. A refused Signature-Agent member, a request's or a delivery proof's, is the one
-// exception: err's text names the rule that refused it, so the message is that of a
-// signature that does not verify (answeredError).
+// is Connect's unary error JSON: code and message, where the message is the text of
+// helpers.AnswerFor(err). That is err's own text, so a caller that rejects with a
+// wrapped internal error publishes that text, except for a refused Signature-Agent
+// member, whose text names the rule that refused it: a request's is answered with the
+// message of a signature that does not verify, and a delivery proof's with the proof's
+// own refusal without its cause, bad_signature_agent. err itself, rule and all, is what
+// a WithOnReject observer receives.
 //
 // An Unauthenticated refusal also carries one fora.v1.ErrorDetail in details,
 // whose request_auth_failure block holds the typed reason requestAuthFailureReason
@@ -105,17 +106,18 @@ func httpStatus(code connectrpc.Code, err error) int {
 //
 // It answers the verify seam's two verdicts. ResourceExhausted is a resource or
 // policy limit — 413 for a body past the read cap, 429 otherwise; Unauthenticated is
-// 401, and carries an Accept-Signature header naming the components and form the
-// profile requires when the request was unsigned, a signature omits a required
-// component, or its tag or Signature-Agent form is refused
-// (helpers.AcceptSignatureFor). Any other Connect code is answered 401 as well, and the body still reports the
-// code the caller passed: this is a REJECTION writer, not a code→status table, and it
-// refuses rather than translating a verdict it does not model. connect-go keeps the
-// canonical table unexported, so a copy of it here would be the second authority this
-// function exists to remove; a caller holding a verdict outside those two — a
-// malformed request, say — writes that response itself.
+// 401, and carries the Accept-Signature header helpers.AcceptSignatureFor gives: for a
+// request, the components and form the profile requires when the request was unsigned,
+// a signature omits a required component, or its tag or Signature-Agent form is
+// refused; for a delivery proof's refusal, the proof's own value,
+// helpers.PoPAcceptSignature, or none. Any other Connect code is answered 401 as well,
+// and the body still reports the code the caller passed: this is a REJECTION writer,
+// not a code→status table, and it refuses rather than translating a verdict it does
+// not model. connect-go keeps the canonical table unexported, so a copy of it here
+// would be the second authority this function exists to remove; a caller holding a
+// verdict outside those two — a malformed request, say — writes that response itself.
 func WriteReject(w http.ResponseWriter, code connectrpc.Code, err error) {
-	ce := connectrpc.NewError(code, answeredError(err))
+	ce := connectrpc.NewError(code, helpers.AnswerFor(err))
 	out := rejectBody{Code: code.String(), Message: ce.Message()}
 	if code == connectrpc.CodeUnauthenticated {
 		detail := helpers.RequestAuthFailureDetail("", ce.Message(), requestAuthFailureReason(err))
@@ -135,20 +137,6 @@ func WriteReject(w http.ResponseWriter, code connectrpc.Code, err error) {
 	w.WriteHeader(httpStatus(code, err))
 	body, _ := json.Marshal(out)
 	_, _ = w.Write(body)
-}
-
-// answeredError is the error whose text the answer to err carries: err itself, except
-// for a refused Signature-Agent member, which reads as a signature that does not verify.
-// The caller's next step is the same for both, a valid signature, so the answer does not
-// say which member rule refused the request. err still does, and it is what a
-// WithOnReject observer receives. A request's refusal carries the rule's own token. A
-// delivery proof's carries PoPBadSignatureAgent for every rule, with the rule in its text.
-func answeredError(err error) error {
-	reason := helpers.RefusalReason(err)
-	if wbadir.MemberRule(reason) || reason == string(helpers.PoPBadSignatureAgent) {
-		return helpers.ErrSignatureVerify
-	}
-	return err
 }
 
 // rejectBody is Connect's unary error JSON. message is always written, as it was
