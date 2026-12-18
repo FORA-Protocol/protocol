@@ -24,6 +24,9 @@ export interface Agent {
 	requester: Requester;
 	/** The `signer` option of a client or a signing transport. */
 	signer: { privKey: CryptoKey; keyid: string };
+	/** A `signer` whose custody declines every signature: the agent's keyid over its PUBLIC key,
+	 * which WebCrypto refuses to sign with, so no signature or proof can be produced with it. */
+	decliningSigner: { privKey: CryptoKey; keyid: string };
 	/** The options a signing transport takes to sign as the agent. */
 	signing: { privKey: CryptoKey; keyid: string; signatureAgent: string };
 	/** Makes `peer` serve the agent's signed Web Bot Auth directory, and returns the origin
@@ -65,6 +68,7 @@ export function agentOf(keys: KeyPair): Agent {
 		directoryUrl: AGENT_DIRECTORY,
 		requester: { ...AGENT_REQUESTER },
 		signer,
+		decliningSigner: { privKey: keys.public, keyid: keys.thumbprint },
 		verifiedOn(peer, now) {
 			const resolver = keyidResolver({ [keys.thumbprint]: keys.pub });
 			peer.verifyWith(resolver, now);

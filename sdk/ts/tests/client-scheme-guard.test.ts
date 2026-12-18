@@ -105,8 +105,7 @@ describe("the delivery leg refuses plaintext", () => {
 	test("refuses before a proof is minted, so custody is never called", async ({ peer, agent, client }) => {
 		// A signer whose key cannot sign: a proof minted for the URL would fail as not_signable,
 		// and refusalOf holds the class to unreachable, the refusal of a URL never dialable.
-		const unusable = { privKey: agent.keys.public, keyid: agent.keyId };
-		const c = client(peer, { signer: unusable });
+		const c = client(peer, { signer: agent.decliningSigner });
 		await refusalOf(() => c.fetch(`http://${peer.host}/a?token=live-credential`));
 		expect(peer.requests).toEqual([]);
 	});
