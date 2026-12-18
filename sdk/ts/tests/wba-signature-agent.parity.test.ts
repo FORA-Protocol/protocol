@@ -6,19 +6,26 @@
 // answers with, and what a signer configured with a value sends. This suite replays every
 // row through the public TypeScript faces: verifyRequestServer for the verdict, its reason,
 // the typed refusal token and Accept-Signature, and createSigningTransport for the signer
-// rows, whose sent request is verified again.
+// rows, whose sent request is verified again. The signer rows also go through the client's
+// signed call, as Go replays them through its client: a value the signer refuses is a
+// malformed call that carries the row's token, and nothing reaches the peer.
 
 import { describe } from "vitest";
 import corpus from "../../go/helpers/testdata/wba-signature-agent-vectors.json";
+import type { Client } from "../client/index.ts";
 import { createSigningTransport } from "../core/signing-transport.ts";
 import { verifyRequestServer } from "../core/verify-request.ts";
 import { WebBotAuthError } from "../core/wba.ts";
 import { utf8Bytes } from "../src/base64url.ts";
 import { hostOf } from "../src/hosts.ts";
+import { refusalReason } from "../src/refusal.ts";
 import type { Agent } from "./harness/agent.ts";
+import { Answer } from "./harness/answers.ts";
+import { refusedBeforeSending, settle } from "./harness/client.ts";
 import type { NewClock } from "./harness/clocks.ts";
 import { cases, rowRefusal } from "./harness/corpus.ts";
 import { b64urlToBytes, hexToBytes } from "./harness/keys.ts";
+import type { Peer } from "./harness/peers.ts";
 import {
 	capturingSend,
 	directoryResolver,
@@ -132,6 +139,30 @@ async function replaySigner(v: SignerRow, agent: Agent, clock: NewClock): Promis
 	expect(verdict.keyDirectory).toBe(v.expected_key_directory);
 }
 
+/** A call the client signs, made to `peer`. */
+type SignedFace = (c: Client, peer: Peer) => Promise<unknown>;
+
+/** The client's signed faces, each driven with every signer row, as Go's signedFaces. */
+const SIGNED_FACES: Readonly<Record<string, SignedFace>> = {
+	"signed call": (c, peer) => c.discover({ exchange: peer.host }),
+};
+
+// replaySignedFace drives one face of a client configured with the row's value. A value the
+// signer refuses is a malformed call that carries the row's token, and nothing reaches the
+// peer. A value it accepts reaches the same peer, with the member the row records: the
+// positive control of that absence.
+async function replaySignedFace(v: SignerRow, face: SignedFace, c: Client, peer: Peer): Promise<void> {
+	peer.answer(Answer.bytes(new Uint8Array(0), 500));
+	const refusal = rowRefusal(v.outcome);
+	if (refusal !== "") {
+		const err = await refusedBeforeSending(face(c, peer), peer, "malformed");
+		expect(refusalReason(err)).toBe(refusal);
+		return;
+	}
+	await settle(() => face(c, peer));
+	expect(peer.only().header("signature-agent")).toBe(v.signature_agent);
+}
+
 describe("sdk/ts Signature-Agent reader and signer against the WG-01 Go oracle", () => {
 	test("the corpus pins draft -01", () => {
 		expect(doc.draft).toBe("draft-ietf-webbotauth-httpsig-protocol-01");
@@ -142,5 +173,14 @@ describe("sdk/ts Signature-Agent reader and signer against the WG-01 Go oracle",
 	}
 	for (const { pointer, row: s } of cases("wba-signature-agent.signer", doc.signer)) {
 		test(pointer, ({ agent, clock }) => replaySigner(s, agent, clock));
+	}
+	for (const [name, face] of Object.entries(SIGNED_FACES)) {
+		describe(`the client's ${name}`, () => {
+			for (const { pointer, row: s } of cases("wba-signature-agent.signer", doc.signer)) {
+				test(pointer, ({ peer, client }) =>
+					replaySignedFace(s, face, client(peer, { signatureAgent: s.configured }), peer),
+				);
+			}
+		});
 	}
 });

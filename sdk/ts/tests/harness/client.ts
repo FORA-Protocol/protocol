@@ -1,10 +1,11 @@
 // What a client test builds its client from and drives it with.
 
-import { ForaCallError, type UnaryResponse } from "@fora-protocol/sdk-l1/client";
+import { type CallErrorKind, ForaCallError, type UnaryResponse } from "@fora-protocol/sdk-l1/client";
 import { createVerifier, type VerifiedOffer, type Verifier, type VerifierOptions } from "@fora-protocol/sdk-l1/core";
 import { OFFER_SIGNATURE_ALGORITHM, signOffer } from "@fora-protocol/sdk-l1/offer-sign";
 import { expect } from "vitest";
 import { ed25519Identity } from "./keys.ts";
+import type { Peer } from "./peers.ts";
 import { fixedClock } from "./requests.ts";
 
 /** The Exchange a client is configured for: its host, and its URL. */
@@ -89,6 +90,22 @@ export function callError(p: Promise<unknown>): Promise<ForaCallError> {
  * returns or throws anything else. */
 export function thrownCallError(run: () => unknown, label?: string): ForaCallError {
 	return thrown(run, ForaCallError, label);
+}
+
+/** The ForaCallError `p` rejects with, checked to be of `kind` and refused before anything
+ * reached `peer`: the peer accepted no connection and received no request. A refusal the
+ * client made itself carries its token in the cause chain, where refusalReason (`./refusal`)
+ * reads it. */
+export async function refusedBeforeSending(
+	p: Promise<unknown>,
+	peer: Peer,
+	kind: CallErrorKind,
+): Promise<ForaCallError> {
+	const err = await callError(p);
+	expect(err.kind, err.message).toBe(kind);
+	expect(peer.requests).toEqual([]);
+	expect(peer.connections, "the peer accepted a connection").toBe(0);
+	return err;
 }
 
 /** A value no message carries by accident, so its absence from a message is evidence. */
