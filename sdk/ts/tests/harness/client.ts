@@ -93,9 +93,8 @@ export function thrownCallError(run: () => unknown, label?: string): ForaCallErr
 }
 
 /** The ForaCallError `p` rejects with, checked to be of `kind` and refused before anything
- * reached `peer`: the peer accepted no connection and received no request. A refusal the
- * client made itself carries its token in the cause chain, where refusalReason (`./refusal`)
- * reads it. */
+ * reached `peer`: the peer accepted no connection and received no request. A token the
+ * refusal carries is in its cause chain, where refusalReason (`./refusal`) reads it. */
 export async function refusedBeforeSending(
 	p: Promise<unknown>,
 	peer: Peer,

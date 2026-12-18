@@ -135,8 +135,7 @@ describe("fetch", () => {
 		});
 	});
 
-	// The proof names the agent's key directory as its Signature-Agent member, so a client with
-	// none is misconfigured: a malformed call, as every signed call is, with the signer's token.
+	// Malformed, with the token signature_agent_required, and nothing reaches the peer.
 	test("refuses a bound fetch without the agent's key directory", async ({ peer, client }) => {
 		const c = client(peer, { signatureAgent: undefined });
 		const err = await refusedBeforeSending(c.fetch(peer.urlFor("/x")), peer, "malformed");
@@ -186,8 +185,7 @@ describe("fetch refused before anything is sent", () => {
 		expect(refusalReason(err)).toBe("signature_agent_required");
 	});
 
-	// A key its custody cannot sign with is no fault of the client's Signature-Agent: the proof
-	// could not be produced, as Go answers it.
+	// Not signable, with no Signature-Agent token, and nothing reaches the peer.
 	test("a proof the custody cannot sign stays not_signable", async ({ peer, agent, client }) => {
 		const c = client(peer, { signer: agent.decliningSigner });
 		const err = await refusedBeforeSending(c.fetch(peer.urlFor("/x")), peer, "not_signable");

@@ -7,8 +7,9 @@ answers with, and what a signer configured with a value sends. This suite replay
 row through the Python public faces: ``verify_request_server`` for the verdict, reason
 and Accept-Signature, ``verify_request`` for the typed refusal, and ``SigningTransport``
 for the signer rows. The signer rows also go through the client's signed call and its
-delivery fetch, as Go replays them through its client's signed faces: a value the signer
-refuses is a malformed call that carries the row's token, and nothing reaches the peer.
+delivery fetch: a value the signer refuses is a malformed call that carries the row's token,
+and nothing reaches the peer; a value it accepts reaches the peer with the member the row
+records.
 """
 
 from __future__ import annotations
@@ -163,7 +164,7 @@ def test_signer_row(row: dict[str, Any], keys: Keys) -> None:
     assert verdict.key_directory == row["expected_key_directory"]
 
 
-#: The client's signed faces, each driven with every signer row, as Go's signedFaces.
+#: The client's signed faces, each driven with every signer row.
 _SIGNED_FACES: dict[str, Callable[[Any, Peer], Any]] = {
     "signed_call": lambda sdk, _peer: sdk.discover(discover_query()),
     "delivery_fetch": lambda sdk, peer: sdk.fetch(peer.url_for("/doc")),

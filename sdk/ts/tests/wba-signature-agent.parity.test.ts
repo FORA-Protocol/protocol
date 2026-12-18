@@ -7,9 +7,9 @@
 // row through the public TypeScript faces: verifyRequestServer for the verdict, its reason,
 // the typed refusal token and Accept-Signature, and createSigningTransport for the signer
 // rows, whose sent request is verified again. The signer rows also go through the client's
-// signed call and its delivery fetch, as Go replays them through its client's signed faces:
-// a value the signer refuses is a malformed call that carries the row's token, and nothing
-// reaches the peer.
+// signed call and its delivery fetch: a value the signer refuses is a malformed call that
+// carries the row's token, and nothing reaches the peer; a value it accepts reaches the peer
+// with the member the row records.
 
 import { describe } from "vitest";
 import corpus from "../../go/helpers/testdata/wba-signature-agent-vectors.json";
@@ -143,7 +143,7 @@ async function replaySigner(v: SignerRow, agent: Agent, clock: NewClock): Promis
 /** A call the client signs, made to `peer`. */
 type SignedFace = (c: Client, peer: Peer) => Promise<unknown>;
 
-/** The client's signed faces, each driven with every signer row, as Go's signedFaces. */
+/** The client's signed faces, each driven with every signer row. */
 const SIGNED_FACES: Readonly<Record<string, SignedFace>> = {
 	"signed call": (c, peer) => c.discover({ exchange: peer.host }),
 	"delivery fetch": (c, peer) => c.fetch(peer.urlFor("/x")),
