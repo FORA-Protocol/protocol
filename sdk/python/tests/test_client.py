@@ -90,6 +90,18 @@ def test_fetch_refuses_without_the_key_the_url_is_bound_to(
     assert err.kind is CallErrorKind.NOT_SIGNABLE
 
 
+def test_fetch_whose_custody_declines_the_proof_is_not_signable(
+    face: Face, peer: Peer, client: ClientFactory, agent: Agent
+) -> None:
+    # A proof the custody declines to sign is no fault of the client's Signature-Agent: the
+    # proof could not be produced, as Go answers it, and nothing is sent.
+    peer.answer(Answer.json({}))
+    with pytest.raises(CallError) as info:
+        face.run(client(peer, signer=agent.declining_signer()).fetch(peer.url_for("/doc")))
+    assert info.value.kind is CallErrorKind.NOT_SIGNABLE
+    assert peer.requests == []
+
+
 def test_fetch_presents_the_proof_and_returns_the_bytes(
     face: Face, peer: Peer, client: ClientFactory
 ) -> None:
