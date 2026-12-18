@@ -164,21 +164,13 @@ async function fetchVerb(r: Resolved, signedURL: string): Promise<Content> {
 			),
 		});
 	}
-	if (r.opts.signatureAgent === undefined || r.opts.signatureAgent === "") {
-		throw new ForaCallError({
-			kind: "not_signable",
-			op,
-			cause: new Error(
-				"no signatureAgent configured; a bound fetch names the agent's key directory " +
-					"as the proof's Signature-Agent member",
-			),
-		});
-	}
 	return r.fetchContent(signedURL, {
 		// One private key, held by the signer. The public half rides alongside because
 		// custody keeps the private one and a CryptoKey cannot be asked for its pair.
 		keyPair: { privateKey: r.opts.signer.privKey, publicKey: r.opts.agentPublicKey },
-		signatureAgent: r.opts.signatureAgent,
+		// No directory configured is the signer's to refuse, with its token, as on a signed
+		// call; mintProof answers that refusal as a malformed call.
+		signatureAgent: r.opts.signatureAgent ?? "",
 		// The proof window is the client's, not the signer's: core/sign.ts defaults to a Web
 		// Bot Auth signature's five-minute limit, and a delivery proof, minted for one GET,
 		// wants the short window, so the default is set here rather than inherited.

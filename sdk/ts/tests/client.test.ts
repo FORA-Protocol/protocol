@@ -8,8 +8,10 @@
 import { describe } from "vitest";
 import { verifyOfferAcceptance, verifyRequestAcceptance } from "../src/acceptance.ts";
 import { AGENT_KEY_HEADER, verifyAgentBinding } from "../src/pop.ts";
+import { refusalReason } from "../src/refusal.ts";
 import { ProtocolVersion } from "../src/wire.ts";
 import { Answer } from "./harness/answers.ts";
+import { refusedBeforeSending } from "./harness/client.ts";
 import { clientAnswering } from "./harness/clients.ts";
 import { verbMembers } from "./harness/exchange.ts";
 import { nonceOf } from "./harness/requests.ts";
@@ -125,18 +127,28 @@ describe("fetch", () => {
 		});
 	});
 
-	const withouts = [
-		["the agent's key directory", "signatureAgent"],
-		["the public half it has to present", "agentPublicKey"],
-	] as const;
-	for (const [missing, option] of withouts) {
-		test(`refuses a bound fetch without ${missing}`, async ({ peer, client }) => {
-			const c = client(peer, { [option]: undefined });
-			await expect(c.fetch(peer.urlFor("/x"))).rejects.toMatchObject({
-				kind: "not_signable",
-			});
+	test("refuses a bound fetch without the public half it has to present", async ({ peer, client }) => {
+		const c = client(peer, { agentPublicKey: undefined });
+		await expect(c.fetch(peer.urlFor("/x"))).rejects.toMatchObject({
+			kind: "not_signable",
 		});
-	}
+	});
+
+	// The proof names the agent's key directory as its Signature-Agent member, so a client with
+	// none is misconfigured: a malformed call, as every signed call is, with the signer's token.
+	test("refuses a bound fetch without the agent's key directory as malformed", async ({ peer, client }) => {
+		const c = client(peer, { signatureAgent: undefined });
+		const err = await refusedBeforeSending(c.fetch(peer.urlFor("/x")), peer, "malformed");
+		expect(refusalReason(err)).toBe("signature_agent_required");
+	});
+
+	// A key its custody cannot sign with is no fault of the client's Signature-Agent: the proof
+	// could not be produced, as Go answers it.
+	test("a proof the custody cannot sign stays not_signable", async ({ peer, agent, client }) => {
+		const c = client(peer, { signer: agent.decliningSigner });
+		const err = await refusedBeforeSending(c.fetch(peer.urlFor("/x")), peer, "not_signable");
+		expect(refusalReason(err)).toBe("");
+	});
 
 	// The protocol carries ONE agent identity: agent_identity_hash is the thumbprint of
 	// the request-signing key and the delivery URL is bound to it, so a proof minted under

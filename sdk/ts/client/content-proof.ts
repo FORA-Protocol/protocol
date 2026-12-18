@@ -2,10 +2,13 @@
 
 import { signInbound } from "../core/sign.ts";
 import { newNonce } from "../core/signing-transport.ts";
+import type { WebBotAuthErrorReason } from "../core/wba.ts";
+import { memberRule } from "../core/wbadir.ts";
 import { AGENT_KEY_HEADER } from "../src/pop.ts";
+import { refusalReason } from "../src/refusal.ts";
 import { RequestIDHeader, SignatureAgentHeader } from "../src/wire.ts";
 import type { ContentFetchOptions } from "./content.ts";
-import { ForaCallError } from "./errors.ts";
+import { ForaCallError, malformed } from "./errors.ts";
 import { redact } from "./redaction.ts";
 import { IDENTITY_ENCODING } from "./transport.ts";
 
@@ -26,6 +29,20 @@ export function proofHeaders(proof: Proof, requestId: (() => string) | undefined
 	// that mints its own logs a refusal under a value nothing else knows.
 	if (requestId !== undefined) headers[RequestIDHeader] = requestId();
 	return headers;
+}
+
+/** The token of a signing call given no Signature-Agent value. */
+const SIGNATURE_AGENT_REQUIRED: WebBotAuthErrorReason = "signature_agent_required";
+
+// signatureAgentRefused reports whether the proof's signer refused the client's
+// Signature-Agent: none configured, or a value that names no key directory (Go
+// connect.signatureAgentRefused). The client's configuration is at fault, so the fetch is a
+// malformed call, as a signed call is. It reads the token from the original failure, before
+// redact replaces it. Any other failure to sign, a refused window included, means the proof
+// could not be produced, as Go's Fetch answers it.
+function signatureAgentRefused(cause: unknown): boolean {
+	const reason = refusalReason(cause);
+	return memberRule(reason) || reason === SIGNATURE_AGENT_REQUIRED;
 }
 
 /** The four proof header values one bound fetch presents. */
@@ -54,6 +71,7 @@ export async function mintProof(op: string, signedURL: string, opts: ContentFetc
 	} catch (cause) {
 		// The given URL is deliberately NOT echoed: this error reaches a log, and a
 		// delivery URL carries a live credential in its query.
+		if (signatureAgentRefused(cause)) throw malformed(op, redact(cause));
 		throw new ForaCallError({ kind: "not_signable", op, cause: redact(cause) });
 	}
 	// The proof covers @target-uri as the VERBATIM string, while the request line carries
