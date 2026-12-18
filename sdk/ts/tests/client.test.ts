@@ -6,6 +6,7 @@
 // bound), which is a different file's job.
 
 import { describe } from "vitest";
+import { MAX_SIGNATURE_LIFETIME } from "../core/wba.ts";
 import { verifyOfferAcceptance, verifyRequestAcceptance } from "../src/acceptance.ts";
 import { AGENT_KEY_HEADER, verifyAgentBinding } from "../src/pop.ts";
 import { refusalReason } from "../src/refusal.ts";
@@ -191,5 +192,13 @@ describe("fetch refused before anything is sent", () => {
 		const c = client(peer, { signer: agent.decliningSigner });
 		const err = await refusedBeforeSending(c.fetch(peer.urlFor("/x")), peer, "not_signable");
 		expect(refusalReason(err)).toBe("");
+	});
+
+	// Not signable, with the token signature_lifetime, and nothing reaches the peer.
+	test("a proof window over the limit stays not_signable", async ({ peer, client }) => {
+		const created = 1_700_000_000;
+		const c = client(peer, { proofWindow: () => [created, created + MAX_SIGNATURE_LIFETIME + 1] });
+		const err = await refusedBeforeSending(c.fetch(peer.urlFor("/x")), peer, "not_signable");
+		expect(refusalReason(err)).toBe("signature_lifetime");
 	});
 });
