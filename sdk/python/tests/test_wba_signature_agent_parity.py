@@ -6,15 +6,20 @@ the key directory URL and identity the Go verifier reads from it or the typed re
 answers with, and what a signer configured with a value sends. This suite replays every
 row through the Python public faces: ``verify_request_server`` for the verdict, reason
 and Accept-Signature, ``verify_request`` for the typed refusal, and ``SigningTransport``
-for the signer rows.
+for the signer rows. The signer rows also go through the client's signed call and its
+delivery fetch, as Go replays them through its client's signed faces: a value the signer
+refuses is a malformed call that carries the row's token, and nothing reaches the peer.
 """
 
 from __future__ import annotations
 
+import contextlib
 from typing import TYPE_CHECKING, Any
 
 import pytest
 from harness.agent import AGENT_KEY_ID
+from harness.answers import Answer
+from harness.clients import discover_query
 from harness.corpus import GO_TESTDATA, load_json, row_refusal
 from harness.replay import (
     MemoryReplayStore,
@@ -25,12 +30,19 @@ from harness.replay import (
 
 from fora_sdk import HttpRequest, SigningTransportOptions, refusal_reason, wba
 from fora_sdk.b64 import b64url_decode
+from fora_sdk.client import CallError, CallErrorKind
 from fora_sdk.hosts import host_of
 from fora_sdk.httpsig import verify_request, verify_request_server
 from fora_sdk.signing_transport import SigningTransport
 
 if TYPE_CHECKING:
+    from collections.abc import Callable
+
+    from harness.agent import Agent
+    from harness.clients import ClientFactory
+    from harness.faces import Face
     from harness.keys import Keys
+    from harness.peers import Peer
 
 _DOC = load_json(GO_TESTDATA / "wba-signature-agent-vectors.json")
 
@@ -149,3 +161,41 @@ def test_signer_row(row: dict[str, Any], keys: Keys) -> None:
     )
     assert verdict.valid is True, verdict.reason
     assert verdict.key_directory == row["expected_key_directory"]
+
+
+#: The client's signed faces, each driven with every signer row, as Go's signedFaces.
+_SIGNED_FACES: dict[str, Callable[[Any, Peer], Any]] = {
+    "signed_call": lambda sdk, _peer: sdk.discover(discover_query()),
+    "delivery_fetch": lambda sdk, peer: sdk.fetch(peer.url_for("/doc")),
+}
+
+
+@pytest.mark.corpus("wba-signature-agent.signer")
+@pytest.mark.parametrize("signed_face", sorted(_SIGNED_FACES))
+def test_signer_row_on_a_signed_face(
+    row: dict[str, Any],
+    signed_face: str,
+    face: Face,
+    peer: Peer,
+    client: ClientFactory,
+    agent: Agent,
+) -> None:
+    """A value the signer refuses is a malformed call that carries the row's token, and the
+    peer sees no connection and no request. A value it accepts reaches the same peer with the
+    member the row records: the positive control of that absence."""
+    peer.answer(Answer.bytes(b"", 500))
+    sdk = client(peer, signer=agent.signer(str(row["configured"])))
+    call = _SIGNED_FACES[signed_face]
+    refusal = row_refusal(row)
+    if refusal:
+        with pytest.raises(CallError) as caught:
+            face.run(call(sdk, peer))
+        assert caught.value.kind is CallErrorKind.MALFORMED, caught.value
+        assert refusal_reason(caught.value) == refusal
+        assert peer.requests == []
+        assert peer.connections == 0
+        return
+    with contextlib.suppress(CallError):
+        face.run(call(sdk, peer))
+    (request,) = peer.requests
+    assert request.header("signature-agent") == row["signature_agent"]
