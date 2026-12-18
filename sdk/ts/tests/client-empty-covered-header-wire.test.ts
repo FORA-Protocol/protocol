@@ -39,7 +39,9 @@ describe("an empty covered header survives the transport", () => {
 		// PRESENT, and empty — not absent. An adapter that drops an empty value would
 		// leave zero lines here and every signed call would be refused downstream.
 		expect(received.headerAll("authorization")).toEqual([""]);
-		expect(received.headerAll(SIGNATURE_AGENT_LOWER)).toEqual([`sig1="${agent.directoryUrl}"`]);
+		expect(received.headerAll(SIGNATURE_AGENT_LOWER)).toEqual([
+			`sig1="${agent.directoryUrl}/.well-known/http-message-signatures-directory"`,
+		]);
 		// And exactly ONE line per covered name: two lines under one name join with
 		// ", " before the base is rebuilt, which breaks an otherwise valid signature.
 		for (const name of ["authorization", SIGNATURE_AGENT_LOWER, "content-digest", "signature-input", "signature"]) {

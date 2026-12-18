@@ -126,8 +126,8 @@ def proof_headers(
     try:
         binding = signer.sign_agent_binding(url=signed_url, window=window)
     except SignatureProfileError as exc:
-        # No directory configured, or one that is not an https origin: the proof names the
-        # agent's key directory, so the call is malformed before anything is sent.
+        # No directory configured, or a value that names no key directory: the proof names
+        # the agent's key directory, so the call is malformed before anything is sent.
         raise CallError(CallErrorKind.MALFORMED, _OP, cause=redact_url(exc)) from exc
     except Exception as exc:  # custody can fail any way it likes
         # The given URL is deliberately NOT echoed: this error reaches a log, and a

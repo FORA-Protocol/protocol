@@ -7,8 +7,8 @@ package helpers
 // member that carries parameters is ignored. FORA accepts exactly one URL, the
 // origin's well-known key directory, and completes a bare https origin to it. This
 // corpus pins, for each wire value, the key directory URL and the identity the Go
-// verifier reads from it, or the typed refusal it answers with, so the Python and
-// TypeScript readers can be ported against it.
+// verifier reads from it, or the typed refusal it answers with, and the Python and
+// TypeScript readers replay it.
 //
 // Every row is a real signature over the fixed request the single-signature verify
 // corpora use (seed 0x77), made by the SDK signer or, for the forms the signer
@@ -18,7 +18,9 @@ package helpers
 // REAL Go verifier disagrees with it: the corpus is derived, never hand-typed.
 //
 // The signer section pins what a signer configured with a value sends: every
-// signing path completes an origin to its well-known URL. core's corpus test
+// signing path completes an origin to its well-known URL. The origin section pins
+// what CheckHTTPSOrigin reads as the ASCII serialization of an https origin, the
+// check every reader of a value applies to the origin it names. core's corpus test
 // replays every row through the real transport, and connect's drives the refused
 // rows through the client.
 //
@@ -55,6 +57,7 @@ type wbaSignatureAgentDoc struct {
 	Draft   string                    `json:"draft"`
 	Vectors []wbaSignatureAgentVector `json:"vectors"`
 	Signer  []vectorio.WBASignerRow   `json:"signer"`
+	Origin  []vectorio.WBAOriginRow   `json:"origin"`
 }
 
 // wbaWellKnown is the key directory URL served from negAgent.

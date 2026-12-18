@@ -5,7 +5,7 @@
 // the directory its OWN covered Signature-Agent member names, and returns a verdict with
 // the verified keyids and directories in header order, never throwing.
 //
-// A signature need not cover another (WG-00 §5.2.2: a forwarder MAY); one that does
+// A signature need not cover another (WG-01 §5.2.2: a forwarder MAY); one that does
 // must cover the earlier signature's Signature member, its Signature-Input member and
 // every component it lists, and may only cover a signature that appears before it.
 // Labels carry no meaning: sig1..sigN is the SDK's convention, not a rule.
@@ -103,7 +103,7 @@ function rejected(reason: MultisigRejectReason, refusal?: Refusal): MultisigVeri
 }
 
 /**
- * enforceEarlierCoverage applies WG-00 §5.2.2 to every signature that covers another
+ * enforceEarlierCoverage applies WG-01 §5.2.2 to every signature that covers another
  * (Go enforceEarlierCoverage): for each covered "signature";key=X, X must be a signature
  * that appears earlier in Signature-Input, and the covering signature must also cover
  * "signature-input";key=X and every component X lists. A covered

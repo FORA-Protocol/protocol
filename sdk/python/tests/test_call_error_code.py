@@ -27,6 +27,7 @@ from fora_sdk import CallErrorFields
 from fora_sdk.client import CallError, CallErrorKind
 
 if TYPE_CHECKING:
+    from harness.agent import Agent
     from harness.faces import Face
     from harness.peers import Peer
     from harness.refusals import RefusedMatcher
@@ -133,18 +134,13 @@ def test_a_request_refused_before_sending_carries_no_code(
     assert peer.requests == []
 
 
-class _FailingSigner:
-    def sign_outbound(self, **_kwargs: Any) -> Any:
-        raise RuntimeError("custody declined")
-
-
 def test_a_signature_that_could_not_be_made_carries_no_code(
-    face: Face, peer: Peer, client: ClientFactory
+    face: Face, peer: Peer, client: ClientFactory, agent: Agent
 ) -> None:
     peer.answer(Answer.bytes(b"{}"))
 
     with pytest.raises(CallError) as caught:
-        face.run(client(peer, signer=_FailingSigner()).discover(discover_query()))
+        face.run(client(peer, signer=agent.declining_signer()).discover(discover_query()))
     failure = caught.value
 
     assert failure.kind is CallErrorKind.NOT_SIGNABLE

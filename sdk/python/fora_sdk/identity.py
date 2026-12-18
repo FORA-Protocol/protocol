@@ -86,8 +86,9 @@ def directory_document(
 
 def signing_transport_for(key: Ed25519PrivateKey, directory: str) -> SigningTransport:
     """A signer that signs as ``key``: keyid is its thumbprint, and every signature names
-    ``directory`` — the https origin of its key directory, such as
-    ``"https://agent.example"`` — in its own Signature-Agent member."""
+    ``directory`` — its key directory's well-known URL, or the bare https origin such as
+    ``"https://agent.example"``, which is completed to that URL — in its own Signature-Agent
+    member."""
     options = SigningTransportOptions(
         signer_seed=key.private_bytes_raw(),
         keyid=thumbprint(key.public_key().public_bytes_raw()),

@@ -93,10 +93,11 @@ export interface UnaryTarget {
 export interface CallSigner {
 	privKey: CryptoKey;
 	keyid: string;
-	/** The key-directory origin this client signs as ("https://agent.example"), written
-	 * as every signature's Signature-Agent member. Required to sign: a call signed with
-	 * none, or with a value that is not an https origin, is refused locally as
-	 * `malformed` before anything is sent. */
+	/** The key directory this client signs as: its well-known URL, or the bare https
+	 * origin ("https://agent.example"), which is completed to that URL, written as every
+	 * signature's Signature-Agent member. Required to sign: a call signed with none, or with
+	 * a value that names no key directory, is refused locally as `malformed` before
+	 * anything is sent. */
 	signatureAgent?: string;
 	/** The RFC 9421 freshness window. Defaults to the signing transport's own. */
 	window?: Window;
@@ -242,7 +243,7 @@ function encodeBody(op: string, message: unknown): Uint8Array<ArrayBuffer> {
 }
 
 // signCall produces the RFC 9421 headers for this request. A request the profile will
-// not sign — no Signature-Agent origin, one that is not an https origin, a window longer
+// not sign — no Signature-Agent, a value that names no key directory, a window longer
 // than the profile allows — is `malformed`, refused before anything is sent, as Go
 // classifies the same signing refusal. Any other failure is a custody failure and is
 // `not_signable`, matching what the content leg answers for the same missing holder: a

@@ -91,7 +91,7 @@ describe("identity helpers", () => {
 		await signing(url, { method: "POST", body });
 
 		const out = peer.only().fields();
-		expect(out["signature-agent"]).toBe(`sig1="${origin.url}"`);
+		expect(out["signature-agent"]).toBe(`sig1="${origin.url}/.well-known/http-message-signatures-directory"`);
 		expect(out["signature-input"]).toContain(`keyid="${keyid}"`);
 		expect(await verifies(origin, { url, body, headers: out })).toBe(true);
 

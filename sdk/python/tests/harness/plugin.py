@@ -35,7 +35,6 @@ from .peers import OUTSIDE, RESERVED_NAMES, Peer, ReservedName, resolves_to
 from .proxy import proxy_listener
 from .refusals import RefusedMatcher
 from .refusals import refused as refused_matcher
-from .wba01_pending import Wba01Observer, check_marked_items_request_the_fixture
 
 if TYPE_CHECKING:
     from collections.abc import Callable, Iterator
@@ -284,16 +283,7 @@ def refused() -> RefusedMatcher:
     return refused_matcher
 
 
-@pytest.fixture
-def wba01(request: pytest.FixtureRequest) -> Iterator[Wba01Observer]:
-    """The observer a test over a Web Bot Auth -01 row reports its outcome to."""
-    observer = Wba01Observer.for_node(request.node)
-    yield observer
-    observer.check_observed()
-
-
 def pytest_configure(config: pytest.Config) -> None:
-    config.addinivalue_line("markers", "wba01(key): a test over a pending Web Bot Auth -01 row")
     config.addinivalue_line(
         "markers",
         "corpus(id, where=None): run the test once per row of the registry's corpus `id`, "
@@ -305,7 +295,3 @@ def pytest_generate_tests(metafunc: pytest.Metafunc) -> None:
     marker = metafunc.definition.get_closest_marker("corpus")
     if marker is not None:
         corpus_params(metafunc, marker)
-
-
-def pytest_collection_modifyitems(items: list[pytest.Item]) -> None:
-    check_marked_items_request_the_fixture(items)

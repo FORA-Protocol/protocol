@@ -6,10 +6,13 @@
 // bound), which is a different file's job.
 
 import { describe } from "vitest";
+import { MAX_SIGNATURE_LIFETIME } from "../core/wba.ts";
 import { verifyOfferAcceptance, verifyRequestAcceptance } from "../src/acceptance.ts";
 import { AGENT_KEY_HEADER, verifyAgentBinding } from "../src/pop.ts";
+import { refusalReason } from "../src/refusal.ts";
 import { ProtocolVersion } from "../src/wire.ts";
 import { Answer } from "./harness/answers.ts";
+import { refusedBeforeSending } from "./harness/client.ts";
 import { clientAnswering } from "./harness/clients.ts";
 import { verbMembers } from "./harness/exchange.ts";
 import { nonceOf } from "./harness/requests.ts";
@@ -125,18 +128,19 @@ describe("fetch", () => {
 		});
 	});
 
-	const withouts = [
-		["the agent's key directory", "signatureAgent"],
-		["the public half it has to present", "agentPublicKey"],
-	] as const;
-	for (const [missing, option] of withouts) {
-		test(`refuses a bound fetch without ${missing}`, async ({ peer, client }) => {
-			const c = client(peer, { [option]: undefined });
-			await expect(c.fetch(peer.urlFor("/x"))).rejects.toMatchObject({
-				kind: "not_signable",
-			});
+	test("refuses a bound fetch without the public half it has to present", async ({ peer, client }) => {
+		const c = client(peer, { agentPublicKey: undefined });
+		await expect(c.fetch(peer.urlFor("/x"))).rejects.toMatchObject({
+			kind: "not_signable",
 		});
-	}
+	});
+
+	// Malformed, with the token signature_agent_required, and nothing reaches the peer.
+	test("refuses a bound fetch without the agent's key directory", async ({ peer, client }) => {
+		const c = client(peer, { signatureAgent: undefined });
+		const err = await refusedBeforeSending(c.fetch(peer.urlFor("/x")), peer, "malformed");
+		expect(refusalReason(err)).toBe("signature_agent_required");
+	});
 
 	// The protocol carries ONE agent identity: agent_identity_hash is the thumbprint of
 	// the request-signing key and the delivery URL is bound to it, so a proof minted under
@@ -153,9 +157,11 @@ describe("fetch", () => {
 		expect(presented, "no proof header reached the edge").toBeDefined();
 		expect(presented).toBe(Buffer.from(agent.keys.pub).toString("base64url"));
 
-		// The proof is a Web Bot Auth signature: it names the agent's directory, carries a
-		// 64-byte nonce, and verifies for the agent the URL is bound to.
-		expect(proof.get("signature-agent")).toBe(`sig1="${agent.directoryUrl}"`);
+		// The proof is a Web Bot Auth signature: it names the agent's key directory URL,
+		// carries a 64-byte nonce, and verifies for the agent the URL is bound to.
+		expect(proof.get("signature-agent")).toBe(
+			`sig1="${agent.directoryUrl}/.well-known/http-message-signatures-directory"`,
+		);
 		expect(nonceOf(proof.get("signature-input") ?? "")).toHaveLength(86);
 		const verdict = await verifyAgentBinding({
 			url: req.url,
@@ -163,6 +169,34 @@ describe("fetch", () => {
 			headers: proof,
 			agentId: agent.keys.thumbprint,
 		});
-		expect(verdict).toMatchObject({ ok: true, signatureAgent: agent.directoryUrl });
+		expect(verdict).toMatchObject({
+			ok: true,
+			signatureAgent: agent.directoryUrl,
+			keyDirectory: `${agent.directoryUrl}/.well-known/http-message-signatures-directory`,
+		});
+	});
+});
+
+describe("fetch refused before anything is sent", () => {
+	// The missing key directory is the refusal, not the plaintext URL the same call names.
+	test("refuses a missing key directory before it reads the URL", async ({ peer, client }) => {
+		const c = client(peer, { signatureAgent: undefined });
+		const err = await refusedBeforeSending(c.fetch(`http://${peer.host}/x`), peer, "malformed");
+		expect(refusalReason(err)).toBe("signature_agent_required");
+	});
+
+	// Not signable, with no Signature-Agent token, and nothing reaches the peer.
+	test("a proof the custody cannot sign stays not_signable", async ({ peer, agent, client }) => {
+		const c = client(peer, { signer: agent.decliningSigner });
+		const err = await refusedBeforeSending(c.fetch(peer.urlFor("/x")), peer, "not_signable");
+		expect(refusalReason(err)).toBe("");
+	});
+
+	// Not signable, with the token signature_lifetime, and nothing reaches the peer.
+	test("a proof window over the limit stays not_signable", async ({ peer, client }) => {
+		const created = 1_700_000_000;
+		const c = client(peer, { proofWindow: () => [created, created + MAX_SIGNATURE_LIFETIME + 1] });
+		const err = await refusedBeforeSending(c.fetch(peer.urlFor("/x")), peer, "not_signable");
+		expect(refusalReason(err)).toBe("signature_lifetime");
 	});
 });

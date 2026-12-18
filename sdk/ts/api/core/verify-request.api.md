@@ -69,9 +69,7 @@ export type Refusal = {
 } | {
     kind: "tag";
 } | {
-    kind: "form";
-} | {
-    kind: "not_origin";
+    kind: SignatureAgentRefusal;
 } | {
     kind: "unsupported_alg";
 } | {
@@ -94,6 +92,9 @@ export interface RequestKeyResolver {
     // (undocumented)
     resolve(keyid: string, directory: string): Uint8Array<ArrayBuffer> | undefined | Promise<Uint8Array<ArrayBuffer> | undefined>;
 }
+
+// @public
+export type SignatureAgentRefusal = "signature_agent_form" | "signature_agent_ignored" | "signature_agent_not_origin" | "signature_agent_not_key_directory";
 
 // @public
 export interface SignatureChecks {
@@ -123,6 +124,7 @@ export function verifiableRequest(method: string, url: string, body: Uint8Array<
 // @public
 export interface VerifiedSignature {
     directory: string;
+    keyDirectory: string;
     // (undocumented)
     keyid: string;
 }
@@ -162,11 +164,12 @@ export interface VerifyRequestServerInput {
 // @public
 export interface VerifyVerdict {
     acceptSignature?: string;
+    keyDirectory?: string;
     keyid?: string;
     missingComponent?: string;
     // (undocumented)
     reason?: RejectReason;
-    refusal?: "unsupported_alg" | "missing_component";
+    refusal?: "unsupported_alg" | "missing_component" | SignatureAgentRefusal;
     signatureAgent?: string;
     // (undocumented)
     valid: boolean;

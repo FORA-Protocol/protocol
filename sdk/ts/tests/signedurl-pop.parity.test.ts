@@ -25,9 +25,8 @@ import { signInbound } from "../core/sign.ts";
 import { AGENT_KEY_HEADER, POP_ACCEPT_SIGNATURE, verifyAgentBinding } from "../src/pop.ts";
 import { cases, expectedOutcome, namedCases, outcomeOf, ownResultApplies, rows } from "./harness/corpus.ts";
 import { importVerifyKey } from "./harness/keys.ts";
-import { keyDirectoryOf, verifySignedUrlRow } from "./harness/requests.ts";
+import { verifySignedUrlRow } from "./harness/requests.ts";
 import { expect, type Keys, test } from "./harness/test.ts";
-import { signOutcome, verifyOutcome, wba01It, wba01Owns } from "./harness/wba01-pending.ts";
 
 // ---- signed-URL vectors ----------------------------------------------------
 // The TS verify (fed the injected resolveKey that returns the vector's public key) must
@@ -80,27 +79,18 @@ function headersFor(v: PopVector): Headers {
 	return h;
 }
 
-// The vector's whole verdict: the outcome and the Accept-Signature, and the key
-// directory an accepted proof names. The verdict's outcome is reported to the pending
-// list first. A row this port lists as an expected failure records only its outcome, so
-// its other columns are not compared.
-function expectVerdict(
-	pointer: string,
-	v: PopVector,
-	res: Awaited<ReturnType<typeof verifyAgentBinding>>,
-	observe: (outcome: string) => void,
-): void {
-	observe(verifyOutcome(res.ok, res.reason, res.acceptSignature));
+// The vector's whole verdict: the outcome and the Accept-Signature, the token of the
+// member rule behind a refused member, and the key directory an accepted proof names. A
+// row this port lists as an expected failure records only its outcome, so its other
+// columns are not compared.
+function expectVerdict(pointer: string, v: PopVector, res: Awaited<ReturnType<typeof verifyAgentBinding>>): void {
 	expect(outcomeOf(res.ok, res.reason)).toBe(expectedOutcome(pointer, v.outcome));
 	if (!ownResultApplies(pointer)) return;
 	expect(res.acceptSignature).toBe(v.expected_accept_signature);
 	if (v.expected_accept_signature !== undefined) expect(res.acceptSignature).toBe(POP_ACCEPT_SIGNATURE);
-	if (res.ok) expect(keyDirectoryOf(res)).toBe(v.expected_key_directory);
+	expect(res.refusal).toBe(v.expected_member_refusal);
+	expect(res.keyDirectory).toBe(v.expected_key_directory);
 }
-
-// The pending-list registrations for the two faces of pop-vectors.json.
-const verifyRow = (row: string) => wba01It("pop-vectors", row, "verify");
-const signRow = (row: string) => wba01It("pop-vectors", row, "sign");
 
 describe("sdk/ts Web Bot Auth delivery-proof verify matches the Go signer vectors", () => {
 	const vectors: readonly PopVector[] = popVectors;
@@ -114,7 +104,7 @@ describe("sdk/ts Web Bot Auth delivery-proof verify matches the Go signer vector
 	});
 
 	for (const { pointer, row: v } of cases("pop", vectors)) {
-		verifyRow(v.name)(`${pointer} -> ${expectedOutcome(pointer, v.outcome)}`, async (observe, { clock }) => {
+		test(`${pointer} -> ${expectedOutcome(pointer, v.outcome)}`, async ({ clock }) => {
 			const res = await verifyAgentBinding({
 				method: v.method,
 				url: v.url,
@@ -122,7 +112,7 @@ describe("sdk/ts Web Bot Auth delivery-proof verify matches the Go signer vector
 				agentId: v.agent_id,
 				now: clock(v.now_unix * 1000).now,
 			});
-			expectVerdict(pointer, v, res, observe);
+			expectVerdict(pointer, v, res);
 			if (res.ok) expect(res.signatureAgent).toBe(v.agent_directory);
 		});
 	}
@@ -131,7 +121,7 @@ describe("sdk/ts Web Bot Auth delivery-proof verify matches the Go signer vector
 	// reproduces the Go signer's Signature-Agent, Signature-Input and Signature byte for
 	// byte, for the RESIGNED rows.
 	for (const { pointer, row: v } of namedCases("pop", vectors, RESIGNED)) {
-		signRow(v.name)(`[re-sign] ${pointer}: signInbound reproduces the Go proof`, async (observe, { keys }) => {
+		test(`[re-sign] ${pointer}: signInbound reproduces the Go proof`, async ({ keys }) => {
 			const created = Number(/;created=(\d+)/.exec(v.signature_input)?.[1]);
 			const expires = Number(/;expires=(\d+)/.exec(v.signature_input)?.[1]);
 			const keyPair = await vectorKeyPair(keys, v);
@@ -140,7 +130,6 @@ describe("sdk/ts Web Bot Auth delivery-proof verify matches the Go signer vector
 				...(v.nonce !== undefined ? { nonce: v.nonce } : {}),
 				window: () => [created, expires],
 			});
-			observe(signOutcome(req.headers.get("signature-agent")));
 			expect(req.headers.get("signature-agent")).toBe(v.signature_agent);
 			expect(req.headers.get("signature-input")).toBe(v.signature_input);
 			expect(req.headers.get("signature")).toBe(v.signature);
@@ -157,6 +146,3 @@ describe("sdk/ts Web Bot Auth delivery-proof verify matches the Go signer vector
 		});
 	}
 });
-
-wba01Owns("pop-vectors", "verify");
-wba01Owns("pop-vectors", "sign");

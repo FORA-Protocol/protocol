@@ -12,8 +12,8 @@
 // Internal on purpose: every SDK already exports the path under its own name
 // (resolvers.WBADirectoryPath here), and the helpers tier may not import resolvers.
 // The reader is here because the helpers signers and the connect purchase check
-// share it, and it is internal because the Python and TypeScript signers have no
-// reader for the well-known URL form, so it has no counterpart in their public APIs.
+// share it, and it is internal because no SDK exports its reader: the Python and
+// TypeScript readers are private too, so it has no counterpart in their public APIs.
 // Its five errors, the reader's two and the three a signer or a verifier refuses a
 // value's form or absence with, carry their tokens in the refusal type of
 // internal/refusal, which helpers names RefusalError; helpers exports them under its

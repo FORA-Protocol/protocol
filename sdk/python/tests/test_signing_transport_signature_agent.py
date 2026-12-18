@@ -1,14 +1,15 @@
-"""SigningTransport.signature_agent — the signer's key-directory origin, required.
+"""SigningTransport.signature_agent — the signer's key directory, required.
 
 Every Web Bot Auth signature names its signer's key directory: the transport writes
-the member ``sig1="<origin>"`` into Signature-Agent and the signature covers it as
-``"signature-agent";key="sig1"``. A verifier rebuilds the base from the request it
+the member ``sig1="<key directory URL>"`` into Signature-Agent and the signature covers
+it as ``"signature-agent";key="sig1"``. A verifier rebuilds the base from the request it
 RECEIVED, so the header has to arrive carrying exactly the member that was signed.
 
-(a) an https-origin signature_agent → the header carries the one-member
-    dictionary, and the keyed member appears in the Signature-Input covered list.
+(a) a signature_agent that is the bare https origin → the header carries the
+    one-member dictionary naming the origin's key directory URL, and the keyed member
+    appears in the Signature-Input covered list.
 
-(b) no directory, or one that is not an https origin → nothing is signed. The old
+(b) no directory, or a value that names none → nothing is signed. The old
     static-bootstrap case signed an EMPTY directory; the profile has no such form,
     and a verifier would have nowhere to resolve the key.
 
@@ -22,7 +23,11 @@ from typing import TYPE_CHECKING
 
 import pytest
 
-from fora_sdk.wba import SignatureAgentNotOriginError, SignatureAgentRequiredError
+from fora_sdk.wba import (
+    SignatureAgentNotKeyDirectoryError,
+    SignatureAgentNotOriginError,
+    SignatureAgentRequiredError,
+)
 
 if TYPE_CHECKING:
     from harness.agent import Agent
@@ -76,7 +81,7 @@ def test_signature_agent_covered_in_signature_input_when_configured(agent: Agent
     [
         ("", SignatureAgentRequiredError),
         ("agent.example", SignatureAgentNotOriginError),
-        ("https://agent.example/keys", SignatureAgentNotOriginError),
+        ("https://agent.example/keys", SignatureAgentNotKeyDirectoryError),
         ("https://agent.example:443", SignatureAgentNotOriginError),
     ],
     ids=["empty", "bare_host", "with_path", "default_port"],
@@ -93,5 +98,8 @@ def test_the_emitted_member_is_the_one_the_signature_covers(agent: Agent) -> Non
     """The header is the one-member dictionary, and Authorization is carried empty."""
     transport = _make_transport(agent, signature_agent=agent.directory_url)
     headers = _sign(transport)
-    assert headers["signature-agent"] == f'sig1="{agent.directory_url}"'
+    assert (
+        headers["signature-agent"]
+        == f'sig1="{agent.directory_url}/.well-known/http-message-signatures-directory"'
+    )
     assert headers["authorization"] == ""

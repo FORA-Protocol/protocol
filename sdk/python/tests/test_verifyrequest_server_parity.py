@@ -39,7 +39,6 @@ from harness.corpus import (
     GO_TESTDATA,
     expected_outcome,
     load_json,
-    load_vectors,
     outcome_of,
     own_result_applies,
     row_named,
@@ -52,7 +51,6 @@ from harness.replay import (
     vector_keyid,
     vector_resolver,
 )
-from harness.wba01_pending import Wba01Observer, verify_outcome, wba01_rows
 
 from fora_sdk import HttpRequest, SignOptions
 from fora_sdk.b64 import b64url_decode
@@ -64,10 +62,8 @@ from fora_sdk.httpsig import VerifiedRequest, sign_request, verify_request_serve
 if TYPE_CHECKING:
     from harness.agent import Agent
 
-# The positive round-trip consumes the existing sign-request oracle vectors (the
-# same the request SIGNER produces); the negatives consume the Go-emitted
-# single-sig negative-verify corpus the implement step adds.
-_SIGN_VECTORS = load_vectors(GO_TESTDATA / "sign-request-vectors.json")
+# The positive round-trip replays the sign-request corpus (the requests the SIGNER
+# produces); the negatives consume the Go-emitted single-sig negative-verify corpus.
 
 # RED (also): this file does not exist yet — load_json raises FileNotFoundError,
 # a clean TDD-red signal that the shared negative oracle is missing.
@@ -116,41 +112,35 @@ def test_neg_vector_set_covers_every_single_sig_reject_case() -> None:
     } <= names
 
 
-@pytest.mark.parametrize(
-    "vector",
-    wba01_rows(_SIGN_VECTORS, "sign-request-vectors", "verify"),
-)
-def test_oracle_signed_request_verifies_through_server_face(
-    vector: dict[str, Any], wba01: Wba01Observer
-) -> None:
+@pytest.mark.corpus("sign-request")
+def test_oracle_signed_request_verifies_through_server_face(row: dict[str, Any]) -> None:
     # POSITIVE round-trip: an oracle-signed request verifies (valid=True) when its
     # key is injected via the resolver and its window via the clock. The keyid is
     # resolved ONLY through the injected resolver.
-    pub = b64url_decode(str(vector["pubkey_b64url"]))
-    keyid = str(vector["keyid"])
+    pub = b64url_decode(str(row["pubkey_b64url"]))
+    keyid = str(row["keyid"])
     resolver = RecordingResolver({(None, keyid): pub})
     store = MemoryReplayStore()
-    now = (int(vector["created"]) + int(vector["expires"])) // 2
-    emitted: Any = vector["emitted_headers"]
+    now = (int(row["created"]) + int(row["expires"])) // 2
+    emitted: Any = row["emitted_headers"]
 
     verdict = verify_request_server(
         HttpRequest(
-            method=str(vector["method"]),
-            url=str(vector["url"]),
-            body=bytes.fromhex(str(vector["body_hex"])),
-            headers=vector_headers(vector, emitted["signature-agent"][0]),
+            method=str(row["method"]),
+            url=str(row["url"]),
+            body=bytes.fromhex(str(row["body_hex"])),
+            headers=vector_headers(row, emitted["signature-agent"][0]),
         ),
         resolver=resolver,
         replay_store=store,
         now=now,
     )
-    wba01.observe(verify_outcome(verdict.valid, verdict.reason, verdict.accept_signature))
 
     assert verdict.valid is True
-    assert verdict.signature_agent == str(vector["signature_agent"])
+    assert verdict.signature_agent == str(row["signature_agent"])
     # Key resolved ONLY through the injected resolver (no out-of-band read), in the
     # directory the signer's member names.
-    assert resolver.calls == [(str(vector["signature_agent"]), keyid)]
+    assert resolver.calls == [(str(row["signature_agent"]), keyid)]
 
 
 def test_live_signed_request_roundtrips_through_server_face(agent: Agent) -> None:
@@ -207,10 +197,11 @@ def test_negative_vector_rejected_with_correct_reason(vector: dict[str, Any]) ->
 
 @pytest.mark.parametrize("vector", _ACCEPT_VECTORS, ids=[v["name"] for v in _ACCEPT_VECTORS])
 def test_accept_vector_verifies_and_names_the_directory(vector: dict[str, Any]) -> None:
-    # POSITIVE, the other signers' forms: the legacy String Signature-Agent on one
-    # signature, a member key that differs from the label, type=directory as a String
-    # and as a Token, no nonce, a nonce of another length, other members beside the
-    # signer's. Each verifies, and the key is resolved in the directory the oracle names.
+    # POSITIVE, the other signers' forms, each over a bare-origin member, which a verifier
+    # completes to the well-known URL: the legacy String Signature-Agent on one signature,
+    # a member key that differs from the label, no nonce, a nonce of another length, no
+    # alg, other members beside the signer's, and the window's edges. Each verifies, and
+    # the key is resolved in the directory the oracle names.
     assert vector["outcome"] == ACCEPTED
     resolver = vector_resolver(vector)
     verdict = verify_request_server(

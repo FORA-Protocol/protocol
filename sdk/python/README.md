@@ -59,9 +59,10 @@ AGENT = {"id": "agent-1", "domain": "agent.example", "type": "REQUESTER_TYPE_AGE
 # {AGENT_DIRECTORY}/.well-known/http-message-signatures-directory, served as
 # application/http-message-signatures-directory+json and signed by the key it lists.
 # Every request signature names it in its own covered Signature-Agent member,
-# sig1="https://agent.example"; the Exchange fetches that directory and looks for the
-# key whose RFC 7638 thumbprint equals the keyid below. It is the https origin alone,
-# with no path. Publish before you call.
+# sig1="https://agent.example/.well-known/http-message-signatures-directory"; the
+# Exchange fetches that directory and looks for the key whose RFC 7638 thumbprint equals
+# the keyid below. AGENT_DIRECTORY is its https origin, which the signer completes to
+# that URL. Publish before you call.
 AGENT_DIRECTORY = f"https://{AGENT['domain']}"
 
 
@@ -205,11 +206,11 @@ most `max_signatures` signatures, or 8 when none is given, refused with `hop_bud
 any signature is checked; and a signature may lead the verifier's clock by at most 300
 seconds.
 
-One signature labelled `sig1` by an agent whose directory is `https://agent.example`
+One signature labelled `sig1` by an agent whose directory is on `https://agent.example`
 carries:
 
 ```
-Signature-Agent: sig1="https://agent.example"
+Signature-Agent: sig1="https://agent.example/.well-known/http-message-signatures-directory"
 Signature-Input: sig1=("@method" "@target-uri" "content-digest" "authorization" "signature-agent";key="sig1");created=C;expires=E;keyid="K";alg="ed25519";nonce="N";tag="web-bot-auth"
 Signature: sig1=:<standard base64>:
 ```
@@ -222,15 +223,19 @@ the last earlier signature completely, which only a party forwarding the request
 may do. A verifier resolves each signature's keyid in the directory that signature's own
 member names, passing that origin to `KeyResolver.resolve(keyid, directory)`, and reports
 it on the verdict. Labels carry no meaning; coverage of an earlier signature is optional and
-must be complete. The verifier also accepts what other Web Bot Auth signers send — the
-legacy String form `"https://agent.example"` on a single signature, a member key that
-differs from the label, a `type=directory` member parameter, no nonce, no `alg` (the
-Ed25519 key decides the algorithm; an `alg` that is present must be `ed25519`) — and
-refuses the bare unquoted value. A refusal for a missing component, a wrong tag, a refused
-Signature-Agent form or a member that is not an https origin carries `accept_signature`, the `Accept-Signature` value
-(`accept_signature()`) to answer the 401 with. A signer given no directory, a value that
-is not an https origin (`check_https_origin`), or a window over `MAX_SIGNATURE_LIFETIME`
-raises a `SignatureProfileError` before anything is signed.
+must be complete. The verifier also accepts what other Web Bot Auth signers send — a bare
+https origin, read as naming its key directory, the legacy String form
+`"https://agent.example"` on a single signature, a member key that differs from the label,
+no nonce, no `alg` (the Ed25519 key decides the algorithm; an `alg` that is present must be
+`ed25519`) — and refuses the bare unquoted value, a member that names any other URL, and a
+member that carries a parameter, `type=directory` included, which Web Bot Auth -01 has a
+verifier ignore. A refusal for a missing component, a wrong tag, or a refused
+Signature-Agent form or member carries `accept_signature`, the `Accept-Signature` value
+(`accept_signature()`) to answer the 401 with. The server faces answer a refused member with
+the reason `signature`, and `verify_request` reports the member's rule as its reason. A signer
+given no directory, a value that names none (an https origin, which `check_https_origin`
+checks, or that origin's well-known key directory URL), or a window over
+`MAX_SIGNATURE_LIFETIME` raises a `SignatureProfileError` before anything is signed.
 
 **Offer authenticity.** The signature covers the offer's pricing, terms and expiry, so an
 offer must be verified before anything selects on it. That is what `fora_sdk.core.Verifier`
@@ -333,8 +338,8 @@ and caps the body at 1 MiB, whatever your client would do. The protocol [changel
   `application/http-message-signatures-directory+json`, and only the keys that signed its
   response (`verify_directory_response`) are handed out. A directory that answers 404
   raises `DocumentNotFoundError`, and one that answers with any 3xx `RedirectRefusedError`,
-  both subclasses of `DirectoryUnavailableError`. A Signature-Agent member is always
-  an https origin and its directory is always fetched over https; a local sandbox serves
+  both subclasses of `DirectoryUnavailableError`. A Signature-Agent member always names
+  a key directory on an https origin, and the directory is always fetched over https; a local sandbox serves
   the directory over TLS and injects an `http=` client that trusts it. A directory that
   names a `revocation_url` on its own host fails closed until that list has been read:
   `RevocationUnevaluatedError`, with the reason `revocation_unevaluated`, and no option

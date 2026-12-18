@@ -7,9 +7,9 @@ produces, byte for byte, the signature base, Signature-Input, Signature and
 Signature-Agent the Go oracle emits, pinned to the shared
 sdk/go/helpers/testdata/sign-request-vectors.json and multisig-chain-vectors.json.
 
-One signature labelled L, by an agent whose key directory is the https origin O::
+One signature labelled L, by an agent whose key directory is on the https origin O::
 
-    Signature-Agent: L="O"
+    Signature-Agent: L="O/.well-known/http-message-signatures-directory"
     Signature-Input: L=("@method" "@target-uri" "content-digest" "authorization"
                         "signature-agent";key="L");created=C;expires=E;keyid="K";
                         alg="ed25519";nonce="N";tag="web-bot-auth"
@@ -59,13 +59,12 @@ from .wba import (
     MAX_SIGNATURE_LIFETIME,
     InvalidNonceError,
     MissingComponentError,
-    SignatureAgentRequiredError,
     SignatureLabelError,
     SignatureLifetimeError,
     SignatureProfileError,
     _rpc_covered,
+    _signer_key_directory,
     accept_signature_for,
-    check_https_origin,
     next_free_label,
     signature_agent_dictionary,
     signature_agent_member,
@@ -81,7 +80,9 @@ class SignOptions:
     """What one request signature declares, the Python peer of Go ``helpers.SignOptions``.
 
     ``created``/``expires`` are injected unix seconds. ``signature_agent`` is the signer's
-    key-directory origin, such as ``"https://agent.example"``, and is required.
+    key directory, required: its well-known URL,
+    ``"https://agent.example/.well-known/http-message-signatures-directory"``, or the bare
+    https origin ``"https://agent.example"``, which is completed to that URL.
     ``nonce``, when non-empty, is emitted as the RFC 9421 ``nonce`` parameter. ``label``
     names the signature; empty takes the default of the function that signs.
     ``cover_previous`` is read by :func:`append_signature` only.
@@ -115,17 +116,16 @@ class SignedRequest:
     #: assumption the transport relies on this echo to remove.
     authorization: str
     #: The Signature-Agent header value to send: the request's dictionary with this
-    #: signature's member ``<label>="<origin>"`` in it.
+    #: signature's member ``<label>="<key directory URL>"`` in it.
     signature_agent: str
 
 
-def _check_sign_options(options: SignOptions, label: str) -> None:
-    """Refuse what no conformant signature can carry: a missing or non-origin
-    Signature-Agent, an unusable label, or a window that is not positive or longer than
-    MAX_SIGNATURE_LIFETIME."""
-    if options.signature_agent == "":
-        raise SignatureAgentRequiredError("a signature needs the signer's Signature-Agent origin")
-    check_https_origin(options.signature_agent)
+def _check_sign_options(options: SignOptions, label: str) -> str:
+    """Refuse what no conformant signature can carry, and return the key directory URL the
+    signature's member names: a Signature-Agent value that names no key directory
+    (:func:`~fora_sdk.wba._signer_key_directory`), an unusable label, or a window that is
+    not positive or longer than MAX_SIGNATURE_LIFETIME."""
+    key_directory = _signer_key_directory(options.signature_agent)
     if not valid_label(label):
         raise SignatureLabelError(f"signature label is not a structured-field key: {label!r}")
     life = options.expires - options.created
@@ -134,6 +134,7 @@ def _check_sign_options(options: SignOptions, label: str) -> None:
             f"signature lifetime must be positive and at most {MAX_SIGNATURE_LIFETIME}s: "
             f"created={options.created} expires={options.expires}"
         )
+    return key_directory
 
 
 def _sign(
@@ -158,8 +159,9 @@ def sign_request(
 ) -> SignedRequest:
     """Sign a request as a FORA RPC under the Web Bot Auth profile; return the headers.
 
-    The emitted Signature-Agent is the one-member dictionary ``<label>="<origin>"``,
-    from ``options.signature_agent``, and the signature covers that member. The label
+    The emitted Signature-Agent is the one-member dictionary
+    ``<label>="<key directory URL>"``, from ``options.signature_agent``, and the signature
+    covers that member. The label
     defaults to ``sig1``. Signatures already on the request are ignored.
 
     Authorization is always bound: the request's ``authorization`` header, or the empty
@@ -173,16 +175,17 @@ def sign_request(
 
     Raises :class:`~fora_sdk.wba.SignatureAgentRequiredError`,
     :class:`~fora_sdk.wba.SignatureAgentNotOriginError`,
+    :class:`~fora_sdk.wba.SignatureAgentNotKeyDirectoryError`,
     :class:`~fora_sdk.wba.SignatureLabelError`,
     :class:`~fora_sdk.wba.SignatureLifetimeError` or
     :class:`~fora_sdk.wba.InvalidNonceError`, before anything is signed.
     """
     label = options.label or "sig1"
-    _check_sign_options(options, label)
+    key_directory = _check_sign_options(options, label)
     headers = {
         "content-digest": content_digest(request.body),
         "authorization": joined_header(request.headers, "authorization") or "",
-        "signature-agent": signature_agent_member(label, options.signature_agent),
+        "signature-agent": signature_agent_member(label, key_directory),
     }
     params = _request_params(label, keyid, options)
     return _signed_request(request, headers=headers, params=params, signer_seed=signer_seed)
@@ -217,7 +220,7 @@ def append_signature(
 
     The new signature covers its own request components and its own member only, unless
     ``options.cover_previous`` is set: then it also covers the LAST signature already on
-    the request completely, as WG-00 §5.2.2 permits a party that forwards a request
+    the request completely, as WG-01 §5.2.2 permits a party that forwards a request
     unchanged — every component that signature lists, its Signature member and its
     Signature-Input member. With no earlier signature it is a no-op, and appending to an
     unsigned request produces the same headers as :func:`sign_request`.
@@ -234,12 +237,12 @@ def append_signature(
         if (value := joined_header(request.headers, name) or "").strip() != ""
     }
     label = options.label or next_free_label(prev)
-    _check_sign_options(options, label)
+    key_directory = _check_sign_options(options, label)
     if label in used_labels(prev):
         raise SignatureLabelError(f"signature label {label!r} is already in use on the request")
     signature_agent_dictionary(prev)
     earlier = _last_signature(prev) if options.cover_previous else None
-    agent = signature_agent_member(label, options.signature_agent)
+    agent = signature_agent_member(label, key_directory)
     if "signature-agent" in prev:
         agent = prev["signature-agent"].strip() + ", " + agent
     params = _request_params(label, keyid, options)
@@ -306,7 +309,7 @@ def verify_request(request: HttpRequest, *, pubkey: bytes, now: int) -> Verified
     ``request.headers`` carries the signature headers as they were received. Every rule
     of the profile applies, as in Go ``helpers.VerifyRequest``: alg, when present,
     ed25519; tag web-bot-auth; the FORA RPC components and the signature's own
-    Signature-Agent member covered; the member an https origin; the digest; the
+    Signature-Agent member covered; the member naming a key directory; the digest; the
     created/expires window; and the Ed25519 signature over the rebuilt base. Pure: the
     key and ``now`` are injected. The verdict reports the directory the member names,
     and, for the refusals the profile answers that way, the Accept-Signature value.
@@ -320,7 +323,11 @@ def verify_request(request: HttpRequest, *, pubkey: bytes, now: int) -> Verified
             accept_signature=accept_signature_for(exc),
             missing_component=exc.component if isinstance(exc, MissingComponentError) else None,
         )
-    return VerifiedRequest(valid=True, signature_agent=verified.signature_agent)
+    return VerifiedRequest(
+        valid=True,
+        signature_agent=verified.signature_agent,
+        key_directory=verified.key_directory,
+    )
 
 
 __all__ = [

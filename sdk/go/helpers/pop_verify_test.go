@@ -33,7 +33,8 @@ func popHeaders(v popVector) http.Header {
 
 // TestVerifyAgentBinding_ReplaysSharedVectors replays every pop vector through the
 // verify face and requires the recorded outcome, read through RefusalReason from the
-// *RefusalError, and the recorded Accept-Signature, read from the *PoPError it wraps.
+// *RefusalError, the recorded Accept-Signature, read from the *PoPError it wraps, and
+// the recorded member rule's token, read through RefusalReason from the PoPError's Err.
 func TestVerifyAgentBinding_ReplaysSharedVectors(t *testing.T) {
 	for _, v := range loadPopVectors(t) {
 		t.Run(vectorio.PopPointer(v.Name), func(t *testing.T) {
@@ -46,7 +47,10 @@ func TestVerifyAgentBinding_ReplaysSharedVectors(t *testing.T) {
 				requireVerifiedBinding(t, got, v)
 				return
 			}
-			_ = requireAcceptSignature(t, err, v.ExpectedAcceptSignature)
+			perr := requireAcceptSignature(t, err, v.ExpectedAcceptSignature)
+			if got := helpers.PopMemberRefusalForTest(perr); got != v.ExpectedMemberRefusal {
+				t.Errorf("member rule = %q, want %q", got, v.ExpectedMemberRefusal)
+			}
 		})
 	}
 }

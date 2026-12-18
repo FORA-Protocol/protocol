@@ -10,12 +10,13 @@
 // verification policy are all injected.
 
 import type { DiscoveryResult, VerifiedOffer } from "../core/verifier.ts";
+import { WebBotAuthError } from "../core/wba.ts";
 import { clockWindow } from "../core/window.ts";
 import { secondsClock } from "../src/clock.ts";
 import { getAccountStatus, register } from "./accounts.ts";
 import type { Content } from "./content.ts";
 import { brokerResolve, discover } from "./discovery.ts";
-import { ForaCallError } from "./errors.ts";
+import { ForaCallError, malformed } from "./errors.ts";
 import { brokerExecute, execute } from "./execute.ts";
 import type {
 	BrokerTransactionResponse,
@@ -164,15 +165,18 @@ async function fetchVerb(r: Resolved, signedURL: string): Promise<Content> {
 			),
 		});
 	}
+	// Refused before the URL is read, as Go's Fetch refuses it: the client's configuration is at
+	// fault, so the call is malformed, and the refusal carries the signer's token. A value that
+	// names no key directory is the signer's to refuse, which mintProof answers the same way.
 	if (r.opts.signatureAgent === undefined || r.opts.signatureAgent === "") {
-		throw new ForaCallError({
-			kind: "not_signable",
+		throw malformed(
 			op,
-			cause: new Error(
+			new WebBotAuthError(
+				"signature_agent_required",
 				"no signatureAgent configured; a bound fetch names the agent's key directory " +
 					"as the proof's Signature-Agent member",
 			),
-		});
+		);
 	}
 	return r.fetchContent(signedURL, {
 		// One private key, held by the signer. The public half rides alongside because

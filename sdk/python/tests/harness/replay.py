@@ -5,13 +5,12 @@ from __future__ import annotations
 import re
 import threading
 from dataclasses import asdict
-from typing import TYPE_CHECKING, Any, Protocol
-from urllib.parse import urlsplit
+from typing import TYPE_CHECKING, Any
 
+from fora_sdk import sfv
 from fora_sdk.b64 import b64url_decode
 from fora_sdk.errordetail import REASON_FIELDS, reason
 from fora_sdk.httpsig import SignedRequest
-from fora_sdk.resolvers import wba_directory_url
 from fora_sdk.signedurl import ResolveKey, SignedUrlResult, verify_ed25519_signed_url
 
 if TYPE_CHECKING:
@@ -22,6 +21,21 @@ if TYPE_CHECKING:
 
 #: The ``nonce`` parameter of a Signature-Input value; group 1 is the nonce.
 NONCE_PARAM = re.compile(r';nonce="([^"]*)"')
+
+
+def member_values(signature_agent: str) -> list[str]:
+    """The String value of each member of a Signature-Agent dictionary, in order, read with
+    the SDK's own structured-field parser: the key directory URL or origin each member
+    names. A value that is not a dictionary, such as the legacy String form, has none."""
+    try:
+        members = sfv.parse_dictionary(signature_agent)
+    except sfv.StructuredFieldError:
+        return []
+    return [
+        m.value for m in members.values() if isinstance(m, sfv.Item) and isinstance(m.value, str)
+    ]
+
+
 _CREATED_PARAM = re.compile(r";created=(\d+)")
 _EXPIRES_PARAM = re.compile(r";expires=(\d+)")
 
@@ -174,25 +188,3 @@ def assert_recorded_reason(detail: ErrorDetail | None, row: Mapping[str, Any]) -
     assert populated == [row["reason_field"]]
     assert got is not None
     assert got.value == row["reason_enum"]
-
-
-class _Verdict(Protocol):
-    """What an accepted verdict reports: the origin of the key directory it names."""
-
-    @property
-    def signature_agent(self) -> str | None: ...
-
-
-def identity_of(verdict: _Verdict) -> str:
-    """The identity an accepted verdict proves: the host of its Signature-Agent origin."""
-    return urlsplit(str(verdict.signature_agent)).netloc
-
-
-def key_directory_of(verdict: _Verdict) -> str:
-    """The key directory URL an accepted verdict names.
-
-    Computed from the verdict's ``signature_agent`` origin: the Python verdicts carry no
-    key directory field until the port adds one, and then this one function changes to
-    read it; its callers pass the verdict.
-    """
-    return wba_directory_url("https", identity_of(verdict))

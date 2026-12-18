@@ -5,7 +5,12 @@ package helpers
 // states the refusal its author intends; the emitter takes the outcome from the
 // REAL Go verifier and refuses to write a case where the two disagree.
 
-import "github.com/FORA-Protocol/protocol/sdk/go/internal/wbadir"
+import (
+	"testing"
+
+	"github.com/FORA-Protocol/protocol/sdk/go/internal/vectorio"
+	"github.com/FORA-Protocol/protocol/sdk/go/internal/wbadir"
+)
 
 // wbaMember is the one-member dictionary sig1="<v>".
 func wbaMember(v string) string { return `sig1="` + v + `"` }
@@ -198,4 +203,66 @@ func wbaRefusedCases() []wbaCase {
 		},
 		{name: "member_not_a_string", lines: []string{`sig1=agent`}, edit: noEdit, refusal: wbadir.ReasonForm},
 	}
+}
+
+// wbaOriginCase is one value CheckHTTPSOrigin reads, and the refusal its author intends.
+type wbaOriginCase struct{ name, value, refusal string }
+
+// wbaOriginCases are the values CheckHTTPSOrigin reads as the ASCII serialization of
+// an https origin, and the ones it refuses. Brackets enclose an IPv6 address and
+// nothing else (RFC 3986 §3.2.2), which the bracketed cases pin.
+func wbaOriginCases() []wbaOriginCase {
+	no := wbadir.ReasonNotOrigin
+	return []wbaOriginCase{
+		{"host", "https://agent.example", ""},
+		{"host_with_port", "https://agent.example:8443", ""},
+		{"ipv4", "https://127.0.0.1", ""},
+		{"ipv6_with_port", "https://[::1]:8443", ""},
+		{"a_label", "https://xn--bcher-kva.example", ""},
+		{"underscore", "https://a_b.example", ""},
+		{"empty", "", no},
+		{"no_scheme", "agent.example", no},
+		{"http", "http://agent.example", no},
+		{"uppercase_scheme", "HTTPS://agent.example", no},
+		{"uppercase_host", "https://Agent.example", no},
+		{"trailing_slash", "https://agent.example/", no},
+		{"path", "https://agent.example/keys", no},
+		{"query", "https://agent.example?x=1", no},
+		{"fragment", "https://agent.example#f", no},
+		{"userinfo", "https://user@agent.example", no},
+		{"default_port", "https://agent.example:443", no},
+		{"port_zero", "https://agent.example:0", no},
+		{"port_out_of_range", "https://agent.example:99999", no},
+		{"empty_port", "https://agent.example:", no},
+		{"port_with_leading_zero", "https://agent.example:08443", no},
+		{"non_ascii_host", "https://bücher.example", no},
+		{"no_host", "https://", no},
+		{"empty_label", "https://a..example", no},
+		{"trailing_dot", "https://agent.example.", no},
+		{"percent_escape", "https://agent.example%2F", no},
+		{"quote", `https://agent.example"`, no},
+		{"unclosed_bracket", "https://[::1", no},
+		{"empty_brackets", "https://[]", no},
+		{"bracketed_name", "https://[agent.example]", no},
+		{"bracketed_ipv4", "https://[192.0.2.1]", no},
+		{"bracketed_ipv4_before_two_colons", "https://[1.2.3.4::]", no},
+		{"bracketed_ipv4_part_with_leading_zero", "https://[::01.2.3.4]", no},
+	}
+}
+
+// buildWBAOriginVectors records what CheckHTTPSOrigin answers for each case, and
+// refuses to write a case the REAL check answers otherwise.
+func buildWBAOriginVectors(t *testing.T) []vectorio.WBAOriginRow {
+	t.Helper()
+	cases := wbaOriginCases()
+	out := make([]vectorio.WBAOriginRow, 0, len(cases))
+	for _, c := range cases {
+		pointer := "wba-signature-agent.origin#" + c.name
+		outcome := corpusOutcome(t, pointer, CheckHTTPSOrigin(c.value))
+		if outcome != vectorio.Outcome(c.refusal) {
+			t.Fatalf("%s: %q, the case intends %q", pointer, outcome, vectorio.Outcome(c.refusal))
+		}
+		out = append(out, vectorio.WBAOriginRow{Name: c.name, Value: c.value, Outcome: outcome})
+	}
+	return out
 }

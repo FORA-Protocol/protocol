@@ -122,7 +122,7 @@ export class WebBotAuthError extends RefusalError {
 }
 
 // @public
-export type WebBotAuthErrorReason = "signature_agent_required" | "signature_agent_not_origin" | "signature_agent_form" | "signature_label" | "signature_lifetime" | "invalid_nonce";
+export type WebBotAuthErrorReason = "signature_agent_required" | "signature_agent_not_origin" | "signature_agent_not_key_directory" | "signature_agent_form" | "signature_label" | "signature_lifetime" | "invalid_nonce";
 
 // (No @packageDocumentation comment for this package)
 

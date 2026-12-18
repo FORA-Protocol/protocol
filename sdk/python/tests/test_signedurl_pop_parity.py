@@ -29,14 +29,14 @@ from typing import Any
 import pytest
 from harness.corpus import (
     GO_TESTDATA,
+    cases,
     expected_outcome,
     load_rows,
     outcome_of,
     own_result_applies,
     row_named,
 )
-from harness.replay import key_directory_of, verify_signedurl_row
-from harness.wba01_pending import Wba01Observer, verify_outcome, wba01_cases
+from harness.replay import verify_signedurl_row
 
 from fora_sdk._sigbase import authority_of
 from fora_sdk.pop import (
@@ -82,21 +82,19 @@ def _pop_headers(vector: dict[str, Any]) -> dict[str, str]:
     return headers
 
 
-def _assert_oracle_verdict(
-    pointer: str, result: PopResult, vector: dict[str, Any], wba01: Wba01Observer
-) -> None:
+def _assert_oracle_verdict(pointer: str, result: PopResult, vector: dict[str, Any]) -> None:
     """The outcome and the Accept-Signature value the Go VerifyAgentBinding reached
-    for this vector, and the key directory an accepted proof names. The verdict is
-    reported to the WG-01 pending list first. A row this port lists as an expected
-    failure records only its outcome, so its other columns are not compared."""
-    wba01.observe(verify_outcome(result.ok, result.reason, result.accept_signature))
+    for this vector, the token of the member rule behind a refused member, and the key
+    directory an accepted proof names. A row this port lists as an expected failure
+    records only its outcome, so its other columns are not compared."""
     want = expected_outcome(pointer, str(vector["outcome"]))
     assert outcome_of(result.ok, result.reason) == want
     if own_result_applies(pointer):
         expected_accept = vector.get("expected_accept_signature") or None
         assert result.accept_signature == expected_accept
+        assert result.refusal == (vector.get("expected_member_refusal") or None)
         if result.ok:
-            assert key_directory_of(result) == vector["expected_key_directory"]
+            assert result.key_directory == vector["expected_key_directory"]
 
 
 def _verify_pop_vector(vector: dict[str, Any]) -> PopResult:
@@ -110,17 +108,11 @@ def _verify_pop_vector(vector: dict[str, Any]) -> PopResult:
     )
 
 
-#: One case per pop row, marked when the WG-01 pending list holds the row's verify face.
-_POP_VERIFY_CASES = wba01_cases("pop", _POP_VECTORS, "pop-vectors", "verify")
-
-
-@pytest.mark.parametrize(("pointer", "vector"), _POP_VERIFY_CASES)
-def test_pop_verify_matches_go_oracle(
-    pointer: str, vector: dict[str, Any], wba01: Wba01Observer
-) -> None:
+@pytest.mark.parametrize(("pointer", "vector"), cases("pop", _POP_VECTORS))
+def test_pop_verify_matches_go_oracle(pointer: str, vector: dict[str, Any]) -> None:
     # verify_agent_binding verifies with `cryptography`'s Ed25519: nothing replaces it.
     result = _verify_pop_vector(vector)
-    _assert_oracle_verdict(pointer, result, vector, wba01)
+    _assert_oracle_verdict(pointer, result, vector)
     # A proof that verifies names the agent's key directory, as its member carries it.
     if result.ok:
         assert result.signature_agent == str(vector["agent_directory"])

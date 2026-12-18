@@ -1,7 +1,8 @@
 import { algAccepted, type ParsedSignature, parseSignatureHeaders } from "../core/multisig-parse.ts";
 import { buildSignatureBase, ComponentUnavailable, requestComponentValue } from "../core/sign-request.ts";
 import { MAX_ACCEPTED_SIGNATURE_LIFETIME_SEC, MAX_FUTURE_SKEW_SEC } from "../core/verify-signature.ts";
-import { keyed, plain, renderComponent, signatureDirectory } from "../core/wba.ts";
+import { keyed, plain, renderComponent, type SignatureAgentRefusal, signatureDirectory } from "../core/wba.ts";
+import { keyDirectoryUrl, memberRule } from "../core/wbadir.ts";
 import { decodeBase64Url, utf8Bytes } from "./base64url.ts";
 import { unixSeconds } from "./clock.ts";
 import { verifyEd25519 } from "./ed25519.ts";
@@ -9,6 +10,8 @@ import { ED25519_PUBLIC_KEY_BYTES } from "./ed25519-key.ts";
 import { opaqueUrl } from "./opaque-url.ts";
 import { thumbprint } from "./thumbprint.ts";
 import { AgentKeyHeader, SignatureAgentHeader, WBATag } from "./wire.ts";
+
+export type { SignatureAgentRefusal } from "../core/wba.ts";
 
 // Proof-of-possession verification for delivery-URL identity binding (reference-implementation ADR-013),
 // moved here from the edge worker as a pure L1 helper.
@@ -63,18 +66,28 @@ export type PopFailure =
 export interface PopResult {
 	ok: boolean;
 	reason?: PopFailure;
+	/** The reason token of the Signature-Agent rule that refused the proof's member, set
+	 * only with reason "bad_signature_agent": the proof is answered with that one token for
+	 * every member rule, and this keeps the rule for the verifier's own log, never for the
+	 * answer (Go PoPError.Err, read with helpers.RefusalReason). */
+	refusal?: SignatureAgentRefusal;
 	/** The https origin of the agent's key directory the proof's Signature-Agent member
 	 * names, set when the proof verifies. */
 	signatureAgent?: string;
+	/** The URL of that key directory,
+	 * https://<origin>/.well-known/http-message-signatures-directory, with a member that
+	 * carried the bare origin completed to it (Go VerifiedAgentBinding.KeyDirectory), set
+	 * when the proof verifies. */
+	keyDirectory?: string;
 	/** What a verifier that keeps a replay store records a verified proof under, set when
 	 * the proof verifies: its keyid, signature bytes and expires parameter (unix seconds).
 	 * verifyAgentBinding itself keeps no state. */
 	proof?: { keyid: string; signature: Uint8Array<ArrayBuffer>; expires: number };
-	/** The Accept-Signature value (RFC 9421 §5.1, WG-00 §5.3) a refusal is answered with:
+	/** The Accept-Signature value (RFC 9421 §5.1, WG-01 §5.3) a refusal is answered with:
 	 * POP_ACCEPT_SIGNATURE, set when the fetcher can fix the refusal by signing again as
 	 * the profile requires: no signature, a missing or wrong tag, a covered set missing a
-	 * required component, a Signature-Agent in a form the profile refuses, or a
-	 * Signature-Agent member that is not an https origin. Unset for every other refusal. */
+	 * required component, or a refused Signature-Agent member. Unset for every other
+	 * refusal. */
 	acceptSignature?: string;
 }
 
@@ -102,6 +115,7 @@ export interface PopInput {
 const okResult = (signatureAgent: string, sig: ParsedSignature): PopResult => ({
 	ok: true,
 	signatureAgent,
+	keyDirectory: keyDirectoryUrl(signatureAgent),
 	proof: { keyid: sig.keyid, signature: sig.signature, expires: sig.expires ?? 0 },
 });
 const fail = (reason: PopFailure): PopResult => ({ ok: false, reason });
@@ -133,12 +147,13 @@ export async function verifyAgentBinding(input: PopInput): Promise<PopResult> {
 	if (!coversTheProfile(sig)) return failAccept("bad_covered_components");
 	const directory = signatureDirectory(input.headers.get(SignatureAgentHeader) ?? undefined, sig, count);
 	if (!directory.ok) {
-		// A covered member the request does not carry is a missing component; every other
-		// refusal of the member, including a value that is not an https origin, is one the
-		// fetcher fixes by naming its directory as the profile requires.
-		return directory.refusal.kind === "missing_component"
-			? failAccept("bad_covered_components")
-			: failAccept("bad_signature_agent");
+		// A refused member answers bad_signature_agent whatever its rule, and the rule's
+		// token is kept beside it for the log (Go readPoPSignature); a covered member the
+		// request does not carry is a missing component.
+		const { kind } = directory.refusal;
+		return memberRule(kind)
+			? { ...failAccept("bad_signature_agent"), refusal: kind }
+			: failAccept("bad_covered_components");
 	}
 
 	// 3-way identity. keyid and the presented-key thumbprint must both equal the

@@ -5,12 +5,13 @@
 // sigbase.go::buildSignatureBase):
 //   - covered set is @method @target-uri content-digest authorization and the
 //     signature's own member "signature-agent";key="sig1", whose base line carries the
-//     member's serialized value `"<origin>"`;
+//     member's serialized value, the key directory URL
+//     `"<origin>/.well-known/http-message-signatures-directory"`;
 //   - parameters are created, expires, keyid, alg, nonce (when set), tag="web-bot-auth";
 //   - Content-Digest = `sha-256=:<STANDARD-base64(SHA-256(body))>:`;
 //   - authorization is ALWAYS bound — an empty string still renders as
 //     `"authorization": ` with the trailing space (a `.trim()` would corrupt it);
-//   - Signature-Agent is emitted as the one-member dictionary sig1="<origin>";
+//   - Signature-Agent is emitted as the one-member dictionary sig1="<key directory URL>";
 //   - created/expires are INJECTED (no wall clock).
 //
 // A vector's `signature_agent` is the ORIGIN the signer is given; the header it emits is
@@ -24,7 +25,6 @@ import { ACCEPTED } from "./harness/corpus.ts";
 import { b64urlToBytes, ed25519Verifies } from "./harness/keys.ts";
 import { headersFor, type SignRequestVector, signVector } from "./harness/requests.ts";
 import { expect, test } from "./harness/test.ts";
-import { signOutcome, wba01It, wba01Owns } from "./harness/wba01-pending.ts";
 
 /** A row of the corpus: the signer's inputs and what it signed, and its outcome. */
 type Row = SignRequestVector & { outcome: string };
@@ -41,30 +41,19 @@ describe("sdk/ts request signer matches the shared Go oracle (byte-identical)", 
 	});
 
 	for (const v of doc.vectors) {
-		wba01It(
-			"sign-request-vectors",
-			v.name,
-			"sign",
-		)(
-			`${v.name}: signature base, Signature-Input and Signature are byte-identical to the Go oracle`,
-			async (observe, { keys }) => {
-				const result = await signVector((await keys.fromSeed(v.signer_seed_hex)).private, v);
-				expect(v.outcome).toBe(ACCEPTED);
-				observe(signOutcome(result.signatureAgent));
-				expect(result.signatureBase).toBe(v.signature_base);
-				expect(result.contentDigest).toBe(v.content_digest);
-				expect(result.signatureInput).toBe(v.signature_input);
-				expect(result.signature).toBe(v.signature);
-			},
-		);
-
-		wba01It(
-			"sign-request-vectors",
-			v.name,
-			"sign",
-		)(`${v.name}: the emitted header set is the oracle's`, async (observe, { keys }) => {
+		test(`${v.name}: signature base, Signature-Input and Signature are byte-identical to the Go oracle`, async ({
+			keys,
+		}) => {
 			const result = await signVector((await keys.fromSeed(v.signer_seed_hex)).private, v);
-			observe(signOutcome(result.signatureAgent));
+			expect(v.outcome).toBe(ACCEPTED);
+			expect(result.signatureBase).toBe(v.signature_base);
+			expect(result.contentDigest).toBe(v.content_digest);
+			expect(result.signatureInput).toBe(v.signature_input);
+			expect(result.signature).toBe(v.signature);
+		});
+
+		test(`${v.name}: the emitted header set is the oracle's`, async ({ keys }) => {
+			const result = await signVector((await keys.fromSeed(v.signer_seed_hex)).private, v);
 			const emitted = Object.fromEntries(Object.entries(headersFor(result)).map(([name, value]) => [name, [value]]));
 			expect(emitted).toEqual(v.emitted_headers);
 		});
@@ -76,5 +65,4 @@ describe("sdk/ts request signer matches the shared Go oracle (byte-identical)", 
 			expect(await ed25519Verifies(b64urlToBytes(v.pubkey_b64url), sig, utf8Bytes(result.signatureBase))).toBe(true);
 		});
 	}
-	wba01Owns("sign-request-vectors", "sign");
 });

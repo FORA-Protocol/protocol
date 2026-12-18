@@ -3696,8 +3696,10 @@ language gives the same rule another shape, this is the shape.
 ## Completing Web Bot Auth -01 in the Go SDK
 
 The Go SDK moved to the `Signature-Agent` values of draft-ietf-webbotauth-httpsig-protocol-01
-(WG-01) first. Finishing that move settled six points; the Python and TypeScript SDKs follow
-in the same release.
+(WG-01) first. Finishing that move settled six points. The Python and TypeScript SDKs followed
+in the same release with the values, the tokens and the trailing dot, and the last point below
+says where they keep a rule's token; their directory reads, the fourth and fifth points,
+follow.
 
 **A refusal's token lives in its error.** The five `helpers` Signature-Agent errors are each a
 `RefusalError` carrying the token of its rule, as `ErrSignatureLifetime` already was. Every site
@@ -3769,3 +3771,15 @@ entry, not the directory.
 that keeps the dot, so accepting it would give one key directory two identities. The rule for a
 request recipient's host already refused it, and the `Signature-Agent` reader now does, for
 every face that reads the value.
+
+**The ports keep the rule's token on the verdict.** Python and TypeScript return a verdict where
+Go returns an error, so the token that a Go error carries for the log needs a field of its own.
+A request's server face answers a refused member with the reason `signature`, as Go answers
+`SIGNATURE_INVALID`, and TypeScript's `VerifyVerdict.refusal` carries the rule's token beside it;
+Python's `verify_request` reports the token as its reason. A delivery proof's `PopResult` keeps
+`bad_signature_agent` as its reason and the member rule's token in `refusal`, which is where Go
+keeps it in `PoPError.Err`. The field is for the verifier's log, as Go's error is, and an answer
+built from the verdict reads `reason` and `Accept-Signature` alone. Each SDK states each token
+once: a Python error class carries its token, and a TypeScript `Refusal` kind is the token, so
+no table maps a Signature-Agent refusal to its token. `pop-vectors.json` records the member rule's token beside
+the outcome, so the three SDKs are held to the same token.

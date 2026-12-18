@@ -270,7 +270,7 @@ def build_signature_base(method: str, url: str, headers: Mapping[str, str], p: S
 
 
 def cover_earlier(own: list[sfv.Item], prev: SigParams) -> list[sfv.Item]:
-    """Extend a new signature's covered set to cover ``prev`` as WG-00 §5.2.2 asks:
+    """Extend a new signature's covered set to cover ``prev`` as WG-01 §5.2.2 asks:
     every component ``prev`` lists that ``own`` lacks, then ``prev``'s Signature and
     Signature-Input members."""
     out = list(own)

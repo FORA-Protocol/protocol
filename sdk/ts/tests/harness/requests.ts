@@ -7,9 +7,9 @@ import {
 	signRequest,
 } from "@fora-protocol/sdk-l1/core/sign-request";
 import type { OutboundInit, OutboundSend } from "@fora-protocol/sdk-l1/core/signing-transport";
+import { parseDictionary, type SfDictionary } from "../../core/sfv.ts";
 import { type MultisigVerifyHeaders, verifyMultisigRequestServer } from "../../core/verify-multisig-request.ts";
 import type { ReplayStore, RequestKeyResolver, VerifyRequestHeaders } from "../../core/verify-request.ts";
-import { wbaDirectoryURL } from "../../resolvers/edge.ts";
 import { type VerifyDeps, type VerifyResult, verifyEd25519SignedUrl } from "../../src/verify.ts";
 import { SignatureAgentHeader } from "../../src/wire.ts";
 import type { NewClock } from "./clocks.ts";
@@ -208,10 +208,18 @@ export function nonceOf(signatureInput: string | undefined): string | undefined 
 	return NONCE_PARAM.exec(signatureInput ?? "")?.[1];
 }
 
-/** The Signature-Input with its nonce parameter removed, for a comparison that ignores the
- * one member of a signature that is fresh on every signing. */
+/** The String value of each member of a Signature-Agent dictionary, in order, read with the
+ * SDK's own structured-field parser: the key directory URL or origin each member names. A
+ * value that is not a dictionary, such as the legacy String form, has none. */
+export function memberValues(signatureAgent: string): string[] {
+	const members: SfDictionary = parseDictionary(signatureAgent) ?? new Map();
+	return [...members.values()].flatMap((m) => (m.kind === "item" && m.value.type === "string" ? [m.value.value] : []));
+}
+
+/** The Signature-Input with the nonce parameter of every signature it carries removed, for a
+ * comparison that ignores the one member of a signature that is fresh on every signing. */
 export function withoutNonce<T extends string | undefined>(signatureInput: T): T {
-	return signatureInput?.replace(NONCE_PARAM, "") as T;
+	return signatureInput?.replaceAll(new RegExp(NONCE_PARAM.source, "g"), "") as T;
 }
 
 /** The nonce a Signature-Input carries; the test fails when it carries none. */
@@ -259,14 +267,6 @@ export async function verifySignedUrlRow(
 	nowMs: number,
 ): Promise<VerifyResult> {
 	return verifySignedUrlUnder(row.signed_url, row.kid, b64urlToBytes(row.pub_b64url), nowMs);
-}
-
-/** keyDirectoryOf is the key directory URL an accepted verdict names, computed from its
- * signatureAgent origin: the TypeScript verdicts carry no key directory field until the
- * port adds one, and then this one function changes to read it; its callers pass the
- * verdict. */
-export function keyDirectoryOf(verdict: { signatureAgent?: string }): string {
-	return wbaDirectoryURL("https", new URL(verdict.signatureAgent ?? "").host);
 }
 
 /** A row of sign-request-vectors.json: a request, the signer that signed it, and what it signed and sent. */

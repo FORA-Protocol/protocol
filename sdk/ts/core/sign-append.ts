@@ -54,7 +54,7 @@ function nextFreeLabel(used: Set<string>): string {
 
 /**
  * coverEarlier extends own, the covered set of a new signature, to cover the earlier
- * signature prev under WG-00 §5.2.2: every component prev lists that own does not
+ * signature prev under WG-01 §5.2.2: every component prev lists that own does not
  * already cover, then "signature";key=<prev> and "signature-input";key=<prev>. A party
  * may do this only when it forwards the request unchanged in every component prev
  * covers.
@@ -93,7 +93,7 @@ export async function appendSignature(
 ): Promise<SignedRequest> {
 	const used = usedLabels(prev);
 	const label = opts.label ?? nextFreeLabel(used);
-	checkSignOptions(opts, label);
+	const keyDirectory = checkSignOptions(opts, label);
 	if (used.has(label)) {
 		throw new WebBotAuthError(
 			"signature_label",
@@ -115,7 +115,7 @@ export async function appendSignature(
 	}
 	const digestHeader =
 		prev.contentDigest !== undefined && prev.contentDigest !== "" ? prev.contentDigest : await contentDigest(opts.body);
-	const signatureAgent = joined(existingAgent, signatureAgentMember(label, opts.signatureAgent));
+	const signatureAgent = joined(existingAgent, signatureAgentMember(label, keyDirectory));
 	const inner = signatureInputInner(rpcParams(opts, covered));
 	const base = rpcSignatureBase(
 		covered,

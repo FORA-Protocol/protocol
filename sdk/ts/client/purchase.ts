@@ -6,7 +6,8 @@
 // Each refusal is malformed (no signer: not_signable) and its cause is a RefusalError
 // naming its token, as the Go oracle's are; the purchase-refusal corpus records them.
 import { isVerifiedOffer, type VerifiedOffer } from "../core/verifier.ts";
-import { checkHttpsOrigin } from "../core/wba.ts";
+import { WebBotAuthError } from "../core/wba.ts";
+import { readKeyDirectory } from "../core/wbadir.ts";
 import { ACCEPTANCE_SIGNATURE_ALGORITHM, signOfferAcceptance, signRequestAcceptance } from "../src/acceptance.ts";
 import { checkAudience } from "../src/hosts.ts";
 import { generateIdempotencyKey } from "../src/idempotency.ts";
@@ -257,8 +258,9 @@ function requireNamedRequester(op: string, requester: Record<string, unknown>): 
  *
  * The comparison is the recipient-identity rule: exact, case-folded, an explicit :443
  * the same as no port. An unset Signature-Agent names no directory, so it fails too. The
- * value is read by checkHttpsOrigin, the signer's own reader, so a value the signer would
- * refuse is refused here, before sending, with its token.
+ * value is read by readKeyDirectory, the reader the signer uses, so a value the signer
+ * would refuse is refused here, before sending, with the token the signer gives it, as is
+ * one whose host is not a bare domain ("signature_agent_not_origin").
  */
 function requireRequesterIsSigner(op: string, requester: Record<string, unknown>, signatureAgent: string): void {
 	if (signatureAgent === "") {
@@ -269,19 +271,17 @@ function requireRequesterIsSigner(op: string, requester: Record<string, unknown>
 				"directory the request is signed from",
 		);
 	}
-	let host: string;
+	const read = readKeyDirectory(signatureAgent);
+	if (!read.ok) {
+		const cause = new WebBotAuthError(read.reason, read.message);
+		throw refused(op, read.reason, "signature agent is not a value the signer accepts", cause);
+	}
+	const host = read.origin.slice("https://".length);
 	let verdict: string;
 	try {
-		checkHttpsOrigin(signatureAgent); // the signer's own reader of the value
-		host = signatureAgent.slice("https://".length);
 		verdict = checkAudience(host, stringField(requester, "domain"));
 	} catch (cause) {
-		throw refused(
-			op,
-			"signature_agent_not_origin",
-			"signature agent is not a value the signer accepts, or its host is not a bare domain",
-			cause,
-		);
+		throw refused(op, "signature_agent_not_origin", "signature agent host is not a bare domain", cause);
 	}
 	if (verdict !== "accepted") {
 		throw refused(

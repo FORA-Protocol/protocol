@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 from dataclasses import dataclass
-from typing import TYPE_CHECKING, Any
+from typing import TYPE_CHECKING, Any, NoReturn
 
 from fora_sdk.keyresolver import StaticKeyResolver
 from fora_sdk.resolvers import WBA_DIRECTORY_PATH
@@ -26,6 +26,22 @@ AGENT_HOST = str(_IDENTITY["host"])
 AGENT_KEY_ID = str(_IDENTITY["keyid"])
 #: The id the agent sends as a requester.
 AGENT_REQUESTER_ID = str(_IDENTITY["requester_id"])
+
+
+class _DecliningCustody(SigningTransport):
+    """A signing transport whose custody declines every signature it is asked for."""
+
+    def sign_outbound(self, **_kwargs: Any) -> NoReturn:
+        raise RuntimeError("custody declined")
+
+    def sign_agent_binding(self, **_kwargs: Any) -> NoReturn:
+        raise RuntimeError("custody declined")
+
+    def sign_offer_acceptance(self, **_kwargs: Any) -> NoReturn:
+        raise RuntimeError("custody declined")
+
+    def sign_request_acceptance(self, **_kwargs: Any) -> NoReturn:
+        raise RuntimeError("custody declined")
 
 
 @dataclass(frozen=True)
@@ -64,6 +80,11 @@ class Agent:
             **options,
         }
         return cls(SigningTransportOptions(**arguments))
+
+    def declining_signer(self) -> SigningTransport:
+        """A transport that signs as the agent but whose custody declines every signature,
+        so no request signature, acceptance or delivery proof can be produced with it."""
+        return self.signer(cls=_DecliningCustody)
 
     def resolver(self) -> StaticKeyResolver:
         """A key resolver that finds the agent's public key under ``key_id``, in any

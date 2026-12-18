@@ -7,10 +7,10 @@ import { WBATag } from "../src/wire.ts";
 import { parseDictionary, serializeBareItem, serializeMember } from "./sfv.ts";
 import {
 	type CoveredComponent,
-	checkHttpsOrigin,
 	checkNonce,
 	MAX_SIGNATURE_LIFETIME,
 	renderComponent,
+	signerKeyDirectory,
 	validLabel,
 	WebBotAuthError,
 } from "./wba.ts";
@@ -23,11 +23,13 @@ export interface SignRequestOptions {
 	// matching the sdk/ts WebCrypto convention (see core/verifier.ts, src/pop.ts).
 	body: Uint8Array<ArrayBuffer>;
 	authorization: string;
-	/** The signer's key-directory origin, the ASCII serialization of an https origin such
-	 * as "https://agent.example". Required: the signature covers its own Signature-Agent
-	 * member, <label>="<origin>". Empty throws WebBotAuthError
-	 * ("signature_agent_required"), a value that is not an https origin
-	 * ("signature_agent_not_origin"). */
+	/** The signer's key directory: its well-known URL,
+	 * "https://agent.example/.well-known/http-message-signatures-directory", or the bare
+	 * https origin "https://agent.example", which is completed to that URL. Required: the
+	 * signature covers its own Signature-Agent member, <label>="<key directory URL>". Empty
+	 * throws WebBotAuthError ("signature_agent_required"), a value that is not an https
+	 * origin ("signature_agent_not_origin"), and an https origin followed by anything but the
+	 * well-known path ("signature_agent_not_key_directory"). */
 	signatureAgent: string;
 	keyid: string;
 	/** Unix seconds. The window expires − created must be positive and at most
@@ -47,7 +49,7 @@ export interface SignRequestOptions {
 	 * key, or one already in use, throws WebBotAuthError ("signature_label"). */
 	label?: string;
 	/** Read by appendSignature only. Makes the new signature cover the last signature
-	 * already on the request, if there is one, as WG-00 §5.2.2 permits a party that
+	 * already on the request, if there is one, as WG-01 §5.2.2 permits a party that
 	 * forwards a request unchanged: every component that signature lists, its Signature
 	 * member and its Signature-Input member. Leave it unset when the request was changed
 	 * in any component the earlier signature covers. */
@@ -73,7 +75,7 @@ export interface SignedRequest {
 	 * signed. Empty is a value, not an absence. */
 	authorization: string;
 	/** The Signature-Agent header value to send: the signature's own member,
-	 * <label>="<origin>", after any members already on the request. */
+	 * <label>="<key directory URL>", after any members already on the request. */
 	signatureAgent: string;
 }
 
@@ -217,14 +219,12 @@ export function rpcSignatureBase(
 
 // --- signing ---------------------------------------------------------------------------
 
-// checkSignOptions refuses what no conformant signature can carry: a missing or
-// non-origin Signature-Agent, an unusable label, a window that is not positive or longer
-// than MAX_SIGNATURE_LIFETIME, or a nonce outside the base64url alphabet.
-export function checkSignOptions(opts: SignRequestOptions, label: string): void {
-	if (opts.signatureAgent === "") {
-		throw new WebBotAuthError("signature_agent_required", "a signature needs the signer's Signature-Agent origin");
-	}
-	checkHttpsOrigin(opts.signatureAgent);
+// checkSignOptions refuses what no conformant signature can carry, and returns the key
+// directory URL the signature's member names: a Signature-Agent value the reader refuses
+// (signerKeyDirectory), an unusable label, a window that is not positive or longer than
+// MAX_SIGNATURE_LIFETIME, or a nonce outside the base64url alphabet.
+export function checkSignOptions(opts: SignRequestOptions, label: string): string {
+	const keyDirectory = signerKeyDirectory(opts.signatureAgent);
 	if (!validLabel(label)) {
 		throw new WebBotAuthError(
 			"signature_label",
@@ -239,6 +239,7 @@ export function checkSignOptions(opts: SignRequestOptions, label: string): void 
 		);
 	}
 	checkNonce(opts.nonce ?? "");
+	return keyDirectory;
 }
 
 export async function ed25519Sign(privKey: CryptoKey, base: string): Promise<string> {

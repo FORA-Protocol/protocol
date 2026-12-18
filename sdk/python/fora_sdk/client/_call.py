@@ -122,8 +122,8 @@ def prepare(
             )
         except SignatureProfileError as exc:
             # The signer refused the request before anything was sent: no Signature-Agent
-            # origin configured, a value that is not an https origin, a window longer than
-            # the profile allows, an unusable nonce, or a Signature-Agent that cannot take
+            # configured, a value that names no key directory, a window longer than the
+            # profile allows, an unusable nonce, or a Signature-Agent that cannot take
             # another member. Each is a malformed call, never a peer that did not answer.
             raise malformed(op, exc) from exc
         except Exception as exc:  # custody can fail any way it likes

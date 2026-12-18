@@ -24,6 +24,18 @@ API or its doc comments.
 
 ### Breaking
 
+- `./core/sign-request.WebBotAuthErrorReason` gains `"signature_agent_not_key_directory"`: a
+  signer given an https origin followed by anything but the well-known key directory path refuses
+  it with that reason, where it answered `"signature_agent_not_origin"`. A `switch` over the
+  reasons with no `default` needs the new case.
+- `./core/verify-request.Refusal`: a refused Signature-Agent member's `kind` is its reason token,
+  a `SignatureAgentRefusal`. `"form"` is `"signature_agent_form"` and `"not_origin"` is
+  `"signature_agent_not_origin"`, and a member that carries parameters
+  (`"signature_agent_ignored"`) or names another URL (`"signature_agent_not_key_directory"`) has a
+  kind of its own: compare with the token.
+- `./core/verify-request.VerifyVerdict`: `refusal` also carries a refused Signature-Agent member's
+  reason token (a `SignatureAgentRefusal`), for the server's own log. `reason` stays `"signature"`,
+  so the answer does not change.
 - `./core/sign-request.acceptSignature` and `./core/verify-request.acceptSignature` take no
   argument, and `./core/verify-request.ENTITLEMENT_COVERED` and the `x-entitlement-token` member
   of `./core/verify-request.VerifyRequestHeaders` are removed. The `X-Entitlement-Token` header
@@ -146,3 +158,8 @@ Behavior that changes without a change of signature:
   positive number (a size: a whole number), so none removes a cap.
 - `createWellKnownKeyResolver` dials its configured URL with no address guard, over https, and dials a
   redirect to another host or port through the guard.
+- `fetch` refuses a client configured with no `signatureAgent`, or with one that names no key
+  directory, as `malformed`, as a signed call does, with the rule's reason token in its cause chain,
+  which `refusalReason` reads, before anything is sent. It answered `not_signable`, and a missing
+  value's error carried no token. A client with no `signer` or no `agentPublicKey` is still
+  `not_signable`, as is a proof its custody cannot sign or whose window is over the limit.

@@ -8,6 +8,51 @@ and protocol history, see [`proto/CHANGELOG.md`](https://github.com/FORA-Protoco
 
 ## Unreleased
 
+**The Python and TypeScript SDKs read and send Web Bot Auth -01 `Signature-Agent` values (Python
+and TypeScript SDK behavior and API, corpora and docs; no wire change).** The Python and TypeScript
+SDKs now read and write a `Signature-Agent` value as the Go SDK does, so a signature that one of the
+three SDKs makes verifies in the other two. Every signing path completes a configured origin and
+sends `sig1="https://<host>/.well-known/http-message-signatures-directory"`, and sends a configured
+well-known URL as it is. A verifier accepts that URL, and a bare https origin read as naming it, in
+the dictionary form and in the legacy String form. It refuses another path, a query or a fragment as
+`signature_agent_not_key_directory`, and another scheme, a malformed authority or a host that ends
+in a dot as `signature_agent_not_origin`. A host in brackets must be an IPv6 address, as in Go:
+`https://[agent.example]` and `https://[192.0.2.1]`, which the Python and TypeScript origin checks
+accepted, are refused. It ignores a member that carries any parameter,
+`type=directory` included, so a signature whose covered member carries one is refused as
+`signature_agent_ignored`. The server faces still answer each of these with the reason `signature`
+and `Accept-Signature`, so their answer names no rule. In Python, `SignatureAgentRequiredError`,
+`SignatureAgentNotOriginError` and `SignatureAgentFormError` carry their tokens, which
+`refusal_reason` reads, also through a client's `CallError`, and two classes are new:
+`SignatureAgentNotKeyDirectoryError`, and `SignatureAgentIgnoredError`, a `SignatureAgentFormError`.
+`VerifiedRequest` gains `key_directory`, the URL; `signature_agent` stays its origin. In TypeScript,
+`WebBotAuthErrorReason` gains `signature_agent_not_key_directory`, the member kinds of `Refusal` are
+the tokens themselves (`form` and `not_origin` become `signature_agent_form` and
+`signature_agent_not_origin`, beside the new `signature_agent_ignored` and
+`signature_agent_not_key_directory`), `VerifyVerdict.refusal` gains the four, and `VerifyVerdict`
+and `VerifiedSignature` gain `keyDirectory`. A delivery proof is still refused as
+`bad_signature_agent` for every refused member. `PopResult` gains `refusal`, that member rule's
+token, which is for the verifier's log, and `key_directory` (`keyDirectory` in TypeScript), the URL
+an accepted proof names. `pop-vectors.json` records the member rule's token in a new column,
+`expected_member_refusal`, which the three SDKs replay, and gains `pop#member_trailing_dot`.
+`wba-signature-agent-vectors.json` gains a third list, `wba-signature-agent.origin`: the values
+`CheckHTTPSOrigin`, `check_https_origin` and `checkHttpsOrigin` read as an https origin or refuse,
+in place of the copy each SDK's tests kept. A
+Broker purchase reads its signer's `Signature-Agent` with the signer's reader in all three SDKs and
+reports that reader's token: `purchase-refusal-vectors.json` gains
+`purchase-refusal#broker_execute_signature_agent_not_key_directory` and
+`purchase-refusal#broker_execute_signature_agent_trailing_dot`, and the Go test that stood in for the
+first is removed. A delivery fetch refuses a client with no `Signature-Agent`, or one whose value
+names no key directory, as a signed call does: as a malformed call, before anything is sent, with
+the rule's token, which `refusal_reason` and `refusalReason` read. TypeScript's `fetch` answered
+`not_signable`, with no token for a missing value; Python's already answered `MALFORMED`. A proof
+the agent's custody cannot sign is still not signable. Go, Python and TypeScript each drive the
+corpus's refused signer rows through a signed call and the fetch. The Python and TypeScript suites'
+lists of the Web Bot Auth -01 rows they did not
+meet are empty and removed, and no row was added to an expected-failure file. Each SDK's changelog
+lists its breaks: [Python](https://github.com/FORA-Protocol/protocol/blob/main/sdk/python/CHANGELOG.md),
+[TypeScript](https://github.com/FORA-Protocol/protocol/blob/main/sdk/ts/CHANGELOG.md).
+
 **A refused Signature-Agent member's 401 no longer says which rule refused it (Go SDK behavior, API
 addition and docs; no wire change).** `connectserver.WriteReject`, which writes every refusal of the
 Go server's verify face, answers a refused `Signature-Agent` member with the message of a signature
@@ -40,8 +85,7 @@ from a control nor marked as having none. Three controls are new:
 `multisig-chain#positive_independent_two_origin_form`,
 `multisig-chain#positive_covering_two_empty_authorization` and
 `multisig-chain#positive_covering_two_empty_authorization_origin_form`. No existing row changes.
-The Python and TypeScript suites pass the two origin-form controls, and list the URL-form one
-with the other URL-form chains they do not meet yet.
+The Python and TypeScript suites pass all three.
 
 **A key-directory JWK whose `alg` names another algorithm is skipped (Go SDK behavior, comments,
 corpora and docs; no wire change).** The Go SDK reads a key of a WBA key directory as an Ed25519 key only when
@@ -99,10 +143,9 @@ request recipient's host already refused a trailing dot, and so did a purchase r
 Broker. `wba-signature-agent-vectors.json` gains
 `wba-signature-agent.vectors#bare_origin_with_trailing_dot`,
 `wba-signature-agent.vectors#well_known_url_with_trailing_dot` and
-`wba-signature-agent.signer#origin_with_trailing_dot`. The Python and TypeScript SDKs still accept
-such an origin, and each lists the two rows it does not meet yet with the other WG-01 rows it waits
-for; both already refuse the well-known URL form, as they refuse any URL member. The authentication
-page and the meaning of `signature_agent_not_origin` in `sdk/parity/reasons.json` say so.
+`wba-signature-agent.signer#origin_with_trailing_dot`. The Python and TypeScript SDKs refuse
+such a value too. The authentication page and the meaning of `signature_agent_not_origin` in
+`sdk/parity/reasons.json` say so.
 
 **Signature-Agent refusals carry their reason token in the Go SDK (Go SDK behavior; no wire
 change).** `helpers.ErrSignatureAgentForm`, `ErrSignatureAgentIgnored`,
@@ -117,12 +160,11 @@ are each a `helpers.RefusalError` now, carrying the token of its rule: `signatur
 `WithOnReject` observer), and that the Broker purchase check makes. `helpers.VerifyAgentBinding`
 still refuses a delivery proof's member as `bad_signature_agent`, and keeps the member's error,
 which carries the rule's token, as the cause (`helpers.PoPError.Err`). `errors.Is` still matches
-each error, and none of their texts changes. `connect.Client.Fetch` refuses a client with no
+each error, and none of their texts changes. The Python and TypeScript SDKs report the same tokens.
+`connect.Client.Fetch` refuses a client with no
 `Signature-Agent`, or one whose value names no key directory, as the RPC verbs do: `CallMalformed`,
 with the error and its token, before anything is sent. It answered `CallNotSignable`, and a
-missing value's error was its own text, with no token. Python's fetch already answers both as
-`MALFORMED`, and the TypeScript client answers `not_signable`. The Python and TypeScript SDKs are
-unchanged.
+missing value's error was its own text, with no token.
 
 **Profile 1.1: subscription entitlements travel in a presentation addressed to one recipient
 (additive wire change).** `Delegation` gains `presentation` (field 12), the agent's
@@ -402,13 +444,13 @@ named by every offer for one relayed through a Broker). Which
 check runs first is not part of the contract: a purchase with several faults may be refused for
 any of them unless one check needs another's result, and the SDKs may differ there. The Broker's check reads the Signature-Agent with the
 reader its signer uses, so a value the signer would refuse, such as `http://agent.test`, is refused
-before sending as `signature_agent_not_origin` (in Go, an https origin followed by another path is
-`signature_agent_not_key_directory`); before, it passed the check and the signer refused it with no
+before sending as `signature_agent_not_origin`, and an https origin followed by another path as
+`signature_agent_not_key_directory`; before, it passed the check and the signer refused it with no
 token. A value whose host is not a bare domain, which no `requester.domain` can name, gets
 `signature_agent_not_origin` too. A direct purchase has no such check: the signer refuses an unusable Signature-Agent when the
 request is signed, as for every signed call. In Go that refusal is the signer's `RefusalError`, which carries the token;
-in Python it carries no `RefusalError`, and in TypeScript the cause is the signer's `WebBotAuthError`, whose `reason`
-names the token. Schema validation of the built request, which every client
+in Python the call error's cause is the signer's error, a `RefusalError` that carries it, and in TypeScript the cause is
+the signer's `WebBotAuthError`, whose `reason` names the token. Schema validation of the built request, which every client
 of the three SDKs runs, refuses with no
 token either. An item that carries
 no offer, such as Go's zero `core.VerifiedOffer{}`, is refused as malformed with "item N carries no offer". The verbs gave
@@ -688,14 +730,10 @@ to it when each list moves to the outcome format. The signing corpora
 `sign-request-vectors.json`, `pop-vectors.json` and `multisig-chain-vectors.json` are regenerated
 with the URL member. The multisig rows that test a tamper, a repointed member, a wrong directory
 or an Authorization change are emitted in both member forms, and one covering pair is added in the
-bare-origin form, so the Python and TypeScript readers reach those checks, the entitlement check
-and the max-age clamp today while the URL-form rows wait for their move to WG-01. Each of the Python and TypeScript suites lists, in one
-place, the rows its WG-00 readers and signers do not meet yet, with the outcome each produces
-today: a listed test must fail with that outcome and no other. `verify-request-neg-vectors.json`
+bare-origin form, so every verifier is held to both forms. `verify-request-neg-vectors.json`
 is unchanged. The two `verify-request-accept-vectors.json` rows that accepted a `type=directory`
-member are removed: WG-01 refuses those requests, `wba-signature-agent-vectors.json` records them
-as `refused:signature_agent_ignored`, and each port's list holds the outcome its reader produces
-today. The `fora.proto` comments pin WG-01, say
+member are removed: WG-01 refuses those requests, and `wba-signature-agent-vectors.json` records
+them as `refused:signature_agent_ignored`. The `fora.proto` comments pin WG-01, say
 `Requester.domain` is the host of the key directory URL the covered member names, and say a
 directory whose keys carry the JWK `alg` `ed25519` still verifies.
 The authentication page states the WG-01 profile, its departures, and the limitation of

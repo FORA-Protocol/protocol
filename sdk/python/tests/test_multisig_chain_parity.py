@@ -6,7 +6,8 @@ Go verifies in Python and the hop-budget / broken-chain / signature rejections m
 the Go taxonomy token for token. The shared Go emitter is the sole oracle
 (multisig-chain-vectors.json).
 
-Each signature names its own key directory: it adds a member ``<label>="<origin>"`` to
+Each signature names its own key directory: it adds a member
+``<label>="<key directory URL>"`` to
 the Signature-Agent dictionary and covers it as ``"signature-agent";key="<label>"``.
 The verifier resolves each keyid in the directory THAT signature's member names. The
 resolver in this suite is therefore keyed by (directory, keyid): a port that resolved a
@@ -37,6 +38,7 @@ import pytest
 from harness.corpus import (
     ACCEPTED,
     GO_TESTDATA,
+    cases,
     expected_outcome,
     load_json,
     outcome_of,
@@ -44,16 +46,11 @@ from harness.corpus import (
     row_named,
     row_refusal,
 )
-from harness.replay import MemoryReplayStore, hop_resolver, vector_headers
-from harness.wba01_pending import (
-    Wba01Observer,
-    sign_outcome,
-    verify_outcome,
-    wba01_cases,
-)
+from harness.replay import MemoryReplayStore, hop_resolver, member_values, vector_headers
 
 from fora_sdk import HttpRequest, SignOptions
 from fora_sdk.httpsig import SignedRequest, append_signature, sign_request
+from fora_sdk.resolvers import WBA_DIRECTORY_PATH
 from fora_sdk.server_verify import MultisigVerdict, verify_multisig_request_server
 from fora_sdk.wba import SignatureAgentFormError, SignatureLabelError
 
@@ -61,17 +58,23 @@ if TYPE_CHECKING:
     from harness.agent import Agent
 
 _FILE = "multisig-chain-vectors.json"
-_CORPUS = _FILE.removesuffix(".json")
 _VECTORS = load_json(GO_TESTDATA / _FILE)["vectors"]
 
 #: The vectors the oracle built only by signing and appending, hop by hop, so a port
 #: re-signing the hops in order must reproduce them byte for byte. The others were
-#: edited after signing (reordered, stripped, tampered, repointed) and cannot be.
+#: edited after signing (reordered, stripped, tampered, repointed) and cannot be. Nor can
+#: a vector whose members name bare origins: the oracle signs it in that form so that a
+#: verifier is held to accepting it, and no SDK's signer writes it.
 _RESIGNABLE = [
     str(v["name"])
     for v in _VECTORS
-    if str(v["name"]).startswith(("positive_", "hop_budget_", "absent_authorization", "duplicate_"))
-    or v["name"] == "canonical_case_two"
+    if (
+        str(v["name"]).startswith(
+            ("positive_", "hop_budget_", "absent_authorization", "duplicate_")
+        )
+        or v["name"] == "canonical_case_two"
+    )
+    and all(m.endswith(WBA_DIRECTORY_PATH) for m in member_values(str(v["signature_agent"])))
 ]
 
 
@@ -128,22 +131,15 @@ def _verify(v: dict[str, Any], **overrides: Any) -> MultisigVerdict:
     return verify_multisig_request_server(request, **kwargs)
 
 
-_NEGATIVE = wba01_cases(
-    "multisig-chain", [v for v in _VECTORS if v["outcome"] != ACCEPTED], _CORPUS, "verify"
-)
-_POSITIVE = wba01_cases(
-    "multisig-chain", [v for v in _VECTORS if v["outcome"] == ACCEPTED], _CORPUS, "verify"
-)
+_NEGATIVE = cases("multisig-chain", [v for v in _VECTORS if v["outcome"] != ACCEPTED])
+_POSITIVE = cases("multisig-chain", [v for v in _VECTORS if v["outcome"] == ACCEPTED])
 
 
 @pytest.mark.parametrize(("pointer", "v"), _NEGATIVE)
-def test_negative_case_rejects_with_go_reason(
-    pointer: str, v: dict[str, Any], wba01: Wba01Observer
-) -> None:
+def test_negative_case_rejects_with_go_reason(pointer: str, v: dict[str, Any]) -> None:
     # NEGATIVE: each Go-emitted reject case rejects with the exact taxonomy token,
     # honoring the hop_budget → broken_chain → signature precedence in the vectors.
     verdict = _verify(v)
-    wba01.observe(_outcome(verdict))
     if not own_result_applies(pointer):
         # A row this port does not meet yet: it is held to the outcome its entry records.
         assert outcome_of(verdict.valid, verdict.reason) == expected_outcome(
@@ -160,40 +156,34 @@ def test_negative_case_rejects_with_go_reason(
 
 @pytest.mark.parametrize(("pointer", "v"), _POSITIVE)
 def test_positive_case_verifies_with_go_keyids_and_directories(
-    pointer: str, v: dict[str, Any], wba01: Wba01Observer
+    pointer: str, v: dict[str, Any]
 ) -> None:
     # POSITIVE: every Go-emitted set the oracle ACCEPTS verifies here too, returning the
     # same keyids and the same directories in header order. The rejects above cannot
     # stand in for this: a face that refuses everything passes all of them.
     verdict = _verify(v)
-    wba01.observe(_outcome(verdict))
     assert verdict.valid is True, f"{pointer}: {verdict.reason}"
     assert row_refusal(v) == ""
     assert list(verdict.keyids) == list(v["expected_keyids"])
     assert list(verdict.directories) == list(v["expected_directories"])
 
 
-#: The covering pair the per-signature tests run over: the WG-01 set, pending until the
-#: reader moves, and the same chain over bare-origin members, which the reader verifies
-#: today, so the checks below run now.
-_COVERING_PAIRS = wba01_cases(
+#: The covering pair the per-signature tests run over: the WG-01 set, and the same chain
+#: over bare-origin members, which a verifier still accepts, completed to the well-known
+#: URL.
+_COVERING_PAIRS = cases(
     "multisig-chain",
     [
         row_named(_VECTORS, n)
         for n in ("positive_covering_two", "positive_covering_two_origin_form")
     ],
-    _CORPUS,
-    "verify",
 )
 
 
 @pytest.mark.parametrize(("pointer", "v"), _COVERING_PAIRS)
-def test_each_key_is_resolved_in_its_own_signers_directory(
-    pointer: str, v: dict[str, Any], wba01: Wba01Observer
-) -> None:
+def test_each_key_is_resolved_in_its_own_signers_directory(pointer: str, v: dict[str, Any]) -> None:
     resolver = hop_resolver(v)
     verdict = _verify(v, resolver=resolver)
-    wba01.observe(_outcome(verdict))
     assert verdict.valid is True, pointer
     assert resolver.calls == [(str(h["directory"]), str(h["keyid"])) for h in v["hops"]]
 
@@ -242,18 +232,15 @@ def _resign(v: dict[str, Any]) -> tuple[str, str, str]:
 
 @pytest.mark.parametrize(
     ("pointer", "v"),
-    wba01_cases(
-        "multisig-chain", [v for v in _VECTORS if v["name"] in _RESIGNABLE], _CORPUS, "sign"
-    ),
+    cases("multisig-chain", [v for v in _VECTORS if v["name"] in _RESIGNABLE]),
 )
 def test_append_signature_reproduces_the_go_set_byte_identically(
-    pointer: str, v: dict[str, Any], wba01: Wba01Observer
+    pointer: str, v: dict[str, Any]
 ) -> None:
     # BYTE-IDENTITY: re-signing the hops live reproduces the Go-emitted Signature-Input,
     # Signature and Signature-Agent byte for byte — the cross-language contract for the
     # member each hop adds and for a complete coverage of the hop before it.
     signature_input, signature, signature_agent = _resign(v)
-    wba01.observe(sign_outcome(signature_agent))
     assert signature_input == str(v["signature_input"])
     assert signature == str(v["signature"])
     assert signature_agent == str(v["signature_agent"]), pointer
@@ -319,7 +306,7 @@ def test_append_takes_the_first_label_no_signature_or_member_uses(agent: Agent) 
         signature_agent=first.signature_agent + ', sig2="https://other.example"',
     )
     assert appended.signature_input.split(", ")[-1].startswith("sig3=(")
-    assert appended.signature_agent.endswith('sig3="https://broker.example"')
+    assert appended.signature_agent.endswith(f'sig3="https://broker.example{WBA_DIRECTORY_PATH}"')
 
 
 def test_append_refuses_a_label_already_in_use(agent: Agent) -> None:
@@ -351,35 +338,26 @@ def test_append_refuses_a_signature_agent_that_is_not_a_dictionary(legacy: str) 
         )
 
 
-def _outcome(verdict: MultisigVerdict) -> str:
-    """The verify face's outcome, as the pending list records it."""
-    return verify_outcome(verdict.valid, verdict.reason, verdict.accept_signature)
-
-
 def _covering_pair_call(v: dict[str, Any], *, max_signature_age: int = 0) -> MultisigVerdict:
     return _verify(v, headers=vector_headers(v), max_signature_age=max_signature_age)
 
 
 @pytest.mark.parametrize(("pointer", "v"), _COVERING_PAIRS)
-def test_multisig_signature_within_max_age_bound_verifies(
-    pointer: str, v: dict[str, Any], wba01: Wba01Observer
-) -> None:
+def test_multisig_signature_within_max_age_bound_verifies(pointer: str, v: dict[str, Any]) -> None:
     # Lifetime clamp — WITHIN the bound: the declared window is 300s; 400s admits it.
     verdict = _covering_pair_call(v, max_signature_age=400)
-    wba01.observe(_outcome(verdict))
     assert verdict.valid is True, pointer
 
 
 @pytest.mark.parametrize(("pointer", "v"), _COVERING_PAIRS)
 def test_multisig_signature_exceeding_max_age_bound_is_rejected(
-    pointer: str, v: dict[str, Any], wba01: Wba01Observer
+    pointer: str, v: dict[str, Any]
 ) -> None:
     # Lifetime clamp — EQUAL to the bound is accepted (inclusive, as Go's `> maxAge`
     # reject), and one second below it the set is refused. The control comes first, so
     # the refusal can only come from the clamp: a reader that refused the set for any
     # other reason fails it.
     at_bound = _covering_pair_call(v, max_signature_age=300)
-    wba01.observe(_outcome(at_bound))
     assert at_bound.valid is True, pointer
     verdict = _covering_pair_call(v, max_signature_age=299)
     assert verdict.valid is False
@@ -387,9 +365,6 @@ def test_multisig_signature_exceeding_max_age_bound_is_rejected(
 
 
 @pytest.mark.parametrize(("pointer", "v"), _COVERING_PAIRS)
-def test_multisig_unbounded_max_age_default_verifies(
-    pointer: str, v: dict[str, Any], wba01: Wba01Observer
-) -> None:
+def test_multisig_unbounded_max_age_default_verifies(pointer: str, v: dict[str, Any]) -> None:
     verdict = _covering_pair_call(v, max_signature_age=0)
-    wba01.observe(_outcome(verdict))
     assert verdict.valid is True, pointer

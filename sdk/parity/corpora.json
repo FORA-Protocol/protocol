@@ -342,6 +342,11 @@
       "list": "vectors",
       "row_key": "label"
     },
+    "wba-signature-agent.origin": {
+      "file": "sdk/go/helpers/testdata/wba-signature-agent-vectors.json",
+      "list": "origin",
+      "row_key": "name"
+    },
     "wba-signature-agent.signer": {
       "file": "sdk/go/helpers/testdata/wba-signature-agent-vectors.json",
       "list": "signer",

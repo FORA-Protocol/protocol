@@ -12,7 +12,6 @@ from typing import TYPE_CHECKING, Any
 import pytest
 from harness.corpus import GO_TESTDATA, load_json, row_named
 from harness.replay import signature_window
-from harness.wba01_pending import Wba01Observer, sign_outcome, wba01_pending
 
 import fora_sdk
 from fora_sdk import PoPOptions
@@ -25,6 +24,7 @@ from fora_sdk.pop import (
 )
 from fora_sdk.wba import (
     InvalidNonceError,
+    SignatureAgentNotKeyDirectoryError,
     SignatureAgentNotOriginError,
     SignatureAgentRequiredError,
     SignatureLifetimeError,
@@ -66,12 +66,10 @@ def _verify_valid(headers: dict[str, str], *, now: int) -> PopResult:
 # ---- (a) sign vs oracle ---------------------------------------------------
 
 
-@wba01_pending("pop-vectors", "valid", "sign")
-def test_sign_agent_binding_matches_go_oracle(wba01: Wba01Observer) -> None:
+def test_sign_agent_binding_matches_go_oracle() -> None:
     """The oracle seed, directory and nonce reproduce the four stored values."""
     v = row_named(_POP_VECTORS, "valid")
     binding = _sign_valid()
-    wba01.observe(sign_outcome(binding.signature_agent))
     assert binding.agent_key == str(v["presented_key_b64url"])
     assert binding.signature_agent == str(v["signature_agent"])
     assert binding.signature_input == str(v["signature_input"])
@@ -169,7 +167,7 @@ def test_sign_agent_binding_refuses_control_bytes_in_the_url(url: str, agent: Ag
     ("overrides", "error"),
     [
         ({"signature_agent": ""}, SignatureAgentRequiredError),
-        ({"signature_agent": "https://agent.example/"}, SignatureAgentNotOriginError),
+        ({"signature_agent": "https://agent.example/"}, SignatureAgentNotKeyDirectoryError),
         ({"signature_agent": "http://agent.example"}, SignatureAgentNotOriginError),
         ({"created": 100, "expires": 401}, SignatureLifetimeError),
         ({"created": 100, "expires": 100}, SignatureLifetimeError),
@@ -194,4 +192,7 @@ def test_sign_agent_binding_still_signs_an_ordinary_url(agent: Agent) -> None:
         assert binding.agent_key
         assert binding.signature_input.startswith("sig1=")
         assert binding.signature.startswith("sig1=:")
-        assert binding.signature_agent == f'sig1="{agent.directory_url}"'
+        assert (
+            binding.signature_agent
+            == f'sig1="{agent.directory_url}/.well-known/http-message-signatures-directory"'
+        )

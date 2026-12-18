@@ -19,6 +19,7 @@ func TestGenerateWBASignatureAgentVectors(t *testing.T) {
 		Draft:   "draft-ietf-webbotauth-httpsig-protocol-01",
 		Vectors: buildWBASignatureAgentVectors(t),
 		Signer:  buildWBASignerVectors(t),
+		Origin:  buildWBAOriginVectors(t),
 	}
 	path := filepath.Join("testdata", wbaSignatureAgentVectorsFile)
 	vectorio.Require(t, path, doc)

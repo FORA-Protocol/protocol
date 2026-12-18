@@ -120,7 +120,9 @@ describe("createSigningTransport append path", () => {
 		expect(h["signature-input"]).toContain("sig2=");
 		expect(h.signature).toContain("sig1=");
 		expect(h.signature).toContain("sig2=");
-		expect(h[SIGNATURE_AGENT_EMITTED]).toBe(`sig1="${agent.directoryUrl}", sig2="https://broker.example.com"`);
+		expect(h[SIGNATURE_AGENT_EMITTED]).toBe(
+			`sig1="${agent.directoryUrl}/.well-known/http-message-signatures-directory", sig2="https://broker.example.com/.well-known/http-message-signatures-directory"`,
+		);
 		// Without coverPrevious the second signature covers only its own request and member.
 		expect(h["signature-input"]?.split("sig2=")[1]).not.toContain('"signature";key=');
 	});
@@ -159,7 +161,7 @@ describe("createSigningTransport signatureAgent directory", () => {
 		const signing = createSigningTransport(send, { ...agent.signing, signatureAgent: dir });
 
 		const h = await postOnce(signing, calls, URL_);
-		expect(h[SIGNATURE_AGENT_EMITTED]).toBe(`sig1="${dir}"`);
+		expect(h[SIGNATURE_AGENT_EMITTED]).toBe(`sig1="${dir}/.well-known/http-message-signatures-directory"`);
 		expect(h["signature-input"]).toContain('"signature-agent";key="sig1"');
 		expect(h["signature-input"]).toContain('tag="web-bot-auth"');
 	});
@@ -175,13 +177,13 @@ describe("createSigningTransport signatureAgent directory", () => {
 		});
 
 		const h = (calls[0] as Captured).init.headers ?? {};
-		expect(h[SIGNATURE_AGENT_EMITTED]).toBe(`sig1="${agent.directoryUrl}"`);
+		expect(h[SIGNATURE_AGENT_EMITTED]).toBe(
+			`sig1="${agent.directoryUrl}/.well-known/http-message-signatures-directory"`,
+		);
 		expect(Object.keys(h).filter((k) => k.toLowerCase() === "signature-agent")).toHaveLength(1);
 	});
 
-	test("refuses to sign without a directory, or with one that is not an https origin, and sends nothing", async ({
-		agent,
-	}) => {
+	test("refuses to sign without a directory, or with a value that names none, and sends nothing", async ({ agent }) => {
 		const { privKey, keyid } = agent.signing;
 		for (const signatureAgent of [undefined, "http://agent.example.com", "https://agent.example.com/keys"]) {
 			const { send, calls } = capturingSend();
@@ -223,7 +225,9 @@ describe("createSigningTransport signerSource", () => {
 			});
 		}
 		const [a, b] = calls.map((c) => c.init.headers ?? {});
-		expect(a?.[SIGNATURE_AGENT_EMITTED]).toBe('sig1="https://alice.agents.example"');
+		expect(a?.[SIGNATURE_AGENT_EMITTED]).toBe(
+			'sig1="https://alice.agents.example/.well-known/http-message-signatures-directory"',
+		);
 		expect(a?.["signature-input"]).toContain(`keyid="${keyid}"`);
 		expect(a?.signature).not.toBe(b?.signature);
 	});
