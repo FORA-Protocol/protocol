@@ -142,6 +142,13 @@ describe("fetch", () => {
 		expect(refusalReason(err)).toBe("signature_agent_required");
 	});
 
+	// The missing key directory is the refusal, not the plaintext URL the same call names.
+	test("refuses a missing key directory before it reads the URL", async ({ peer, client }) => {
+		const c = client(peer, { signatureAgent: undefined });
+		const err = await refusedBeforeSending(c.fetch(`http://${peer.host}/x`), peer, "malformed");
+		expect(refusalReason(err)).toBe("signature_agent_required");
+	});
+
 	// A key its custody cannot sign with is no fault of the client's Signature-Agent: the proof
 	// could not be produced, as Go answers it.
 	test("a proof the custody cannot sign stays not_signable", async ({ peer, agent, client }) => {
